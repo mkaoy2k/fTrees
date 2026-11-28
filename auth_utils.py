@@ -6,7 +6,7 @@ This module handles authentication-related functions to avoid circular imports.
 import logging
 import hmac
 import re
-import sqlite3
+from db_connection import DatabaseError, scalar
 import hashlib
 import secrets
 import os
@@ -87,8 +87,8 @@ def _rehash_password_if_needed(cursor, user_id, password, stored_hash):
     new_hash, new_salt = hash_password(password)
     cursor.execute(f"""
         UPDATE {dbm.db_tables['users']}
-        SET password_hash = ?, salt = ?
-        WHERE id = ?
+        SET password_hash = %s, salt = %s
+        WHERE id = %s
     """, (new_hash, new_salt, user_id))
 
 def hash_reset_token(token):
@@ -127,12 +127,12 @@ def auth_attempt_count(email, action, window_minutes=AUTH_ATTEMPT_WINDOW_MINUTES
         row = conn.execute(
             """
             SELECT COUNT(*) FROM login_attempts
-            WHERE email = ? AND action = ?
-            AND attempted_at > datetime('now', ?)
+            WHERE email = %s AND action = %s
+            AND attempted_at > CURRENT_TIMESTAMP + (%s)::interval
             """,
             (email, action, window),
         ).fetchone()
-    return int(row[0]) if row else 0
+    return int(scalar(row) or 0)
 
 def auth_is_limited(email, action, limit=None):
     """True when this address has used its attempts for the current window."""
@@ -152,7 +152,7 @@ def record_auth_attempt(email, action):
         return
     with dbm.get_db_connection() as conn:
         conn.execute(
-            "INSERT INTO login_attempts (email, action) VALUES (?, ?)",
+            "INSERT INTO login_attempts (email, action) VALUES (%s, %s)",
             (email, action),
         )
 
@@ -164,7 +164,7 @@ def clear_auth_attempts(email, action):
         return
     with dbm.get_db_connection() as conn:
         conn.execute(
-            "DELETE FROM login_attempts WHERE email = ? AND action = ?",
+            "DELETE FROM login_attempts WHERE email = %s AND action = %s",
             (email, action),
         )
 
@@ -196,7 +196,7 @@ def verify_fmember(email, password):
                 SELECT id, password_hash, salt,
                 family_id, member_id, l10n 
                 FROM {dbm.db_tables['users']} 
-                WHERE email = ? 
+                WHERE email = %s 
                 AND is_admin = {dbm.User_State['f_member']} 
             """, (email,))
             
@@ -204,18 +204,23 @@ def verify_fmember(email, password):
             if result is None:
                 return False
                 
-            user_id, stored_hash, salt, family_id, member_id, l10n = result
+            user_id = result["id"]
+            stored_hash = result["password_hash"]
+            salt = result["salt"]
+            family_id = result["family_id"]
+            member_id = result["member_id"]
+            l10n = result["l10n"]
             if _password_ok(password, salt, stored_hash):
                 _rehash_password_if_needed(cursor, user_id, password, stored_hash)
                 # Update last login time with current timestamp
                 try:
                     cursor.execute(f"""
                         UPDATE {dbm.db_tables['users']} 
-                        SET updated_at = datetime('now')
-                        WHERE id = ?
+                        SET updated_at = CURRENT_TIMESTAMP
+                        WHERE id = %s
                     """, (user_id,))
                     conn.commit()
-                except sqlite3.Error as update_error:
+                except DatabaseError as update_error:
                     fu.show_user_error("⚠️ Error updating login time", update_error, warn=True)
                     # Continue even if update fails, as auth was successful
                 # Update context
@@ -228,7 +233,7 @@ def verify_fmember(email, password):
             
             return False
             
-    except sqlite3.Error as e:
+    except DatabaseError as e:
         fu.show_user_error("Error verifying member", e)
         return False
 
@@ -249,7 +254,7 @@ def verify_padmin(email, password):
                 SELECT id, password_hash, salt, 
                 family_id, member_id, l10n  
                 FROM {dbm.db_tables['users']} 
-                WHERE email = ? 
+                WHERE email = %s 
                 AND is_admin = {dbm.User_State['p_admin']} 
             """, (email,))
             
@@ -257,18 +262,23 @@ def verify_padmin(email, password):
             if result is None:
                 return False
                 
-            user_id, stored_hash, salt, family_id, member_id, l10n = result
+            user_id = result["id"]
+            stored_hash = result["password_hash"]
+            salt = result["salt"]
+            family_id = result["family_id"]
+            member_id = result["member_id"]
+            l10n = result["l10n"]
             if _password_ok(password, salt, stored_hash):
                 _rehash_password_if_needed(cursor, user_id, password, stored_hash)
                 # Update last login time with current timestamp
                 try:
                     cursor.execute(f"""
                         UPDATE {dbm.db_tables['users']} 
-                        SET updated_at = datetime('now')
-                        WHERE id = ?
+                        SET updated_at = CURRENT_TIMESTAMP
+                        WHERE id = %s
                     """, (user_id,))
                     conn.commit()
-                except sqlite3.Error as update_error:
+                except DatabaseError as update_error:
                     fu.show_user_error("⚠️ Error updating login time", update_error, warn=True)
                     # Continue even if update fails, as auth was successful
                 # Update context
@@ -282,7 +292,7 @@ def verify_padmin(email, password):
             
             return False
             
-    except sqlite3.Error as e:
+    except DatabaseError as e:
         fu.show_user_error("Error verifying admin", e)
         return False
 
@@ -303,7 +313,7 @@ def verify_fadmin(email, password):
                 SELECT id, password_hash, salt,
                 family_id, member_id, l10n
                 FROM {dbm.db_tables['users']} 
-                WHERE email = ? 
+                WHERE email = %s 
                 AND is_admin = {dbm.User_State['f_admin']} 
             """, (email,))
             
@@ -311,18 +321,23 @@ def verify_fadmin(email, password):
             if result is None:
                 return False
                 
-            user_id, stored_hash, salt, family_id, member_id, l10n = result
+            user_id = result["id"]
+            stored_hash = result["password_hash"]
+            salt = result["salt"]
+            family_id = result["family_id"]
+            member_id = result["member_id"]
+            l10n = result["l10n"]
             if _password_ok(password, salt, stored_hash):
                 _rehash_password_if_needed(cursor, user_id, password, stored_hash)
                 # Update last login time with current timestamp
                 try:
                     cursor.execute(f"""
                         UPDATE {dbm.db_tables['users']} 
-                        SET updated_at = datetime('now')
-                        WHERE id = ?
+                        SET updated_at = CURRENT_TIMESTAMP
+                        WHERE id = %s
                     """, (user_id,))
                     conn.commit()
-                except sqlite3.Error as update_error:
+                except DatabaseError as update_error:
                     # Continue even if update fails, as auth was successful
                     fu.show_user_error("⚠️ Error updating login time", update_error, warn=True)
                 # Update context
@@ -335,7 +350,7 @@ def verify_fadmin(email, password):
             
             return False
             
-    except sqlite3.Error as e:
+    except DatabaseError as e:
         fu.show_user_error("Error verifying admin", e)
         return False
 
@@ -353,7 +368,7 @@ def verify_admin(email, password):
                 f"""
                 SELECT password_hash, salt, is_admin
                 FROM {dbm.db_tables['users']}
-                WHERE LOWER(email) = LOWER(?)
+                WHERE LOWER(email) = LOWER(%s)
                 """,
                 (email.strip(),),
             ).fetchone()
@@ -362,7 +377,7 @@ def verify_admin(email, password):
         if row["is_admin"] not in (dbm.User_State["p_admin"], dbm.User_State["f_admin"]):
             return False
         return _password_ok(password, row["salt"], row["password_hash"])
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         logging.getLogger("ftpe").error("Error verifying admin", exc_info=exc)
         return False
 
@@ -394,7 +409,7 @@ def create_password_reset_token(email: str, expires_hours: int = None):
                     email, 
                     token, 
                     expires_at
-                ) VALUES (?, ?, datetime('now', ? || ' hours'))
+                ) VALUES (%s, %s, CURRENT_TIMESTAMP + (%s || ' hours')::interval)
             """, (email, hash_reset_token(token), str(expires_hours)))
             
             conn.commit()
@@ -423,13 +438,13 @@ def validate_password_reset_token(token: str) -> tuple:
             cursor.execute("""
                 SELECT email
                 FROM password_reset_tokens
-                WHERE token = ?
+                WHERE token = %s
                 AND used = 0
-                AND expires_at > datetime('now')
+                AND expires_at > CURRENT_TIMESTAMP
             """, (token_hash,))
             result = cursor.fetchone()
             if result:
-                return True, result[0]
+                return True, result["email"]
 
             # Rows created before hashing still hold the raw token.
             # Do not accept a stored digest presented as the token.
@@ -438,20 +453,20 @@ def validate_password_reset_token(token: str) -> tuple:
             cursor.execute("""
                 SELECT id, email
                 FROM password_reset_tokens
-                WHERE token = ?
+                WHERE token = %s
                 AND used = 0
-                AND expires_at > datetime('now')
+                AND expires_at > CURRENT_TIMESTAMP
             """, (token,))
             legacy = cursor.fetchone()
             if not legacy:
                 return False, None
             cursor.execute("""
                 UPDATE password_reset_tokens
-                SET token = ?
-                WHERE id = ?
-            """, (token_hash, legacy[0]))
+                SET token = %s
+                WHERE id = %s
+            """, (token_hash, legacy["id"]))
             conn.commit()
-            return True, legacy[1]
+            return True, legacy["email"]
             
     except Exception as e:
         fu.show_user_error("Error validating password reset token", e)
@@ -465,12 +480,12 @@ def delete_password_reset_token(token: str) -> None:
     with dbm.get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(
-            "DELETE FROM password_reset_tokens WHERE token = ?",
+            "DELETE FROM password_reset_tokens WHERE token = %s",
             (token_hash,),
         )
         if not is_stored_reset_token(token):
             cursor.execute(
-                "DELETE FROM password_reset_tokens WHERE token = ?",
+                "DELETE FROM password_reset_tokens WHERE token = %s",
                 (token,),
             )
         conn.commit()
@@ -495,9 +510,9 @@ def reset_password(email: str, new_password: str) -> bool:
             # Update the user's password
             cursor.execute(f"""
                 UPDATE {dbm.db_tables['users']}
-                SET password_hash = ?,
-                    salt = ?
-                WHERE email = ?
+                SET password_hash = %s,
+                    salt = %s
+                WHERE email = %s
             """, (password_hash, salt, email))
             result = cursor.rowcount > 0
             
@@ -506,7 +521,7 @@ def reset_password(email: str, new_password: str) -> bool:
                 cursor.execute("""
                     UPDATE password_reset_tokens
                     SET used = 1
-                    WHERE email = ?
+                    WHERE email = %s
                 """, (email,))
             except Exception as e:
                 logging.getLogger("ftpe").error("Could not mark reset tokens as used", exc_info=e)
@@ -539,7 +554,7 @@ def create_user (email,
     
     Raises:
         ValueError: If the role is not valid
-        sqlite3.Error: If there's a database error
+        DatabaseError: If there's a database error
         
     Examples:
         >>> create_user("test@example.com", "password", 
@@ -561,7 +576,7 @@ def create_user (email,
             cursor.execute(f"""
                 SELECT id 
                 FROM {dbm.db_tables['users']} 
-                WHERE email = ?
+                WHERE email = %s
             """, (email,))
             
             existing_user = cursor.fetchone()
@@ -573,18 +588,18 @@ def create_user (email,
                 raise ValueError("Invalid role")
             if existing_user:
                 # Update existing user
-                user_id = existing_user[0]
+                user_id = existing_user["id"]
                 password_hash, salt = hash_password(password)
                 cursor.execute(f"""
                     UPDATE {dbm.db_tables['users']} 
-                    SET password_hash = ?, 
-                        salt = ?, 
-                        is_admin = ?, 
-                        is_active = ?,
-                        l10n = ?,
-                        family_id = ?,
-                        member_id = ?
-                    WHERE id = ?
+                    SET password_hash = %s, 
+                        salt = %s, 
+                        is_admin = %s, 
+                        is_active = %s,
+                        l10n = %s,
+                        family_id = %s,
+                        member_id = %s
+                    WHERE id = %s
                 """, 
                 (password_hash, salt, 
                  role, is_active, 
@@ -606,16 +621,17 @@ def create_user (email,
                         member_id,
                         created_at
                     ) 
-                    VALUES (?, ?, ?, 
-                    ?, ?, ?, ?, ?, 
-                    datetime('now')
+                    VALUES (%s, %s, %s, 
+                    %s, %s, %s, %s, %s, 
+                    CURRENT_TIMESTAMP
                     )
+                    RETURNING id
                 """, (email, password_hash, salt, 
                       role, is_active, l10n, 
                       family_id, member_id))
+                user_id = cursor.fetchone()["id"]
                 conn.commit()
-                user_id = cursor.lastrowid
                 return user_id
-    except sqlite3.Error:
+    except DatabaseError:
         raise
 

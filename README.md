@@ -6,7 +6,7 @@ FamilyTrees (`fTrees`) is a web application, written in Python, that lets you re
 
 ## How It Works
 
-`fTrees` stores members, relationships, and accounts in a local SQLite database. Family members can add and update records, then query them as tables or as an interactive graph. The three-generation graph is HTML embedded in the page. Each generation is one row, top to bottom, and the page does not export a PNG or SVG.
+`fTrees` stores members, relationships, and accounts in PostgreSQL. Family members can add and update records, then query them as tables or as an interactive graph. The three-generation graph is HTML embedded in the page. Each generation is one row, top to bottom, and the page does not export a PNG or SVG.
 
 1. _Sharing_: several people can maintain parts of the same tree and keep one shared database.
 
@@ -17,7 +17,7 @@ The application is licensed under the MIT License. See `LICENSE`.
 ### System Requirements
 
 - Python 3.12 or newer (CI runs 3.12; the container image is Python 3.13)
-- SQLite 3 (included with Python)
+- PostgreSQL 16 (Docker Compose starts it, or use a server you already run)
 - An SMTP account if you send password-reset or birthday mail
 
 ### Installation
@@ -57,7 +57,7 @@ The application is licensed under the MIT License. See `LICENSE`.
 
    ```bash
    uv lock
-   uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
+   uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt
    ```
 
 4. **Configure environment variables**
@@ -66,27 +66,31 @@ The application is licensed under the MIT License. See `LICENSE`.
    cp template.env.txt .env
    ```
 
-   Edit `.env` for language, mail, and the admin account created by `genesis.py`. The database path defaults to `data/family.db`. Language names must match the keys in `L10N.json` (`Spanish`, `US`, `繁中`, and the others). Matching is case-insensitive.
+   Edit `.env` for language, mail, and the admin account created by `genesis.py`. Database settings are `DB_SVR=postgres`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`. `DATABASE_URL` overrides those when it is set. Language names must match the keys in `L10N.json` (`Spanish`, `US`, `繁中`, and the others). Matching is case-insensitive.
 
 5. **Create the data directory and the admin account**
 
+   Start PostgreSQL, then create the admin account. Compose brings up the database and the app together (see Docker below). Without Compose:
+
    ```bash
    mkdir -p data
-   
-   # Copy the template database with core articles table
-   cp family_template.db data/family.db
-
-   # Create the admin account
    python genesis.py
    ```
 
-### Upgrading an existing database
+   `genesis.py` calls `init_db()`, which creates the tables in the configured PostgreSQL database.
 
-Back up `data/family.db` before the first start after an upgrade. The first start migrates that file in place. `init_db()` rebuilds the member and relation tables to add foreign keys, turns references that do not point at a real row into NULL, removes orphaned password-reset tokens, and hashes leftover plaintext reset tokens. It also creates the `article` table when it is missing. If an older `article` table has no `family_id` column, the migration adds `family_id INTEGER DEFAULT 1` and backfills existing article rows with 1. Other tables and other columns are left as they are. It does not create a second database file. Copy the file aside first:
+### Moving an existing SQLite database
+
+Older installs kept the tree in `data/family.db`. Copy that file aside first. The loader does not change the SQLite file in place:
 
 ```bash
 cp -a data/family.db data/family.db.bak
+python tools/migrate_sqlite_to_pg.py data/family.db
 ```
+
+`family_template.db` is the empty-tree sample (articles only) and loads the same way. The script prints a sqlite and postgres row count for each table. A table that already has rows is skipped. `init_db()` on PostgreSQL adds foreign keys, turns references that do not point at a real row into NULL, removes orphaned password-reset tokens, and hashes leftover plaintext reset tokens. If an older article table has no `family_id` column, the migration adds `family_id INTEGER DEFAULT 1` and backfills existing article rows with 1.
+
+Death dates are no longer the sentinels `0000-00-00` (alive, date unknown) and `0000-01-01` (deceased, date unknown). They are `death_date`, `is_deceased`, and `death_date_precision` (`exact`, `month`, `year`, or `unknown`). A month is stored as the first day of that month and shown as `YYYY-MM`. A year is stored as January 1 and shown as `YYYY`. `mirrors.Died` uses the same mapping, including `0000-01-01` as deceased with an unknown date.
 
 ### Tests
 
@@ -112,9 +116,10 @@ fTrees/
 ├── case_helpers.py       # Case-form helpers
 ├── context_utils.py      # Context management
 ├── data/                 # Local data (mostly untracked)
-│   └── family.db         # Local database (not in git)
+│   └── family.db         # Old SQLite file, if you still have one to migrate
 ├── db_articles.py        # Article records, scoped by family_id
-├── db_connection.py      # Database connection management
+├── db_connection.py      # PostgreSQL connection management
+├── db_dates.py           # Death-date and sentinel mapping
 ├── db_exchange.py        # Data import/export
 ├── db_families.py        # Family database operations
 ├── db_members.py         # Member database operations
@@ -122,6 +127,7 @@ fTrees/
 ├── db_schema.py          # Database schema definitions
 ├── db_users.py           # User database operations
 ├── db_utils.py           # Database facade
+├── docker-compose.yml    # PostgreSQL and the fTrees app
 ├── Dockerfile            # Container image
 ├── editor_paths.py       # CSV/JSON editor path checks
 ├── email_utils.py        # Email functionality
@@ -170,6 +176,8 @@ fTrees/
 ├── requirements.txt      # Locked dependencies
 ├── ruff.toml             # Ruff linting configuration
 ├── template.env.txt      # Environment template
+├── tools/
+│   └── migrate_sqlite_to_pg.py  # Load a SQLite family.db into PostgreSQL
 ├── tests/                # Unit tests
 │   ├── __init__.py
 │   ├── test_access.py    # Access control tests
@@ -188,22 +196,20 @@ fTrees/
 
 ### Docker
 
-Build the image from this repository, then run it:
+Compose starts PostgreSQL 16 (named volume `ftrees_pg`) and the app. Copy `template.env.txt` to `.env` first. The app service overrides `DB_HOST` to the `postgres` service, so a `.env` written for localhost still reaches the database in Compose.
 
 ```bash
-docker build -t ftrees .
-mkdir -p data
-cp -a data/family.db data/family.db.bak  # if a database is already there
-chown -R 1000:1000 data
-docker run --name ftrees -d -p 8501:8501 \
-  --env-file .env \
-  -v "$PWD/data:/fts/data" \
-  ftrees
+cp template.env.txt .env
+docker compose up --build
 ```
 
 The process listens on port 8501 without opening a browser (`--server.headless=true`). A health check requests `http://127.0.0.1:8501/_stcore/health`.
 
-The image declares `VOLUME /fts/data` and runs as uid 1000 (`appuser`). The mounted directory has to be writable by that user. `chown 1000:1000` on the host directory before `docker run`. A Docker-managed named volume is created root-owned, so the app cannot write `family.db` there until that volume is chowned to uid 1000. Pass secrets with `--env-file` or `-e`. The image build ignores `.env` and local database files.
+The image declares `VOLUME /fts/data` and runs as uid 1000 (`appuser`). Exports under `/fts/data` use the `ftrees_data` volume. Pass secrets with `--env-file` or `-e`. The image build ignores `.env` and local database files. To load an old SQLite file after Postgres is up:
+
+```bash
+DB_HOST=localhost python tools/migrate_sqlite_to_pg.py data/family.db
+```
 
 Open `http://localhost:8501`.
 

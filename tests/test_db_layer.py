@@ -1,10 +1,7 @@
 """Connection policy, foreign-key migration, and column allowlists."""
 import os
-import shutil
-import sqlite3
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,93 +12,100 @@ if str(ROOT) not in sys.path:
 import auth_utils as au
 import db_utils as dbm
 import ops_dbMgmt
+from db_connection import IntegrityError, config
+from tests.db_harness import IsolatedSchema
 
 
-LEGACY_MEMBERS = """
-CREATE TABLE families (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT,
-    background TEXT,
-    url TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE members (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT,
-    family_id INTEGER,
-    alias TEXT,
-    email TEXT,
-    url TEXT,
-    born DATE DEFAULT '0000-00-00',
-    died DATE DEFAULT '0000-00-00',
-    sex TEXT,
-    gen_order INTEGER,
-    dad_id INTEGER,
-    mom_id INTEGER,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE relations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    original_family_id INTEGER,
-    original_name TEXT,
-    partner_id INTEGER,
-    member_id INTEGER,
-    relation TEXT,
-    dad_name TEXT,
-    mom_name TEXT,
-    join_date DATE DEFAULT '0000-00-00',
-    end_date DATE DEFAULT '0000-00-00',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT UNIQUE NOT NULL,
-    is_active INTEGER DEFAULT -1,
-    l10n TEXT DEFAULT 'US',
-    token TEXT DEFAULT '',
-    is_admin INTEGER DEFAULT 0,
-    family_id INTEGER DEFAULT 0,
-    member_id INTEGER DEFAULT 0,
-    password_hash TEXT DEFAULT '',
-    salt TEXT DEFAULT '',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE password_reset_tokens (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT NOT NULL,
-    token TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    expires_at TIMESTAMP NOT NULL,
-    used INTEGER DEFAULT 0,
-    FOREIGN KEY (email) REFERENCES users(email) ON DELETE CASCADE
-);
-"""
+LEGACY_STATEMENTS = [
+    """
+    CREATE TABLE families (
+        id INTEGER PRIMARY KEY,
+        name TEXT,
+        background TEXT,
+        url TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE members (
+        id INTEGER PRIMARY KEY,
+        name TEXT,
+        family_id INTEGER,
+        alias TEXT,
+        email TEXT,
+        url TEXT,
+        born TEXT,
+        died TEXT,
+        sex TEXT,
+        gen_order INTEGER,
+        dad_id INTEGER,
+        mom_id INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE relations (
+        id INTEGER PRIMARY KEY,
+        original_family_id INTEGER,
+        original_name TEXT,
+        partner_id INTEGER,
+        member_id INTEGER,
+        relation TEXT,
+        dad_name TEXT,
+        mom_name TEXT,
+        join_date TEXT,
+        end_date TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        is_active INTEGER DEFAULT -1,
+        l10n TEXT DEFAULT 'US',
+        token TEXT DEFAULT '',
+        is_admin INTEGER DEFAULT 0,
+        family_id INTEGER DEFAULT 0,
+        member_id INTEGER DEFAULT 0,
+        password_hash TEXT DEFAULT '',
+        salt TEXT DEFAULT '',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE password_reset_tokens (
+        id INTEGER PRIMARY KEY,
+        email TEXT NOT NULL,
+        token TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        expires_at TIMESTAMP NOT NULL,
+        used INTEGER DEFAULT 0
+    )
+    """,
+]
 
 
-class DatabaseLayerTests(unittest.TestCase):
+class DatabaseLayerTests(IsolatedSchema, unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="ftpe-db-")
-        self.db_path = os.path.join(self.tmp, "family.db")
-        self._previous = dbm.database_name
-        dbm.database_name = self.db_path
+        IsolatedSchema.setUp(self)
 
     def tearDown(self):
-        dbm.database_name = self._previous
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-    def _connect(self):
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+        IsolatedSchema.tearDown(self)
 
     def test_import_does_not_create_the_database(self):
-        target = ROOT / "data" / "import-must-not-create.db"
         env = os.environ.copy()
-        env["DB_NAME"] = "data/import-must-not-create.db"
+        env["DB_SVR"] = "postgres"
+        env["DB_NAME"] = "ftrees_should_not_exist"
+        env["DATABASE_URL"] = ""
+        env["DB_HOST"] = os.environ.get("DB_HOST", "localhost")
+        env["DB_PORT"] = os.environ.get("DB_PORT", "5432")
+        env["DB_USER"] = os.environ.get("DB_USER", "ftrees")
+        env["DB_PASSWORD"] = os.environ.get("DB_PASSWORD", "ftrees")
         proc = subprocess.run(
             [sys.executable, "-c", "import db_utils"],
             cwd=ROOT,
@@ -111,44 +115,66 @@ class DatabaseLayerTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertFalse(target.exists())
-
-    def test_relative_path_is_resolved_from_the_app_root(self):
-        previous = dbm.database_name
-        dbm.database_name = "data/batch2-relative.db"
-        other = tempfile.mkdtemp(prefix="ftpe-cwd-")
-        cwd = os.getcwd()
-        target = ROOT / "data" / "batch2-relative.db"
+        import psycopg
+        maintenance = psycopg.connect(
+            host=env["DB_HOST"],
+            port=env["DB_PORT"],
+            dbname="postgres",
+            user=env["DB_USER"],
+            password=env["DB_PASSWORD"],
+        )
         try:
-            os.chdir(other)
-            conn = dbm.get_db_connection()
-            conn.execute("CREATE TABLE IF NOT EXISTS ping (id INTEGER)")
-            conn.commit()
-            conn.close()
-            self.assertTrue(target.exists())
-            self.assertFalse((Path(other) / "data" / "batch2-relative.db").exists())
+            found = maintenance.execute(
+                "SELECT 1 FROM pg_database WHERE datname = 'ftrees_should_not_exist'"
+            ).fetchone()
         finally:
-            os.chdir(cwd)
-            dbm.database_name = previous
-            for suffix in ("", "-wal", "-shm"):
-                path = Path(str(target) + suffix)
-                if path.exists():
-                    path.unlink()
-            os.rmdir(other)
+            maintenance.close()
+        self.assertIsNone(found)
+
+    def test_sqlite_backend_is_rejected(self):
+        previous = (config.db_svr, config.database_url)
+        config.db_svr = "sqlite3"
+        config.database_url = ""
+        try:
+            with self.assertRaises(RuntimeError):
+                config.conninfo()
+        finally:
+            config.db_svr, config.database_url = previous
+
+    def test_database_url_is_preferred(self):
+        previous = config.database_url
+        config.database_url = "postgresql://ftrees:ftrees@localhost:5432/ftrees_test"
+        try:
+            self.assertEqual(config.conninfo(), config.database_url)
+            self.assertEqual(config.describe(), "DATABASE_URL")
+        finally:
+            config.database_url = previous
 
     def test_connections_enforce_foreign_keys(self):
         dbm.init_db()
         with dbm.get_db_connection() as conn:
-            self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 1)
-            dad = conn.execute("PRAGMA foreign_key_list(members)").fetchall()
-        columns = {row[3] for row in dad}
+            rows = conn.execute(
+                """
+                SELECT kcu.column_name
+                FROM information_schema.table_constraints AS tc
+                JOIN information_schema.key_column_usage AS kcu
+                  ON tc.constraint_schema = kcu.constraint_schema
+                 AND tc.constraint_name = kcu.constraint_name
+                 AND tc.table_name = kcu.table_name
+                WHERE tc.constraint_type = 'FOREIGN KEY'
+                  AND tc.table_schema = current_schema()
+                  AND tc.table_name = 'members'
+                """
+            ).fetchall()
+        columns = {row["column_name"] for row in rows}
         self.assertIn("dad_id", columns)
         self.assertIn("mom_id", columns)
         self.assertIn("family_id", columns)
 
     def test_legacy_database_gains_keys_without_losing_rows(self):
-        with self._connect() as conn:
-            conn.executescript(LEGACY_MEMBERS)
+        with dbm.get_db_connection() as conn:
+            for statement in LEGACY_STATEMENTS:
+                conn.execute(statement)
             conn.execute("ALTER TABLE members ADD COLUMN note TEXT")
             conn.execute("INSERT INTO families (id, name) VALUES (1, 'House')")
             conn.execute("INSERT INTO members (id, name, dad_id) VALUES (4, 'Dad', NULL)")
@@ -167,21 +193,20 @@ class DatabaseLayerTests(unittest.TestCase):
             conn.execute(
                 "INSERT INTO relations (id, member_id, partner_id, relation, original_family_id) VALUES (2, 2, 77, 'parent', 9)"
             )
-            conn.execute("INSERT INTO users (email, password_hash, salt) VALUES ('real@example.com', 'x', 'y')")
+            conn.execute("INSERT INTO users (id, email, password_hash, salt) VALUES (1, 'real@example.com', 'x', 'y')")
             stored = "ab" * 32
             conn.execute(
-                "INSERT INTO password_reset_tokens (email, token, expires_at) VALUES ('ghost@example.com', ?, '2099-01-01')",
+                "INSERT INTO password_reset_tokens (id, email, token, expires_at) VALUES (1, 'ghost@example.com', %s, '2099-01-01')",
                 (stored,),
             )
             conn.execute(
-                "INSERT INTO password_reset_tokens (email, token, expires_at) VALUES ('real@example.com', ?, '2099-01-01')",
+                "INSERT INTO password_reset_tokens (id, email, token, expires_at) VALUES (2, 'real@example.com', %s, '2099-01-01')",
                 (stored,),
             )
-            conn.commit()
 
         dbm.init_db()
-        with self._connect() as conn:
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM members").fetchone()[0], 4)
+        with dbm.get_db_connection() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) AS n FROM members").fetchone()["n"], 4)
             parent = conn.execute("SELECT * FROM members WHERE id = 1").fetchone()
             child = conn.execute("SELECT * FROM members WHERE id = 2").fetchone()
             orphan = conn.execute("SELECT * FROM members WHERE id = 3").fetchone()
@@ -201,16 +226,32 @@ class DatabaseLayerTests(unittest.TestCase):
             self.assertIsNone(bad["original_family_id"])
             tokens = [row["email"] for row in conn.execute("SELECT email FROM password_reset_tokens")]
             self.assertEqual(tokens, ["real@example.com"])
-            keys = {row[3] for row in conn.execute("PRAGMA foreign_key_list(members)")}
+            keys = {
+                row["column_name"]
+                for row in conn.execute(
+                    """
+                    SELECT kcu.column_name
+                    FROM information_schema.table_constraints AS tc
+                    JOIN information_schema.key_column_usage AS kcu
+                      ON tc.constraint_schema = kcu.constraint_schema
+                     AND tc.constraint_name = kcu.constraint_name
+                    WHERE tc.constraint_type = 'FOREIGN KEY'
+                      AND tc.table_schema = current_schema()
+                      AND tc.table_name = 'members'
+                    """
+                )
+            }
             self.assertIn("dad_id", keys)
 
         dbm.init_db()
         with dbm.get_db_connection() as conn:
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM members").fetchone()[0], 4)
-            with self.assertRaises(sqlite3.IntegrityError):
+            self.assertEqual(conn.execute("SELECT COUNT(*) AS n FROM members").fetchone()["n"], 4)
+            conn.execute("SAVEPOINT bad_fk")
+            with self.assertRaises(IntegrityError):
                 conn.execute(
                     "INSERT INTO relations (member_id, partner_id, relation) VALUES (999, 1, 'parent')"
                 )
+            conn.execute("ROLLBACK TO SAVEPOINT bad_fk")
             conn.execute("INSERT INTO members (name) VALUES ('Next')")
             new_id = conn.execute("SELECT id FROM members WHERE name = 'Next'").fetchone()["id"]
             self.assertEqual(new_id, 5)
@@ -223,9 +264,8 @@ class DatabaseLayerTests(unittest.TestCase):
 
     def test_update_member_rejects_unknown_columns(self):
         dbm.init_db()
-        with self._connect() as conn:
+        with dbm.get_db_connection() as conn:
             conn.execute("INSERT INTO members (id, name) VALUES (1, 'Kept')")
-            conn.commit()
         with self.assertRaises(ValueError):
             dbm.update_member(1, {"name": "Changed", "password": "secret"})
         self.assertEqual(dbm.get_member(1)["name"], "Kept")
@@ -260,10 +300,10 @@ class DatabaseLayerTests(unittest.TestCase):
             update=True,
         )
         self.assertTrue(updated, message)
-        with self._connect() as conn:
-            columns = [row[1] for row in conn.execute("PRAGMA table_info(users)")]
+        columns = dbm.get_table_columns("users")
+        with dbm.get_db_connection() as conn:
             row = conn.execute(
-                "SELECT password_hash, salt FROM users WHERE email = ?",
+                "SELECT password_hash, salt FROM users WHERE email = %s",
                 ("person@example.com",),
             ).fetchone()
         self.assertNotIn("password", columns)
@@ -296,12 +336,21 @@ class DatabaseLayerTests(unittest.TestCase):
             dbm.quote_ident("members; DROP TABLE members")
         dbm.init_db()
         self.assertFalse(ops_dbMgmt.drop_table("users; DROP TABLE users"))
-        with self._connect() as conn:
+        with dbm.get_db_connection() as conn:
             self.assertIsNotNone(
-                conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'").fetchone()
+                conn.execute(
+                    """
+                    SELECT table_name FROM information_schema.tables
+                    WHERE table_schema = current_schema() AND table_name = 'users'
+                    """
+                ).fetchone()
             )
 
     def test_executable_sys_path_hack_is_gone(self):
         for relative in ("funcUtils.py", "email_utils.py"):
             text = (ROOT / relative).read_text()
             self.assertNotIn("sys.path.append", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

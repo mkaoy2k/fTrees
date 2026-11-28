@@ -1,10 +1,6 @@
 """Regression tests for case forms, the read-only 3-generation view, and settings."""
 import importlib.util
-import os
-import shutil
-import sqlite3
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,6 +12,7 @@ if str(ROOT) not in sys.path:
 import case_helpers
 import db_utils as dbm
 import ops_dbMgmt
+from tests.db_harness import IsolatedSchema
 
 
 def _load(module_name, relative):
@@ -145,24 +142,21 @@ class SettingsTests(unittest.TestCase):
         source = (ROOT / "fTrees.py").read_text()
         self.assertIn("remove_column_if_exists,", source)
 
-        tmp = tempfile.mkdtemp(prefix="ftpe-col-")
-        previous = dbm.database_name
-        dbm.database_name = os.path.join(tmp, "family.db")
+        harness = IsolatedSchema()
+        harness.setUp()
         try:
-            with sqlite3.connect(dbm.database_name) as conn:
+            with dbm.get_db_connection() as conn:
                 conn.execute("CREATE TABLE widgets (id INTEGER PRIMARY KEY, extra TEXT)")
-                conn.execute("INSERT INTO widgets (extra) VALUES ('keep')")
-                conn.commit()
+                conn.execute("INSERT INTO widgets (id, extra) VALUES (1, 'keep')")
             self.assertTrue(ops_dbMgmt.remove_column_if_exists("widgets", "extra"))
-            with sqlite3.connect(dbm.database_name) as conn:
-                columns = [row[1] for row in conn.execute("PRAGMA table_info(widgets)")]
-                count = conn.execute("SELECT COUNT(*) FROM widgets").fetchone()[0]
+            columns = dbm.get_table_columns("widgets")
+            with dbm.get_db_connection() as conn:
+                count = conn.execute("SELECT COUNT(*) AS n FROM widgets").fetchone()["n"]
             self.assertEqual(columns, ["id"])
             self.assertEqual(count, 1)
             self.assertFalse(ops_dbMgmt.remove_column_if_exists("widgets", "missing"))
         finally:
-            dbm.database_name = previous
-            shutil.rmtree(tmp, ignore_errors=True)
+            harness.tearDown()
 
 
 if __name__ == "__main__":

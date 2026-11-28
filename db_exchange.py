@@ -1,11 +1,12 @@
 """CSV and JSON import and export."""
-import sqlite3
 import csv
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Union
 import funcUtils as fu
 from db_connection import (
+    DatabaseError,
+    IntegrityError,
     Subscriber_State,
     User_State,
     db_tables,
@@ -38,10 +39,10 @@ def _apply_imported_member_links(conn, member_id, dad_id, mom_id, family_id, err
             continue
         try:
             conn.execute(
-                f"UPDATE {table} SET {quote_ident(column)} = ? WHERE id = ?",
+                f"UPDATE {table} SET {quote_ident(column)} = %s WHERE id = %s",
                 (value, member_id),
             )
-        except sqlite3.IntegrityError:
+        except IntegrityError:
             errors.append(
                 f"Member {index} ({name}): {column} {value} does not match an existing row and was left empty"
             )
@@ -57,7 +58,7 @@ def get_mirrors() -> List[Dict[str, Any]]:
         url, dad_id, mom_id, created_at, updated_at.
         
     Raises:
-        sqlite3.Error: If there's a database error while fetching mirrors
+        DatabaseError: If there's a database error while fetching mirrors
     """
     try:
         with get_db_connection() as conn:
@@ -68,17 +69,16 @@ def get_mirrors() -> List[Dict[str, Any]]:
             """)
             
             # Get column names from cursor description
-            columns = [column[0] for column in cursor.description]
             
             # Convert each row to a dictionary
             mirrors = []
             for row in cursor.fetchall():
-                mirrors.append(dict(zip(columns, row)))
+                mirrors.append(dict(row))
                 
             log.debug(f"Retrieved {len(mirrors)} mirrors from database")
             return mirrors
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: while fetching mirrors"
         log.error(error_msg, exc_info=True)
         raise

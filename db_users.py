@@ -1,16 +1,18 @@
 """User and subscriber records."""
-import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 import funcUtils as fu
 import auth_utils as au
 from db_connection import (
     USER_COLUMNS,
+    DatabaseError,
+    IntegrityError,
     Subscriber_State,
     User_State,
     column_assignments,
     db_tables,
     family_ids_equal,
     get_db_connection,
+    get_table_columns,
     log,
     normalize_subscriber_email,
     parse_family_id,
@@ -38,7 +40,7 @@ def add_subscriber(email: str, token: str, lang: str = None) -> Tuple[bool, str]
             # Check if email already exists
             cursor.execute(f"""
                 SELECT id FROM {db_tables['users']} 
-                WHERE email = ?
+                WHERE email = %s
             """, (email,))
             
             result = cursor.fetchone()
@@ -47,9 +49,9 @@ def add_subscriber(email: str, token: str, lang: str = None) -> Tuple[bool, str]
                 # Update existing user
                 cursor.execute(f"""
                     UPDATE {db_tables['users']} 
-                    SET token = ?, is_active = ?, l10n = ?,
+                    SET token = %s, is_active = %s, l10n = %s,
                     updated_at = CURRENT_TIMESTAMP
-                    WHERE email = ?
+                    WHERE email = %s
                 """, (token, Subscriber_State['active'], 
                       lang, email))
             else:
@@ -57,13 +59,13 @@ def add_subscriber(email: str, token: str, lang: str = None) -> Tuple[bool, str]
                 cursor.execute(f"""
                     INSERT INTO {db_tables['users']} 
                     (email, token, is_active, l10n) 
-                    VALUES (?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s)
                 """, (email, token, Subscriber_State['pending'], lang))
             
             conn.commit()
             return True, ""
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         return False, error_msg
@@ -92,8 +94,8 @@ def remove_subscriber(email: str) -> bool:
             cursor = conn.cursor()
             cursor.execute(f"""
                 SELECT id, is_active FROM {db_tables['users']}
-                WHERE LOWER(email) = ?
-                ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, id ASC
+                WHERE LOWER(email) = %s
+                ORDER BY CASE WHEN email = %s THEN 0 ELSE 1 END, id ASC
                 LIMIT 1
             """, (normalized, normalized))
 
@@ -108,8 +110,8 @@ def remove_subscriber(email: str) -> bool:
 
             cursor.execute(f"""
                 UPDATE {db_tables['users']}
-                SET is_active = ?, token = '', updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
+                SET is_active = %s, token = '', updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
             """, (Subscriber_State['inactive'], result['id']))
             
             conn.commit()
@@ -121,7 +123,7 @@ def remove_subscriber(email: str) -> bool:
             log.warning(f"No records updated when unsubscribing: {email}")
             return False
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         return False
@@ -150,9 +152,9 @@ def verify_token(email: str, token: str) -> bool:
             cursor = conn.cursor()
             cursor.execute(f"""
                 SELECT id FROM {db_tables['users']} 
-                WHERE email = ? 
-                AND token = ? 
-                AND is_active = ?
+                WHERE email = %s 
+                AND token = %s 
+                AND is_active = %s
             """, (email, token, Subscriber_State['active']))
             
             result = cursor.fetchone() is not None
@@ -163,7 +165,7 @@ def verify_token(email: str, token: str) -> bool:
                 
             return result
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         return False
@@ -187,14 +189,14 @@ def verify_subscription_token(email, token) -> bool:
             row = conn.execute(
                 f"""
                 SELECT id FROM {db_tables['users']}
-                WHERE LOWER(email) = ? AND token = ?
-                ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, id ASC
+                WHERE LOWER(email) = %s AND token = %s
+                ORDER BY CASE WHEN email = %s THEN 0 ELSE 1 END, id ASC
                 LIMIT 1
                 """,
                 (normalized, token, normalized),
             ).fetchone()
         return row is not None
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Database error in verify_subscription_token: %s", exc)
         return False
 
@@ -216,7 +218,7 @@ def get_subscribers(state: str = 'active', lang: str = None) -> List[Dict[str, A
         
     Raises:
         ValueError: If an invalid state is provided
-        sqlite3.Error: If there's a database error
+        DatabaseError: If there's a database error
     """
     # Validate state parameter
     valid_states = ['active', 'inactive', 'pending', 'all']
@@ -237,12 +239,12 @@ def get_subscribers(state: str = 'active', lang: str = None) -> List[Dict[str, A
         
         # Add state condition if not 'all'
         if state != 'all':
-            query += " AND is_active = ?"
+            query += " AND is_active = %s"
             params.append(Subscriber_State[state])
         
         # Add language filter if provided
         if lang:
-            query += " AND l10n = ?"
+            query += " AND l10n = %s"
             params.append(lang)
         
         # Always order by creation date, newest first
@@ -261,7 +263,7 @@ def get_subscribers(state: str = 'active', lang: str = None) -> List[Dict[str, A
                     (f" and language='{lang}'" if lang else ""))
             return subscribers
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -292,18 +294,18 @@ def list_family_subscribers(family_id, state=None) -> List[Dict[str, Any]]:
     query = f"""
         SELECT id, email, is_active, l10n, family_id, created_at, updated_at
         FROM {db_tables['users']}
-        WHERE family_id = ?
+        WHERE family_id = %s
     """
     params = [number]
     if state is not None and state != "all":
-        query += " AND is_active = ?"
+        query += " AND is_active = %s"
         params.append(Subscriber_State[state])
-    query += " ORDER BY email COLLATE NOCASE ASC"
+    query += " ORDER BY LOWER(email) ASC"
     try:
         with get_db_connection() as conn:
             rows = conn.execute(query, tuple(params)).fetchall()
         return [dict(row) for row in rows]
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Database error in list_family_subscribers: %s", exc)
         raise
 
@@ -332,7 +334,7 @@ def get_subscriber(email: str) -> Optional[Dict[str, Any]]:
             
     Raises:
         ValueError: If email is empty or not a string
-        sqlite3.Error: If there's a database error
+        DatabaseError: If there's a database error
     """
     normalized = normalize_subscriber_email(email)
     if not normalized:
@@ -344,8 +346,8 @@ def get_subscriber(email: str) -> Optional[Dict[str, Any]]:
             # Case-insensitive. Prefer the row already stored in lowercase.
             cursor.execute(f"""
                 SELECT * FROM {db_tables['users']}
-                WHERE LOWER(email) = ?
-                ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, id ASC
+                WHERE LOWER(email) = %s
+                ORDER BY CASE WHEN email = %s THEN 0 ELSE 1 END, id ASC
                 LIMIT 1
             """, (normalized, normalized))
 
@@ -359,7 +361,7 @@ def get_subscriber(email: str) -> Optional[Dict[str, Any]]:
             log.debug(f"No user found with email: {email}")
             return None
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -385,7 +387,7 @@ def delete_subscriber(email: str) -> bool:
               
     Raises:
         ValueError: If email is empty or not a valid string
-        sqlite3.Error: If there's a database error during deletion
+        DatabaseError: If there's a database error during deletion
     """
     # Validate email
     if not email or not isinstance(email, str):
@@ -400,7 +402,7 @@ def delete_subscriber(email: str) -> bool:
             # First, verify the subscriber exists and get their ID for logging
             cursor.execute(f"""
                 SELECT id FROM {db_tables['users']} 
-                WHERE email = ?
+                WHERE email = %s
                 LIMIT 1
             """, (email,))
             
@@ -414,7 +416,7 @@ def delete_subscriber(email: str) -> bool:
             # Perform the deletion
             cursor.execute(f"""
                 DELETE FROM {db_tables['users']} 
-                WHERE email = ?
+                WHERE email = %s
             """, (email,))
             
             rows_affected = cursor.rowcount
@@ -427,7 +429,7 @@ def delete_subscriber(email: str) -> bool:
             log.warning(f"No rows affected when deleting subscriber: {email}")
             return False
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -452,7 +454,7 @@ def insert_user(user_data: Dict[str, Any]) -> int:
         
     Raises:
         ValueError: If user_data is not a dictionary or if id is invalid.
-        sqlite3.Error: If there is a database error.
+        DatabaseError: If there is a database error.
     """
     try:
         if not isinstance(user_data, dict):
@@ -472,7 +474,7 @@ def insert_user(user_data: Dict[str, Any]) -> int:
                     id, email, password_hash, salt, 
                     is_admin, is_active, l10n, token,
                     created_at, family_id, member_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, (
                 user_data['id'],
                 user_data['email'],
@@ -493,7 +495,7 @@ def insert_user(user_data: Dict[str, Any]) -> int:
             else:
                 log.debug(f"Failed to insert user: {user_data['email']} (ID: {user_data['id']})")
                 return 0
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -540,7 +542,7 @@ def add_or_update_user(
     
     Raises:
         ValueError: If email is empty or not a valid string
-        sqlite3.Error: If there's a database error
+        DatabaseError: If there's a database error
         Exception: If an unexpected error occurs
     
     Example:
@@ -560,7 +562,7 @@ def add_or_update_user(
             # Check if user already exists
             cursor.execute(f"""
                 SELECT id FROM {db_tables['users']} 
-                WHERE email = ?
+                WHERE email = %s
             """, (email,))
             
             existing_user = cursor.fetchone()
@@ -582,7 +584,7 @@ def add_or_update_user(
                 )
                 if user_data.get("password"):
                     password_hash, salt = au.hash_password(user_data["password"])
-                    assignments.extend(["password_hash = ?", "salt = ?"])
+                    assignments.extend(["password_hash = %s", "salt = %s"])
                     assigned.extend([password_hash, salt])
                 update_fields.extend(assignments)
                 params.extend(assigned)
@@ -593,7 +595,7 @@ def add_or_update_user(
                 query = f"""
                     UPDATE {db_tables['users']}
                     SET {', '.join(update_fields)}
-                    WHERE email = ?
+                    WHERE email = %s
                 """
                 params.append(email)
                 
@@ -622,11 +624,11 @@ def add_or_update_user(
                     return True, ""
                 return False, "Failed to create user"
                 
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         error_msg = "Database integrity error"
         log.error(error_msg, exc_info=True)
         return False, error_msg
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         return False, error_msg
@@ -646,7 +648,7 @@ def get_users(role: str = 'all') -> List[Dict[str, Any]]:
         where each dictionary contains the user's data including all the fields.
         
     Raises:
-        sqlite3.Error: If there's a database error while fetching users
+        DatabaseError: If there's a database error while fetching users
     """
     try:
         with get_db_connection() as conn:
@@ -663,24 +665,23 @@ def get_users(role: str = 'all') -> List[Dict[str, Any]]:
                     roles = [int(role)]
                 if not roles:
                     return []
-                placeholders = ", ".join("?" for _ in roles)
+                placeholders = ", ".join("%s" for _ in roles)
                 cursor.execute(
                     f"SELECT * FROM {users_table} WHERE is_admin IN ({placeholders}) ORDER BY id ASC",
                     roles,
                 )
             
             # Get column names from cursor description
-            columns = [column[0] for column in cursor.description]
             
             # Convert each row to a dictionary
             users = []
             for row in cursor.fetchall():
-                users.append(dict(zip(columns, row)))
+                users.append(dict(row))
                 
             log.debug(f"Retrieved {len(users)} users from database")
             return users
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -704,7 +705,7 @@ def delete_user(user_id: int) -> bool:
         
     Raises:
         ValueError: If user_id is not a positive integer
-        sqlite3.Error: If there's a database error during deletion
+        DatabaseError: If there's a database error during deletion
     """
     # Validate user_id
     if not isinstance(user_id, int) or user_id <= 0:
@@ -719,7 +720,7 @@ def delete_user(user_id: int) -> bool:
             # First, verify the user exists
             cursor.execute(f"""
                 SELECT id, email FROM {db_tables['users']} 
-                WHERE id = ?
+                WHERE id = %s
                 LIMIT 1
             """, (user_id,))
             
@@ -734,7 +735,7 @@ def delete_user(user_id: int) -> bool:
             # Perform the deletion
             cursor.execute(f"""
                 DELETE FROM {db_tables['users']} 
-                WHERE id = ?
+                WHERE id = %s
             """, (user_id,))
             
             rows_affected = cursor.rowcount
@@ -747,7 +748,7 @@ def delete_user(user_id: int) -> bool:
             log.warning(f"No rows affected when deleting user ID: {user_id}")
             return False
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -801,11 +802,11 @@ def add_or_update_subscriber(user_data, update=True):
     existing = get_subscriber(email)
     with get_db_connection() as conn:
         if existing and not update:
-            raise sqlite3.IntegrityError(f"Subscriber with email {email} already exists")
+            raise IntegrityError(f"Subscriber with email {email} already exists")
         if existing:
             user_id = existing["id"]
             taken = conn.execute(
-                f"SELECT id FROM {db_tables['users']} WHERE email = ? AND id != ?",
+                f"SELECT id FROM {db_tables['users']} WHERE email = %s AND id != %s",
                 (email, user_id),
             ).fetchone()
             stored_email = existing["email"] if taken else email
@@ -813,9 +814,9 @@ def add_or_update_subscriber(user_data, update=True):
                 conn.execute(
                     f"""
                     UPDATE {db_tables['users']}
-                    SET email = ?, is_active = ?, token = ?, l10n = ?,
+                    SET email = %s, is_active = %s, token = %s, l10n = %s,
                         updated_at = CURRENT_TIMESTAMP
-                    WHERE id = ?
+                    WHERE id = %s
                     """,
                     (stored_email, is_active, token, lang, user_id),
                 )
@@ -823,9 +824,9 @@ def add_or_update_subscriber(user_data, update=True):
                 conn.execute(
                     f"""
                     UPDATE {db_tables['users']}
-                    SET email = ?, is_active = ?, token = ?,
+                    SET email = %s, is_active = %s, token = %s,
                         updated_at = CURRENT_TIMESTAMP
-                    WHERE id = ?
+                    WHERE id = %s
                     """,
                     (stored_email, is_active, token, user_id),
                 )
@@ -834,7 +835,7 @@ def add_or_update_subscriber(user_data, update=True):
         conn.execute(
             f"""
             INSERT INTO {db_tables['users']} (email, is_active, token, l10n, family_id)
-            VALUES (?, ?, ?, ?, NULL)
+            VALUES (%s, %s, %s, %s, NULL)
             """,
             (email, is_active, token, lang),
         )
@@ -862,16 +863,16 @@ def create_user(email, state, lang=None):
         return None
     try:
         with get_db_connection() as conn:
-            conn.execute(
+            row = conn.execute(
                 f"""
                 INSERT INTO {db_tables['users']} (email, is_active, l10n, family_id)
-                VALUES (?, ?, ?, NULL)
+                VALUES (%s, %s, %s, NULL)
+                RETURNING id
                 """,
                 (normalized, state, lang),
-            )
-            row = conn.execute("SELECT last_insert_rowid()").fetchone()
-            return row[0] if row else None
-    except sqlite3.Error as exc:
+            ).fetchone()
+            return row["id"] if row else None
+    except DatabaseError as exc:
         log.error("Database error while creating user %s: %s", normalized, exc)
         return None
 
@@ -883,11 +884,11 @@ def get_user(user_id):
     try:
         with get_db_connection() as conn:
             row = conn.execute(
-                f"SELECT * FROM {db_tables['users']} WHERE id = ?",
+                f"SELECT * FROM {db_tables['users']} WHERE id = %s",
                 (user_id,),
             ).fetchone()
         return dict(row) if row else None
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Database error while reading user %s: %s", user_id, exc)
         return None
 
@@ -911,30 +912,25 @@ def update_user(user_id, update_fields):
         return None
     try:
         with get_db_connection() as conn:
-            columns = {
-                row[1]
-                for row in conn.execute(
-                    f"PRAGMA table_info({quote_ident(db_tables['users'])})"
-                ).fetchall()
-            }
+            columns = set(get_table_columns(db_tables["users"]))
             columns.discard("id")
             columns.discard("created_at")
             fields = []
             params = []
             for key, value in update_fields.items():
                 if key in columns and value is not None:
-                    fields.append(f"{quote_ident(key)} = ?")
+                    fields.append(f"{quote_ident(key)} = %s")
                     params.append(value)
             if not fields:
                 return None
             params.append(user_id)
             cursor = conn.execute(
-                f"UPDATE {db_tables['users']} SET {', '.join(fields)} WHERE id = ?",
+                f"UPDATE {db_tables['users']} SET {', '.join(fields)} WHERE id = %s",
                 tuple(params),
             )
             if cursor.rowcount > 0:
                 return user_id
             return None
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Database error while updating user %s: %s", user_id, exc)
         return None

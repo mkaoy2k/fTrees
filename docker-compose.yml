@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ftrees
+      POSTGRES_PASSWORD: ftrees
+      POSTGRES_DB: ftrees
+    volumes:
+      - ftrees_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ftrees -d ftrees"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ftrees:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DB_SVR: postgres
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ftrees
+      DB_USER: ftrees
+      DB_PASSWORD: ftrees
+    ports:
+      - "8501:8501"
+    volumes:
+      - ftrees_data:/fts/data
+
+volumes:
+  ftrees_pg:
+  ftrees_data:

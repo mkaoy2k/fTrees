@@ -5,15 +5,16 @@ Writes store that family id. A missing family id matches nothing and
 refuses the write, so a caller cannot fall through to every family or to
 the column default.
 """
-import sqlite3
 from datetime import datetime, timedelta
 
 from db_connection import (
     Article_Categories,
     Article_State,
+    DatabaseError,
     coerce_family_id,
     db_tables,
     get_db_connection,
+    get_table_columns,
     log,
     parse_family_id,
     quote_ident,
@@ -39,7 +40,7 @@ def _family_clause(family_id, all_families=False):
         return "1 = 0", []
     if number is None:
         return "1 = 0", []
-    return "family_id = ?", [number]
+    return "family_id = %s", [number]
 
 
 def article_access_scope(role, own_family_id, *, platform_admin, filter_all=False, filter_family_id=None):
@@ -82,16 +83,16 @@ def get_articles(category, limit=None, family_id=None, all_families=False):
     family_sql, family_params = _family_clause(family_id, all_families=all_families)
     query = f"""
         SELECT * FROM {_article_table()}
-        WHERE is_censored = ?
+        WHERE is_censored = %s
         AND {family_sql}
     """
     params = [Article_State["approved"], *family_params]
     if category.lower() != "all":
-        query += " AND category = ?"
+        query += " AND category = %s"
         params.append(category)
     query += " ORDER BY id DESC"
     if limit is not None and limit > 0:
-        query += " LIMIT ?"
+        query += " LIMIT %s"
         params.append(int(limit))
 
     try:
@@ -99,7 +100,7 @@ def get_articles(category, limit=None, family_id=None, all_families=False):
             rows = conn.execute(query, tuple(params)).fetchall()
         articles = [dict(row) for row in rows]
         return articles or None
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Database error while retrieving articles: %s", exc)
         return None
 
@@ -121,9 +122,9 @@ def get_articles_byDays(category, byDays=7, family_id=None, all_families=False):
             rows = conn.execute(
                 f"""
                 SELECT * FROM {_article_table()}
-                WHERE is_censored = ?
-                AND category = ?
-                AND updated_at >= ?
+                WHERE is_censored = %s
+                AND category = %s
+                AND updated_at >= %s
                 AND {family_sql}
                 ORDER BY updated_at DESC
                 """,
@@ -132,7 +133,7 @@ def get_articles_byDays(category, byDays=7, family_id=None, all_families=False):
         if not rows:
             return None
         return [dict(row) for row in rows]
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Database error while retrieving recent articles: %s", exc)
         return None
 
@@ -150,8 +151,8 @@ def get_article_languages(family_id=None, all_families=False):
                 """,
                 tuple(family_params),
             ).fetchall()
-        return [row[0] for row in rows if row[0]]
-    except sqlite3.Error as exc:
+        return [row["l10n"] for row in rows if row["l10n"]]
+    except DatabaseError as exc:
         log.error("Error retrieving article languages: %s", exc)
         return []
 
@@ -169,8 +170,8 @@ def get_article_categories(family_id=None, all_families=False):
                 """,
                 tuple(family_params),
             ).fetchall()
-        return [row[0] for row in rows]
-    except sqlite3.Error as exc:
+        return [row["category"] for row in rows]
+    except DatabaseError as exc:
         log.error("Error fetching article categories: %s", exc)
         return []
 
@@ -186,12 +187,12 @@ def get_article_byId(article_id, family_id=None, all_families=False):
             row = conn.execute(
                 f"""
                 SELECT * FROM {_article_table()}
-                WHERE id = ? AND {family_sql}
+                WHERE id = %s AND {family_sql}
                 """,
                 (article_id, *family_params),
             ).fetchone()
         return dict(row) if row else None
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Error fetching article %s: %s", article_id, exc)
         return None
 
@@ -213,9 +214,9 @@ def get_next_article(article_id, category, is_censored=Article_State["pending"],
             row = conn.execute(
                 f"""
                 SELECT * FROM {_article_table()}
-                WHERE is_censored = ?
-                AND id >= ?
-                AND category = ?
+                WHERE is_censored = %s
+                AND id >= %s
+                AND category = %s
                 AND {family_sql}
                 ORDER BY id ASC
                 LIMIT 1
@@ -226,7 +227,7 @@ def get_next_article(article_id, category, is_censored=Article_State["pending"],
             return None
         article = dict(row)
         return article["id"], article
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Error fetching next article: %s", exc)
         return None
 
@@ -246,8 +247,8 @@ def review_article(article_id, is_censored, category=None, family_id=None, all_f
                 cursor = conn.execute(
                     f"""
                     UPDATE {_article_table()}
-                    SET is_censored = ?
-                    WHERE id = ? AND {family_sql}
+                    SET is_censored = %s
+                    WHERE id = %s AND {family_sql}
                     """,
                     (is_censored, article_id, *family_params),
                 )
@@ -255,13 +256,13 @@ def review_article(article_id, is_censored, category=None, family_id=None, all_f
                 cursor = conn.execute(
                     f"""
                     UPDATE {_article_table()}
-                    SET is_censored = ?, category = ?
-                    WHERE id = ? AND {family_sql}
+                    SET is_censored = %s, category = %s
+                    WHERE id = %s AND {family_sql}
                     """,
                     (is_censored, category, article_id, *family_params),
                 )
             return cursor.rowcount > 0
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Error reviewing article %s: %s", article_id, exc)
         return False
 
@@ -291,16 +292,13 @@ def add_or_update_article(article_data, update=False, family_id=None):
 
     try:
         with get_db_connection() as conn:
-            columns = {
-                row[1]
-                for row in conn.execute(f"PRAGMA table_info({_article_table()})").fetchall()
-            }
+            columns = set(get_table_columns(db_tables["articles"]))
             columns.discard("id")
             columns.discard("created_at")
             existing = conn.execute(
                 f"""
                 SELECT id FROM {_article_table()}
-                WHERE title = ? AND {family_sql}
+                WHERE title = %s AND {family_sql}
                 """,
                 (payload["title"], *family_params),
             ).fetchone()
@@ -313,10 +311,10 @@ def add_or_update_article(article_data, update=False, family_id=None):
                 params = []
                 for field, value in payload.items():
                     if field in columns:
-                        fields.append(f"{quote_ident(field)} = ?")
+                        fields.append(f"{quote_ident(field)} = %s")
                         params.append(value)
                 if "is_censored" not in payload and "is_censored" in columns:
-                    fields.append(f"{quote_ident('is_censored')} = ?")
+                    fields.append(f"{quote_ident('is_censored')} = %s")
                     params.append(Article_State["pending"])
                 if not fields:
                     return None
@@ -325,7 +323,7 @@ def add_or_update_article(article_data, update=False, family_id=None):
                     f"""
                     UPDATE {_article_table()}
                     SET {", ".join(fields)}
-                    WHERE id = ? AND {family_sql}
+                    WHERE id = %s AND {family_sql}
                     """,
                     tuple(params),
                 )
@@ -344,15 +342,16 @@ def add_or_update_article(article_data, update=False, family_id=None):
                 if field in columns:
                     fields.append(quote_ident(field))
                     values.append(value)
-            conn.execute(
+            inserted = conn.execute(
                 f"""
                 INSERT INTO {_article_table()} ({", ".join(fields)})
-                VALUES ({", ".join("?" for _ in fields)})
+                VALUES ({", ".join("%s" for _ in fields)})
+                RETURNING id
                 """,
                 tuple(values),
-            )
-            return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-    except sqlite3.Error as exc:
+            ).fetchone()
+            return inserted["id"]
+    except DatabaseError as exc:
         log.error("Database error in add_or_update_article: %s", exc)
         return None
 
@@ -367,11 +366,11 @@ def delete_article(article_id, family_id=None, all_families=False):
             cursor = conn.execute(
                 f"""
                 DELETE FROM {_article_table()}
-                WHERE id = ? AND {family_sql}
+                WHERE id = %s AND {family_sql}
                 """,
                 (article_id, *family_params),
             )
             return cursor.rowcount > 0
-    except sqlite3.Error as exc:
+    except DatabaseError as exc:
         log.error("Error deleting article %s: %s", article_id, exc)
         return False

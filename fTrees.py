@@ -22,8 +22,8 @@ Family Tree Platform - 管理介面模組
 from dotenv import load_dotenv
 import logging
 import os
-import sqlite3
 import streamlit as st
+from db_connection import DatabaseError
 import db_utils as dbm
 import email_utils as eu
 import auth_utils as au
@@ -66,7 +66,7 @@ def _send_reset_if_registered(email):
     try:
         with dbm.get_db_connection() as conn:
             row = conn.execute(
-                "SELECT id FROM users WHERE email = ?",
+                "SELECT id FROM users WHERE email = %s",
                 (email,),
             ).fetchone()
         if row is None:
@@ -237,8 +237,8 @@ def show_reset_password_page():
                                     password_hash, salt = au.hash_password(new_password)
                                     cursor.execute("""
                                         UPDATE users 
-                                        SET password_hash = ?, salt = ?, updated_at = datetime('now')
-                                        WHERE email = ?
+                                        SET password_hash = %s, salt = %s, updated_at = CURRENT_TIMESTAMP
+                                        WHERE email = %s
                                     """, (password_hash, salt, email))
                                     conn.commit()
                                 au.delete_password_reset_token(token)
@@ -475,7 +475,7 @@ def show_fadmin_sidebar():
             else:
                 st.error(f"❌ {fu.get_function_name()}: {UI_TEXTS['admin']} {UI_TEXTS['user']} {UI_TEXTS['not_found']}")
             
-        except sqlite3.Error as e:
+        except DatabaseError as e:
             fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['db_error']}", e)
         st.divider()
 
@@ -502,7 +502,7 @@ def show_fadmin_sidebar():
             else:
                 st.error(f"❌ {fu.get_function_name()}: {UI_TEXTS['subscriber']} {UI_TEXTS['not_found']}")
                 
-        except sqlite3.Error as e:
+        except DatabaseError as e:
             fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['db_error']}", e)
        
 def show_padmin_sidebar():
@@ -565,7 +565,7 @@ def show_padmin_sidebar():
             else:
                 st.error(f"❌ {fu.get_function_name()}: {UI_TEXTS['admin']} {UI_TEXTS['user']} {UI_TEXTS['not_found']}")
             
-        except sqlite3.Error as e:
+        except DatabaseError as e:
             fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['db_error']}", e)
 
 def show_fmember_content():
@@ -703,12 +703,19 @@ def search_members_page() -> None:
 
     if results:
         st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['results']}")
+        for row in results:
+            row["born"] = dbm.format_stored_date(row.get("born"), row.get("born_date_precision"))
+            row["death_date"] = (
+                dbm.format_stored_date(row.get("death_date"), row.get("death_date_precision"))
+                if row.get("is_deceased")
+                else ""
+            )
         df = pd.DataFrame(results)
         all_fields = dbm.get_table_columns(dbm.db_tables['members'])
         for field in all_fields:
             if field not in df.columns:
                 df[field] = None
-        date_columns = ['born', 'died', 'created_at', 'updated_at']
+        date_columns = ['created_at', 'updated_at']
         for col in date_columns:
             if col in df.columns and not df[col].empty:
                 df[col] = df[col].astype(str)
@@ -722,7 +729,9 @@ def search_members_page() -> None:
                 'email': 'Email',
                 'url': 'Website',
                 'born': 'Birth Date',
-                'died': 'Death Date',
+                'death_date': 'Death Date',
+                'is_deceased': 'Deceased',
+                'death_date_precision': 'Death precision',
                 'sex': 'Gender',
                 'gen_order': 'Generation',
                 'dad_id': 'Father ID',
@@ -1237,7 +1246,7 @@ def show_padmin_content():
                                     conn.commit()
                                 st.success(f"Added column '{new_col_name}' to table '{selected_table}'")
                                 st.rerun()
-                            except sqlite3.Error as e:
+                            except DatabaseError as e:
                                 fu.show_user_error("❌ Error adding column", e)
                         else:
                             st.error("❌ Please enter a column name")

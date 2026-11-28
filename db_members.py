@@ -1,43 +1,24 @@
 """Family-member records."""
-import sqlite3
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 import funcUtils as fu
 from db_connection import (
     MEMBER_COLUMNS,
     MEMBER_FK_COLUMNS,
+    NULLABLE_DATE_COLUMNS,
+    DatabaseError,
+    IntegrityError,
+    column_assignments,
     db_tables,
     get_db_connection,
     log,
     nullable_fk,
     quote_ident,
-    column_assignments,
 )
+from db_dates import death_from_legacy, normalize_member_payload
 
-# Matches member_is_alive: empty and unrecognized values (including the
-# default '0000-00-00', which is not a real date) are living members.
-# Placeholder tokens, a 4-digit year, and a parseable YYYY-MM-DD or YYYY-MM
-# mean the member has died.
-ALIVE_SQL = """
-(
-  "died" IS NULL OR TRIM(CAST("died" AS TEXT)) = ''
-  OR (
-    TRIM(CAST("died" AS TEXT)) NOT IN ('0', '0000-01-01', 'YYYY', 'YYYY-MM', 'YYYY-MM-DD')
-    AND NOT (
-      LENGTH(TRIM(CAST("died" AS TEXT))) = 4
-      AND TRIM(CAST("died" AS TEXT)) GLOB '[0-9][0-9][0-9][0-9]'
-    )
-    AND NOT (
-      LENGTH(TRIM(CAST("died" AS TEXT))) = 10
-      AND date(TRIM(CAST("died" AS TEXT))) IS NOT NULL
-    )
-    AND NOT (
-      LENGTH(TRIM(CAST("died" AS TEXT))) = 7
-      AND date(TRIM(CAST("died" AS TEXT)) || '-01') IS NOT NULL
-    )
-  )
-)
-"""
+# A living member is one who is not marked deceased. Unknown death dates
+# are NULL with is_deceased false, not the old '0000-00-00' sentinel.
+ALIVE_SQL = "NOT is_deceased"
 
 
 def insert_member(member_data: Dict[str, Any]) -> int:
@@ -56,7 +37,7 @@ def insert_member(member_data: Dict[str, Any]) -> int:
         
     Raises:
         ValueError: If member_data is not a dictionary or if id is invalid.
-        sqlite3.Error: If there is a database error.
+        DatabaseError: If there is a database error.
     """
     try:
         if not isinstance(member_data, dict):
@@ -69,29 +50,35 @@ def insert_member(member_data: Dict[str, Any]) -> int:
             log.error(error_msg)
             raise ValueError(error_msg)
 
+        member_data = normalize_member_payload(member_data)
         with get_db_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(f"""
                 INSERT INTO {db_tables['members']} (
-                    id, name, family_id, born, sex, gen_order,
-                    alias, email, url, died, dad_id, mom_id,
-                    created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    id, name, family_id, born, born_date_precision, sex, gen_order,
+                    alias, email, url, death_date, is_deceased, death_date_precision,
+                    dad_id, mom_id, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, (
                 member_data['id'],
                 member_data['name'],
                 nullable_fk(member_data['family_id']),
-                member_data['born'],
+                member_data.get('born'),
+                member_data.get('born_date_precision', 'unknown'),
                 member_data['sex'],
                 member_data['gen_order'],
                 member_data.get('alias'),
                 member_data.get('email'),
                 member_data.get('url'),
-                member_data.get('died'),
+                member_data.get('death_date'),
+                bool(member_data.get('is_deceased')),
+                member_data.get('death_date_precision', 'unknown'),
                 nullable_fk(member_data.get('dad_id')),
                 nullable_fk(member_data.get('mom_id')),
                 member_data.get('created_at')
             ))
+            from db_schema import sync_id_sequence
+            sync_id_sequence(conn, db_tables['members'])
             if cursor.rowcount > 0:
                 log.debug(f"Successfully inserted member: {member_data['name']} (ID: {member_data['id']})")
                 conn.commit()
@@ -99,7 +86,7 @@ def insert_member(member_data: Dict[str, Any]) -> int:
             else:
                 log.debug(f"Failed to insert member: {member_data['name']} (ID: {member_data['id']})")
                 return 0
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -126,8 +113,8 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
         
     Raises:
         ValueError: If required fields are missing or data is invalid
-        sqlite3.IntegrityError: If a database integrity constraint is violated
-        sqlite3.Error: For other database-related errors
+        IntegrityError: If a database integrity constraint is violated
+        DatabaseError: For other database-related errors
         
     Example:
         >>> member_data = {
@@ -143,7 +130,8 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
     missing_fields = [field for field in required_fields if field not in member_data]
     if missing_fields:
         raise ValueError(f"Missing required fields: {', '.join(missing_fields)}")
-    
+    member_data = normalize_member_payload(member_data)
+
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
@@ -151,7 +139,7 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
             # Check if member with same name, born, and gen_order exists
             cursor.execute(f"""
                 SELECT id FROM {db_tables['members']}
-                WHERE name = ? AND born = ? AND gen_order = ?
+                WHERE name = %s AND born = %s AND gen_order = %s
             """, (member_data['name'], member_data['born'], member_data['gen_order']))
             
             existing_member = cursor.fetchone()
@@ -168,6 +156,7 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
                     MEMBER_COLUMNS,
                     fk_fields=MEMBER_FK_COLUMNS,
                     ignore={"id", "password", "created_at", "updated_at", "generation"},
+                    allow_null=NULLABLE_DATE_COLUMNS,
                 )
                 update_fields.extend(assignments)
                 params.extend(assigned)
@@ -183,7 +172,7 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
                 update_sql = f"""
                     UPDATE {db_tables['members']}
                     SET {', '.join(update_fields)}
-                    WHERE id = ?
+                    WHERE id = %s
                 """
                 
                 cursor.execute(update_sql, params)
@@ -206,19 +195,20 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
             values = []
             
             for field in (
-                "name", "born", "gen_order", "email", "alias", "sex",
-                "family_id", "url", "died", "dad_id", "mom_id",
+                "name", "born", "born_date_precision", "gen_order", "email", "alias", "sex",
+                "family_id", "url", "death_date", "is_deceased", "death_date_precision",
+                "dad_id", "mom_id",
             ):
                 if field not in member_data or member_data[field] is None:
                     continue
                 fields.append(quote_ident(field))
-                placeholders.append("?")
+                placeholders.append("%s")
                 value = nullable_fk(member_data[field]) if field in MEMBER_FK_COLUMNS else member_data[field]
                 values.append(value)
             
             # Add created_at timestamp
             fields.extend(['created_at'])
-            placeholders.extend(["datetime('now')"])
+            placeholders.extend(["CURRENT_TIMESTAMP"])
             
             # Build and execute insert query
             insert_sql = f"""
@@ -226,15 +216,15 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
                 VALUES ({', '.join(placeholders)})
             """
             
-            cursor.execute(insert_sql, values)
-            member_id = cursor.lastrowid
+            cursor.execute(insert_sql + " RETURNING id", values)
+            member_id = cursor.fetchone()["id"]
             conn.commit()
             
             log.debug(f"Added new member: {member_data.get('name')} (ID: {member_id})")
             return member_id
             
-    except sqlite3.IntegrityError as e:
-        if "FOREIGN KEY" in str(e):
+    except IntegrityError as e:
+        if "foreign key" in str(e).lower():
             error_msg = (
                 "Invalid parent ID provided. The specified father or mother "
                 "does not exist in the database."
@@ -244,7 +234,7 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
         log.error("%s", error_msg, exc_info=e)
         raise ValueError(error_msg) from e
         
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -262,7 +252,7 @@ def get_members() -> List[Dict[str, Any]]:
         where each dictionary contains all the fields from the members table.
         
     Raises:
-        sqlite3.Error: If there's a database error while fetching members
+        DatabaseError: If there's a database error while fetching members
     """
     try:
         with get_db_connection() as conn:
@@ -273,17 +263,16 @@ def get_members() -> List[Dict[str, Any]]:
             """)
             
             # Get column names from cursor description
-            columns = [column[0] for column in cursor.description]
             
             # Convert each row to a dictionary
             members = []
             for row in cursor.fetchall():
-                members.append(dict(zip(columns, row)))
+                members.append(dict(row))
                 
             log.debug(f"Retrieved {len(members)} members from database")
             return members
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: while fetching members"
         log.error(error_msg, exc_info=True)
         raise
@@ -311,7 +300,7 @@ def get_member_by_email(email: str) -> Optional[Dict[str, Any]]:
             
     Raises:
         ValueError: If email is not a valid email address
-        sqlite3.Error: If a database error occurs
+        DatabaseError: If a database error occurs
         Exception: For any other unexpected errors
         
     Example:
@@ -332,19 +321,18 @@ def get_member_by_email(email: str) -> Optional[Dict[str, Any]]:
             cursor.execute(
                 """
                 SELECT * FROM members 
-                WHERE email = ?
+                WHERE email = %s
                 """,
                 (email,)
             )
             
-            columns = [column[0] for column in cursor.description]
             member = cursor.fetchone()
             
             if member:
-                return dict(zip(columns, member))
+                return dict(member)
             return None
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: while fetching member by email"
         log.error(error_msg, exc_info=True)
         raise
@@ -375,7 +363,7 @@ def get_member(member_id: int) -> Optional[Dict[str, Any]]:
             
     Raises:
         ValueError: If member_id is not a positive integer
-        sqlite3.Error: If a database error occurs
+        DatabaseError: If a database error occurs
         
     Example:
         >>> member = get_member(123)
@@ -397,7 +385,7 @@ def get_member(member_id: int) -> Optional[Dict[str, Any]]:
             # Query the database for the member
             cursor.execute(f"""
                 SELECT * FROM {db_tables['members']}
-                WHERE id = ?
+                WHERE id = %s
                 LIMIT 1
             """, (member_id,))
             
@@ -412,7 +400,7 @@ def get_member(member_id: int) -> Optional[Dict[str, Any]]:
             log.debug(f"No member found with ID: {member_id}")
             return None
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: fetching member ID {member_id}"
         log.error(error_msg, exc_info=True)
         raise
@@ -449,7 +437,7 @@ def update_member(member_id: int, update_data: Dict[str, Any]) -> bool:
         
     Raises:
         ValueError: If member_id is invalid or update_data is empty/None
-        sqlite3.Error: If a database error occurs
+        DatabaseError: If a database error occurs
         
     Example:
         >>> updates = {
@@ -471,8 +459,15 @@ def update_member(member_id: int, update_data: Dict[str, Any]) -> bool:
         log.error(error_msg)
         raise ValueError(error_msg)
     
-    # Filter out None values and empty strings, then keep known columns only.
-    filtered_updates = {k: v for k, v in update_data.items() if v is not None and v != ''}
+    # None clears a date or parent. Empty strings are not written.
+    update_data = normalize_member_payload(update_data)
+    filtered_updates = {}
+    for key, value in update_data.items():
+        if value is None and key not in NULLABLE_DATE_COLUMNS:
+            continue
+        if value == "":
+            continue
+        filtered_updates[key] = value
     if not filtered_updates:
         log.warning("No valid fields to update after filtering out None/empty values")
         return False
@@ -480,6 +475,7 @@ def update_member(member_id: int, update_data: Dict[str, Any]) -> bool:
         filtered_updates,
         MEMBER_COLUMNS,
         fk_fields=MEMBER_FK_COLUMNS,
+        allow_null=NULLABLE_DATE_COLUMNS,
     )
     if not assignments:
         log.warning("No valid fields to update after filtering out None/empty values")
@@ -491,7 +487,7 @@ def update_member(member_id: int, update_data: Dict[str, Any]) -> bool:
     sql = f"""
         UPDATE {db_tables["members"]}
         SET {set_clause}, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
+        WHERE id = %s
     """
     
     try:
@@ -508,14 +504,14 @@ def update_member(member_id: int, update_data: Dict[str, Any]) -> bool:
                 log.warning(f"No member found with ID {member_id} to update")
                 return False
                 
-    except sqlite3.IntegrityError as e:
+    except IntegrityError as e:
         error_msg = f"Database integrity error in {fu.get_function_name()}: updating member"
-        if "FOREIGN KEY" in str(e):
+        if "foreign key" in str(e).lower():
             error_msg = f"Invalid parent ID provided in {fu.get_function_name()}. The specified father or mother does not exist."
         log.error(f"{error_msg}: {str(e)}")
         raise ValueError(error_msg) from e
         
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: updating member ID {member_id}"
         log.error(error_msg, exc_info=True)
         raise
@@ -544,7 +540,7 @@ def delete_member(member_id: int) -> bool:
               
     Raises:
         ValueError: If member_id is not a positive integer
-        sqlite3.Error: If a database error occurs during deletion
+        DatabaseError: If a database error occurs during deletion
         
     Example:
         >>> success = delete_member(123)
@@ -564,17 +560,17 @@ def delete_member(member_id: int) -> bool:
             cursor = conn.cursor()
             
             # First, check if member exists to provide better error messaging
-            cursor.execute(f"SELECT name FROM {db_tables['members']} WHERE id = ?", (member_id,))
+            cursor.execute(f"SELECT name FROM {db_tables['members']} WHERE id = %s", (member_id,))
             member = cursor.fetchone()
             
             if not member:
                 log.warning(f"Attempted to delete non-existent member ID: {member_id}")
                 return False
             
-            member_name = member[0] if member[0] else "[Unnamed]"
+            member_name = member["name"] if member["name"] else "[Unnamed]"
             
             # Delete the member
-            cursor.execute(f"DELETE FROM {db_tables['members']} WHERE id = ?", (member_id,))
+            cursor.execute(f"DELETE FROM {db_tables['members']} WHERE id = %s", (member_id,))
             rows_affected = cursor.rowcount
             conn.commit()
             
@@ -585,7 +581,7 @@ def delete_member(member_id: int) -> bool:
                 log.warning(f"No member found with ID {member_id} (Name: {member_name})")
                 return False
                 
-    except sqlite3.IntegrityError as e:
+    except IntegrityError as e:
         error_msg = f"""
         Cannot delete member due to referential integrity constraint 
         in {fu.get_function_name()}. This member likely has existing 
@@ -595,7 +591,7 @@ def delete_member(member_id: int) -> bool:
         log.error(f"{error_msg} Member ID: {member_id}, Error: {str(e)}")
         raise ValueError(error_msg) from e
         
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: deleting member ID {member_id}"
         log.error(error_msg, exc_info=True)
         raise
@@ -628,27 +624,22 @@ def get_members_when_born_in(month: int) -> List[Dict[str, Any]]:
         with get_db_connection() as conn:
             cursor = conn.cursor()
             
-            # Format month as two digits (01-12)
-            month_str = f"{month:02d}"
-            
             members_table = quote_ident(db_tables['members'])
             query = f"""
                 SELECT *
                 FROM {members_table}
-                WHERE
-                LENGTH(TRIM(born)) = 10
-                AND born NOT IN ('0000-01-01', '0', '')
-                AND born IS NOT NULL
-                AND substr(born, 6, 2) = ?
+                WHERE born IS NOT NULL
+                AND born_date_precision = 'exact'
+                AND EXTRACT(MONTH FROM born) = %s
                 AND {ALIVE_SQL}
                 ORDER BY born ASC
             """
-            cursor.execute(query, (month_str,))
+            cursor.execute(query, (month,))
             members = [dict(row) for row in cursor.fetchall()]
             log.debug(f"Found {len(members)} members with birthdays in month of {month:02d}")
             return members
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: Querying members born in month {month} failed"
         log.error(error_msg, exc_info=True)
         raise
@@ -681,46 +672,15 @@ def member_is_alive(member_data: Dict[str, Any]) -> bool:
     if not member_data:
         log.debug("Member record is required")
         return False
-        
+
     member_id = member_data.get('id', 'unknown')
-    died = member_data.get('died')
-    
-    # Handle None or empty string
-    if died is None or died == '':
-        log.debug(f"Member {member_id} is alive: no death date")
-        return True
-    
-    # Convert to string for consistent processing
-    died_str = str(died).strip()
-    
-    # Check for placeholder values that indicate deceased
-    if died_str in ('0', '0000-01-01'):
-        log.debug(f"Member {member_id} is deceased: placeholder death date: {died}")
-        return False
-    
-    # Check for invalid/placeholder values that indicate deceased
-    if died_str in ('YYYY', 'YYYY-MM', 'YYYY-MM-DD'):
-        log.debug(f"Member {member_id} is deceased: invalid/placeholder death date: {died}")
-        return False
-        
-    # Check if it's a valid year (4 digits)
-    if (isinstance(died, int) and 1000 <= died <= 9999) or \
-       (isinstance(died, str) and died.isdigit() and len(died) == 4):
-        log.debug(f"Member {member_id} is deceased: died in year {died}")
-        return False
-        
-    # Check for valid date format (YYYY-MM-DD or YYYY-MM)
-    try:
-        if isinstance(died, str) and (len(died) == 10 or len(died) == 7):
-            datetime.strptime(died, '%Y-%m-%d' if len(died) == 10 else '%Y-%m')
-            log.debug(f"Member {member_id} is deceased: died on {died}")
-            return False
-    except ValueError:
-        pass
-    
-    # If we get here, it's some other format we'll consider as alive
-    log.debug(f"Member {member_id} is alive: unrecognized death date format: {died}")
-    return True
+    if "is_deceased" in member_data and member_data.get("is_deceased") is not None:
+        alive = not bool(member_data.get("is_deceased"))
+        log.debug("Member %s alive=%s via is_deceased", member_id, alive)
+        return alive
+    _death_date, is_deceased, _precision, _note = death_from_legacy(member_data.get("died"))
+    log.debug("Member %s alive=%s via legacy died value", member_id, not is_deceased)
+    return not is_deceased
 
 def _limit_clause(limit, offset):
     """Return a bound LIMIT/OFFSET fragment. Omit both when limit is None."""
@@ -735,7 +695,7 @@ def _limit_clause(limit, offset):
         raise ValueError("limit and offset must be non-negative integers") from exc
     if limit < 0 or offset < 0:
         raise ValueError("limit and offset must be non-negative integers")
-    return "LIMIT ? OFFSET ?", [limit, offset]
+    return "LIMIT %s OFFSET %s", [limit, offset]
 
 def search_members(
     name: str = "",
@@ -785,7 +745,7 @@ def search_members(
         Returns an empty list if no matches are found.
         
     Raises:
-        sqlite3.Error: If a database error occurs during the search
+        DatabaseError: If a database error occurs during the search
         
     Example:
         # Search for members with last name containing 'Smith' born in 1980
@@ -801,22 +761,22 @@ def search_members(
     
     # Add name filter if provided
     if name and name.strip():
-        conditions.append("name LIKE ?")
+        conditions.append("name LIKE %s")
         params.append(f"%{name.strip()}%")
     
     # Add alias filter if provided
     if alias and alias.strip():
-        conditions.append("alias LIKE ?")
+        conditions.append("alias LIKE %s")
         params.append(f"%{alias.strip()}%")
     
     # Add family_id filter if provided
     if family_id and int(family_id) > 0:
-        conditions.append("family_id = ?")
+        conditions.append("family_id = %s")
         params.append(int(family_id))
     
     # Add generation order filter if provided and valid
     if isinstance(gen_order, int) and int(gen_order) > 0:
-        conditions.append("gen_order = ?")
+        conditions.append("gen_order = %s")
         params.append(int(gen_order))
     
     # Add birth date filter if provided
@@ -824,14 +784,14 @@ def search_members(
         born = born.strip()
         # Support full date, year-month, or year search with substring matching
         if len(born) == 10 and born[4] == '-' and born[7] == '-':  # YYYY-MM-DD
-            conditions.append("born = ?")
+            conditions.append("born = %s")
             params.append(born)
         elif len(born) == 7 and born[4] == '-':  # YYYY-MM
-            conditions.append("SUBSTR(born, 1, 7) = ?")
+            conditions.append("to_char(born, 'YYYY-MM') = %s")
             params.append(born)
         elif len(born) == 4 and born.isdigit():  # YYYY
-            conditions.append("born LIKE ?")
-            params.append(f"{born}%")
+            conditions.append("EXTRACT(YEAR FROM born) = %s")
+            params.append(int(born))
         else:
             log.warning(f"Invalid date format for 'born' parameter: {born}")
     
@@ -840,30 +800,30 @@ def search_members(
         died = died.strip()
         # Support full date, year-month, or year search with substring matching
         if len(died) == 10 and died[4] == '-' and died[7] == '-':  # YYYY-MM-DD
-            conditions.append("died = ?")
+            conditions.append("death_date = %s")
             params.append(died)
         elif len(died) == 7 and died[4] == '-':  # YYYY-MM
-            conditions.append("SUBSTR(died, 1, 7) = ?")
+            conditions.append("to_char(death_date, 'YYYY-MM') = %s")
             params.append(died)
         elif len(died) == 4 and died.isdigit():  # YYYY
-            conditions.append("died LIKE ?")
-            params.append(f"{died}%")
+            conditions.append("EXTRACT(YEAR FROM death_date) = %s")
+            params.append(int(died))
         else:
             log.warning(f"Invalid date format for 'died' parameter: {died}")
     
     # Add ID filter if provided
     if isinstance(id, int) and int(id) > 0:
-        conditions.append("id = ?")
+        conditions.append("id = %s")
         params.append(int(id))
     
     # Add email filter if provided
     if email and email.strip():
-        conditions.append("email LIKE ?")
+        conditions.append("email LIKE %s")
         params.append(f"%{email.strip()}%")
     
     # Add sex filter if provided
     if sex and sex.strip():
-        conditions.append("sex = ?")
+        conditions.append("sex = %s")
         params.append(sex)
 
     if alive:
@@ -893,7 +853,7 @@ def search_members(
             
             return results
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: during member search"
         log.error(error_msg, exc_info=True)
         raise
@@ -910,7 +870,7 @@ def get_members_when_alive() -> List[Dict[str, Any]]:
         List[Dict[str, Any]]: A list of dictionaries containing data of all living members
         
     Raises:
-        sqlite3.Error: When a database operation fails
+        DatabaseError: When a database operation fails
     
     Example:
         alive_members = get_members_when_alive()
@@ -933,8 +893,8 @@ def get_members_when_alive() -> List[Dict[str, Any]]:
             """)
             return [dict(row) for row in cursor.fetchall()]
             
-        except sqlite3.Error as e:
-            raise sqlite3.Error(f"Database error in {fu.get_function_name()}: Error querying living members: {str(e)}")
+        except DatabaseError as e:
+            raise DatabaseError(f"Database error in {fu.get_function_name()}: Error querying living members: {str(e)}")
 
 def get_children(member_id: int) -> List[Dict[str, Any]]:
     """
@@ -957,16 +917,16 @@ def get_children(member_id: int) -> List[Dict[str, Any]]:
             # Find all records where the given member_id is either dad_id or mom_id
             cursor.execute(f"""
                 SELECT * FROM {db_tables['members']} 
-                WHERE dad_id = ? OR mom_id = ?
+                WHERE dad_id = %s OR mom_id = %s
                 ORDER BY born
             """, (member_id, member_id))
             
             # Convert rows to list of dictionaries
             children = [dict(row) for row in cursor.fetchall()]
             return children
-    except sqlite3.Error as e:
+    except DatabaseError as e:
         log.error(f"Database error in {fu.get_function_name()}: fetching children: {str(e)}")
-        raise sqlite3.Error(f"Failed in {fu.get_function_name()} to fetch children: {str(e)}")
+        raise DatabaseError(f"Failed in {fu.get_function_name()} to fetch children: {str(e)}")
     except Exception as e:
         log.error(f"Unexpected error in {fu.get_function_name()}: fetching children: {str(e)}")
         raise
@@ -989,7 +949,7 @@ def get_parents(member_id: int) -> List[Dict[str, Any]]:
             cursor = conn.cursor()
             cursor.execute(f"""
                 SELECT * FROM {db_tables['members']} 
-                WHERE id = ?""", (member_id,))
+                WHERE id = %s""", (member_id,))
             result = cursor.fetchone()
             if not result:
                 return []
@@ -999,7 +959,7 @@ def get_parents(member_id: int) -> List[Dict[str, Any]]:
             if result['dad_id']:
                 cursor.execute(f"""
                     SELECT * FROM {db_tables['members']} 
-                    WHERE id = ?
+                    WHERE id = %s
                     """, (result['dad_id'],))
                 
                 parent = cursor.fetchone()
@@ -1009,15 +969,15 @@ def get_parents(member_id: int) -> List[Dict[str, Any]]:
             if result['mom_id']:
                 cursor.execute(f"""
                     SELECT * FROM {db_tables['members']} 
-                    WHERE id = ?""", (result['mom_id'],))
+                    WHERE id = %s""", (result['mom_id'],))
                 
                 parent = cursor.fetchone()
                 if parent:
                     parents.append(dict(parent))  # Convert to dict
             return parents
-    except sqlite3.Error as e:
+    except DatabaseError as e:
         log.error(f"Database error in {fu.get_function_name()}: fetching parents: {str(e)}")
-        raise sqlite3.Error(f"Failed in {fu.get_function_name()} to fetch parents: {str(e)}")
+        raise DatabaseError(f"Failed in {fu.get_function_name()} to fetch parents: {str(e)}")
     except Exception as e:
         log.error(f"Unexpected error in {fu.get_function_name()}: fetching parents: {str(e)}")
-        raise sqlite3.Error(f"Failed in {fu.get_function_name()} to fetch parents: {str(e)}")
+        raise DatabaseError(f"Failed in {fu.get_function_name()} to fetch parents: {str(e)}")

@@ -4,8 +4,8 @@ Database Management Operations
 This module contains core database operations for the admin interface.
 """
 import re
-import sqlite3
 import db_utils as dbm
+from db_connection import DatabaseError
 import logging
 from dotenv import load_dotenv
 import os
@@ -34,18 +34,58 @@ def init_db_management():
     try:
         log.debug("Initializing database management")
         return get_tables()
-    except sqlite3.Error as e:
+    except DatabaseError as e:
         log.error(f"Database error: {e}")
         return []
 
 def get_table_structure(table_name):
-    """Get the structure of a table"""
+    """Get the structure of a table.
+
+    Rows match the old PRAGMA table_info positions the admin page reads:
+    name, type, not-null, default, primary key.
+    """
     try:
+        dbm.quote_ident(table_name)
         with dbm.get_db_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute(f"PRAGMA table_info({dbm.quote_ident(table_name)})")
-            return cursor.fetchall()
-    except (sqlite3.Error, ValueError) as e:
+            rows = conn.execute(
+                """
+                SELECT
+                    c.ordinal_position,
+                    c.column_name,
+                    c.data_type,
+                    CASE WHEN c.is_nullable = 'NO' THEN 1 ELSE 0 END AS notnull,
+                    c.column_default,
+                    CASE WHEN pk.column_name IS NULL THEN 0 ELSE 1 END AS is_pk
+                FROM information_schema.columns AS c
+                LEFT JOIN (
+                    SELECT kcu.column_name
+                    FROM information_schema.table_constraints AS tc
+                    JOIN information_schema.key_column_usage AS kcu
+                      ON tc.constraint_schema = kcu.constraint_schema
+                     AND tc.constraint_name = kcu.constraint_name
+                     AND tc.table_name = kcu.table_name
+                    WHERE tc.constraint_type = 'PRIMARY KEY'
+                      AND tc.table_schema = current_schema()
+                      AND tc.table_name = %s
+                ) AS pk ON pk.column_name = c.column_name
+                WHERE c.table_schema = current_schema()
+                  AND c.table_name = %s
+                ORDER BY c.ordinal_position
+                """,
+                (table_name, table_name),
+            ).fetchall()
+        return [
+            (
+                row["ordinal_position"],
+                row["column_name"],
+                row["data_type"],
+                row["notnull"],
+                row["column_default"],
+                row["is_pk"],
+            )
+            for row in rows
+        ]
+    except (DatabaseError, ValueError) as e:
         log.error(f"Error getting table structure: {e}")
         return []
 
@@ -57,7 +97,7 @@ def drop_table(table_name):
             cursor.execute(f"DROP TABLE IF EXISTS {dbm.quote_ident(table_name)}")
             conn.commit()
             return True
-    except (sqlite3.Error, ValueError) as e:
+    except (DatabaseError, ValueError) as e:
         log.error(f"Error dropping table: {e}")
         return False
 
@@ -66,11 +106,8 @@ def init_admin_features():
     try:
         with dbm.get_db_connection() as conn:
             cursor = conn.cursor()
-            
-            # Check if password_hash column exists
             users = dbm.quote_ident(dbm.db_tables['users'])
-            cursor.execute(f"PRAGMA table_info({users})")
-            columns = [column[1] for column in cursor.fetchall()]
+            columns = dbm.get_table_columns(dbm.db_tables['users'])
             
             # Add password_hash column if it doesn't exist
             if 'password_hash' not in columns:
@@ -87,7 +124,7 @@ def init_admin_features():
             conn.commit()
             return True
             
-    except (sqlite3.Error, ValueError) as e:
+    except (DatabaseError, ValueError) as e:
         log.error(f"Error initializing admin features: {e}")
         return False
 
@@ -109,10 +146,7 @@ def add_column_if_not_exists(table_name, column_name, column_definition):
             cursor = conn.cursor()
             table = dbm.quote_ident(table_name)
             column = dbm.quote_ident(column_name)
-            
-            # Check if column exists
-            cursor.execute(f"PRAGMA table_info({table})")
-            columns = [column[1] for column in cursor.fetchall()]
+            columns = dbm.get_table_columns(table_name)
             
             if column_name not in columns:
                 # Column doesn't exist, add it
@@ -122,7 +156,7 @@ def add_column_if_not_exists(table_name, column_name, column_definition):
                 return True
             return True  # Column already exists
             
-    except (sqlite3.Error, ValueError) as e:
+    except (DatabaseError, ValueError) as e:
         log.error(f"Error adding column: {e}")
         return False
 
@@ -138,43 +172,22 @@ def remove_column_if_exists(table_name, column_name):
         with dbm.get_db_connection() as conn:
             cursor = conn.cursor()
             
-            # Check if column exists
             table = dbm.quote_ident(table_name)
-            cursor.execute(f"PRAGMA table_info({table})")
-            columns = [column[1] for column in cursor.fetchall()]
-            
+            dbm.quote_ident(column_name)
+            columns = dbm.get_table_columns(table_name)
+
             if column_name in columns:
-                # SQLite doesn't support DROP COLUMN directly, so we need to:
-                # 1. Create a new table without the column
-                # 2. Copy data from old table to new table
-                # 3. Drop old table
-                # 4. Rename new table to old table name
-                
-                # Get all columns except the one to remove
-                columns_to_keep = [dbm.quote_ident(col) for col in columns if col != column_name]
-                
-                if not columns:
+                if len(columns) < 2:
                     print(f"No columns found in table: {table_name}")
                     return False
-                    
-                staging = dbm.quote_ident(f"{table_name}_new")
-                # Create new table with the same schema but without the column
-                cursor.execute(f"CREATE TABLE {staging} AS SELECT {', '.join(columns_to_keep)} FROM {table} WHERE 1=0")
-                
-                # Copy data
-                cursor.execute(f"INSERT INTO {staging} SELECT {', '.join(columns_to_keep)} FROM {table}")
-                
-                # Drop old table
-                cursor.execute(f"DROP TABLE {table}")
-                
-                # Rename new table
-                cursor.execute(f"ALTER TABLE {staging} RENAME TO {table}")
-                
+                cursor.execute(
+                    f"ALTER TABLE {table} DROP COLUMN {dbm.quote_ident(column_name)}"
+                )
                 conn.commit()
                 return True
             return False  # Column doesn't exist
             
-    except (sqlite3.Error, ValueError) as e:
+    except (DatabaseError, ValueError) as e:
         log.error(f"Error removing column: {e}")
         return False
 
@@ -183,8 +196,16 @@ def get_tables():
     try:
         with dbm.get_db_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name != 'sqlite_sequence'")
-            return [row[0] for row in cursor.fetchall()]
-    except sqlite3.Error as e:
+            cursor.execute(
+                """
+                SELECT table_name AS name
+                FROM information_schema.tables
+                WHERE table_schema = current_schema()
+                  AND table_type = 'BASE TABLE'
+                ORDER BY table_name
+                """
+            )
+            return [row["name"] for row in cursor.fetchall()]
+    except DatabaseError as e:
         log.error(f"Error getting tables: {e}")
         return []

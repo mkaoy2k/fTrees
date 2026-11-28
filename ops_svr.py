@@ -374,7 +374,7 @@ def init_globals():
 
     dbm.init_db()
 
-    new_backend = os.getenv("DB_SVR", "sqlite3")
+    new_backend = os.getenv("DB_SVR", "postgres")
     log.debug(f"DB_SVR import: {new_backend}")
 
     new_ft_svr = os.getenv("FT_SVR", "https://crappie-on-kingfish.ngrok-free.app")

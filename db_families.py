@@ -1,8 +1,9 @@
 """Family records."""
-import sqlite3
 from typing import Any, Dict, List
 import funcUtils as fu
 from db_connection import (
+    DatabaseError,
+    IntegrityError,
     FAMILY_COLUMNS,
     db_tables,
     get_db_connection,
@@ -31,7 +32,7 @@ def get_families_by_name(name):
             
     Raises:
         ValueError: If name is not a string
-        sqlite3.Error: If a database error occurs
+        DatabaseError: If a database error occurs
         
     Example:
         >>> families = get_families_by_name("Smith")
@@ -54,23 +55,22 @@ def get_families_by_name(name):
         # Use LIKE with wildcards for partial matching and case-insensitive search
         query = f"""
             SELECT * FROM {db_tables['families']}
-            WHERE LOWER(name) LIKE LOWER(?)
+            WHERE LOWER(name) LIKE LOWER(%s)
             ORDER BY id ASC
         """
         
         cursor.execute(query, (f'%{name}%',))
         
         # Get column names from cursor description
-        columns = [col[0] for col in cursor.description]
         
         # Convert results to list of dictionaries
         families = []
         for row in cursor.fetchall():
-            families.append(dict(zip(columns, row)))
+            families.append(dict(row))
             
         return families
         
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"❌ Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -98,7 +98,7 @@ def get_families_by_background(background: str) -> List[Dict[str, Any]]:
             
     Raises:
         ValueError: If background is not a string
-        sqlite3.Error: If a database error occurs
+        DatabaseError: If a database error occurs
         
     Example:
         >>> families = get_families_by_background("merchant")
@@ -121,23 +121,22 @@ def get_families_by_background(background: str) -> List[Dict[str, Any]]:
         # Use LIKE with wildcards for partial matching and case-insensitive search
         query = f"""
             SELECT * FROM {db_tables['families']}
-            WHERE LOWER(background) LIKE LOWER(?)
+            WHERE LOWER(background) LIKE LOWER(%s)
             ORDER BY id ASC
         """
         
         cursor.execute(query, (f'%{background}%',))
         
         # Get column names from cursor description
-        columns = [col[0] for col in cursor.description]
         
         # Convert results to list of dictionaries
         families = []
         for row in cursor.fetchall():
-            families.append(dict(zip(columns, row)))
+            families.append(dict(row))
             
         return families
         
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"❌ Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -157,14 +156,14 @@ def get_family(family_id: int) -> Dict[str, Any]:
         Dict[str, Any]: A dictionary containing data of the family with the specified ID
         
     Raises:
-        sqlite3.Error: When a database operation fails
+        DatabaseError: When a database operation fails
     """
     with get_db_connection() as conn:
         try:
             cursor = conn.cursor()
             cursor.execute(f"""
                 SELECT * FROM {db_tables['families']}
-                WHERE id = ?
+                WHERE id = %s
             """, (family_id,))
             
             family = cursor.fetchone()
@@ -174,8 +173,8 @@ def get_family(family_id: int) -> Dict[str, Any]:
             else:
                 return None
             
-        except sqlite3.Error as e:
-            raise sqlite3.Error(f"Database error in {fu.get_function_name()}: Error querying family: {str(e)}")
+        except DatabaseError as e:
+            raise DatabaseError(f"Database error in {fu.get_function_name()}: Error querying family: {str(e)}")
 
 def get_families() -> List[Dict[str, Any]]:
     """
@@ -187,7 +186,7 @@ def get_families() -> List[Dict[str, Any]]:
         and updated_at.
         
     Raises:
-        sqlite3.Error: If there's a database error while fetching families
+        DatabaseError: If there's a database error while fetching families
     """
     try:
         with get_db_connection() as conn:
@@ -198,17 +197,16 @@ def get_families() -> List[Dict[str, Any]]:
             """)
             
             # Get column names from cursor description
-            columns = [column[0] for column in cursor.description]
             
             # Convert each row to a dictionary
             families = []
             for row in cursor.fetchall():
-                families.append(dict(zip(columns, row)))
+                families.append(dict(row))
                 
             log.debug(f"Retrieved {len(families)} families from database")
             return families
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: while fetching families"
         log.error(error_msg, exc_info=True)
         raise
@@ -234,7 +232,7 @@ def insert_family(family_data: Dict[str, Any]) -> int:
         
     Raises:
         ValueError: If family_data is not a dictionary or if id is invalid.
-        sqlite3.Error: If there is a database error.
+        DatabaseError: If there is a database error.
     """
     try:
         if not isinstance(family_data, dict):
@@ -252,7 +250,7 @@ def insert_family(family_data: Dict[str, Any]) -> int:
             cursor.execute(f"""
                 INSERT INTO {db_tables['families']} (
                     id, name, background, url, created_at   )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s)
                 """, (family_data['id'], 
                       family_data['name'], 
                       family_data.get('background'), 
@@ -265,7 +263,7 @@ def insert_family(family_data: Dict[str, Any]) -> int:
             else:
                 log.debug(f"Family {family_data['name']} not inserted.")
                 return 0
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: Error inserting family"
         log.error(error_msg, exc_info=True)
         raise
@@ -289,8 +287,8 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
         
     Raises:
         ValueError: If missing required fields or data is invalid
-        sqlite3.IntegrityError: If database integrity constraint is violated
-        sqlite3.Error: Other database related errors
+        IntegrityError: If database integrity constraint is violated
+        DatabaseError: Other database related errors
         
     Example:
         >>> family_data = {
@@ -311,7 +309,7 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
             # Check if a family with the same name already exists
             cursor.execute(f"""
                 SELECT id FROM {db_tables['families']}
-                WHERE name = ?
+                WHERE name = %s
             """, (family_data['name'],))
             
             existing_family = cursor.fetchone()
@@ -335,7 +333,7 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
                     return family_id
                 
                 # Add updated_at timestamp
-                update_fields.append("updated_at = datetime('now')")
+                update_fields.append("updated_at = CURRENT_TIMESTAMP")
                 
                 # Add family_id to parameters for WHERE clause
                 params.append(family_id)
@@ -344,7 +342,7 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
                 update_sql = f"""
                     UPDATE {db_tables['families']}
                     SET {', '.join(update_fields)}
-                    WHERE id = ?
+                    WHERE id = %s
                 """
                 
                 cursor.execute(update_sql, params)
@@ -361,7 +359,7 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
             
             # Add new family
             fields = ['name']
-            placeholders = ['?']
+            placeholders = ['%s']
             values = [family_data['name']]
             
             # Add optional fields
@@ -369,12 +367,12 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
             for field in optional_fields:
                 if field in family_data and family_data[field] is not None:
                     fields.append(field)
-                    placeholders.append('?')
+                    placeholders.append('%s')
                     values.append(family_data[field])
             
             # Add timestamps
             fields.extend(['created_at', 'updated_at'])
-            placeholders.extend(["datetime('now')", "datetime('now')"])
+            placeholders.extend(["CURRENT_TIMESTAMP", "CURRENT_TIMESTAMP"])
             
             # Build and execute insert query
             insert_sql = f"""
@@ -382,19 +380,19 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
                 VALUES ({', '.join(placeholders)})
             """
             
-            cursor.execute(insert_sql, values)
-            family_id = cursor.lastrowid
+            cursor.execute(insert_sql + " RETURNING id", values)
+            family_id = cursor.fetchone()["id"]
             conn.commit()
             
             log.debug(f"Added new family: {family_data.get('name')} (ID: {family_id})")
             return family_id
             
-    except sqlite3.IntegrityError as e:
+    except IntegrityError as e:
         error_msg = f"Error in {fu.get_function_name()}: adding/updating family"
         log.error(f"{error_msg}: {str(e)}")
         raise ValueError(error_msg) from e
         
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -415,7 +413,7 @@ def delete_family(family_id: int) -> bool:
         
     Raises:
         ValueError: If family_id is empty or not a valid integer
-        sqlite3.Error: If there's a database error during deletion
+        DatabaseError: If there's a database error during deletion
     """
     # Validate family_id
     if not family_id or not isinstance(family_id, int):
@@ -430,7 +428,7 @@ def delete_family(family_id: int) -> bool:
             # First, verify the family exists and get its ID for logging
             cursor.execute(f"""
                 SELECT id FROM {db_tables['families']} 
-                WHERE id = ?
+                WHERE id = %s
                 LIMIT 1
             """, (family_id,))
             
@@ -444,7 +442,7 @@ def delete_family(family_id: int) -> bool:
             # Perform the deletion
             cursor.execute(f"""
                 DELETE FROM {db_tables['families']} 
-                WHERE id = ?
+                WHERE id = %s
             """, (family_id,))
             
             rows_affected = cursor.rowcount
@@ -457,7 +455,7 @@ def delete_family(family_id: int) -> bool:
             log.warning(f"No rows affected when deleting family: {family_id}")
             return False
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise

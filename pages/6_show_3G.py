@@ -21,7 +21,6 @@ import streamlit as st
 import pyvis.network as net
 import logging
 from typing import Dict, Any
-from datetime import datetime
 from dotenv import load_dotenv
 import context_utils as cu
 import funcUtils as fu
@@ -195,35 +194,15 @@ def create_family_graph(family_data: Dict[str, Any], height: int = 12, width: in
         
         # Create label with name and optional birth date
         name = member.get('name', 'Unknown')
-        born = member.get('born', '')
-        died = member.get('died', '')
         generation = member.get('gen_order', '0')
         
         label = f"{name}"
-        if born:
-            try:
-                # Try parsing as YYYY-MM-DD first
-                if '-' in born:
-                    birth_year = datetime.strptime(born, '%Y-%m-%d').year
-                else:  # Handle YYYY format
-                    birth_year = int(born)
-                label += f"\n*{birth_year}"
-            except (ValueError, TypeError):
-                # If parsing fails, just use the raw value
-                if born and str(born).strip() not in ('', '0', '0000-00-00'):
-                    label += f"\n*{born}"
-                
-        if died and str(died).strip() not in ('', '0', '0000-00-00'):
-            try:
-                # Try parsing as YYYY-MM-DD first
-                if '-' in died:
-                    death_year = datetime.strptime(died, '%Y-%m-%d').year
-                else:  # Handle YYYY format
-                    death_year = int(died)
-                label += f"\n†{death_year}"
-            except (ValueError, TypeError):
-                # If parsing fails, just use the raw value
-                label += f"\n†{died}"
+        born_text = dbm.born_summary(member)
+        if born_text:
+            label += f"\n*{born_text}"
+        death_text = dbm.death_summary(member)
+        if death_text:
+            label += f"\n†{death_text}"
         label += f"\n({generation})"
         
         # Add node with attributes

@@ -8,9 +8,7 @@ Snapshots are rendered through ops_svr or a stand-in fetcher. These tests
 never open an SMTP connection.
 """
 import os
-import sqlite3
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -30,6 +28,8 @@ import db_utils as dbm
 import nav
 import newsletter_publish as nl
 import ops_svr
+from db_connection import DatabaseError
+from tests.db_harness import IsolatedSchema
 
 BASE = "https://localhost"
 NOT_MEMBER = "This email is not a registered member of this family."
@@ -42,7 +42,7 @@ def _insert_user(email, family_id, is_active=0, token="", l10n="US", is_admin=0)
             f"""
             INSERT INTO {dbm.db_tables['users']}
                 (email, is_active, l10n, token, family_id, is_admin)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (email, is_active, l10n, token, family_id, is_admin),
         )
@@ -56,7 +56,7 @@ def _insert_admin(email, role, family_id, password="secret"):
             f"""
             INSERT INTO {dbm.db_tables['users']}
                 (email, password_hash, salt, is_admin, is_active, l10n, family_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (email, stored, salt, role, dbm.Subscriber_State["inactive"], "US", family_id),
         )
@@ -134,27 +134,19 @@ class NewsletterAccessTests(unittest.TestCase):
             self.assertIn(NOT_MEMBER_ZH, text)
 
 
-class NewsletterFlowTests(unittest.TestCase):
+class NewsletterFlowTests(IsolatedSchema, unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="ftrees-newsletter-")
-        self.db_path = os.path.join(self.tmp, "family.db")
-        self._previous_db = dbm.database_name
+        IsolatedSchema.setUp(self)
         self._family = ops_svr.app.config.get("FAMILY_ID")
         self._csrf = ops_svr.app.config.get("WTF_CSRF_ENABLED", True)
         self._window = os.environ.get("ARTICLE_WINDOW")
-        dbm.database_name = self.db_path
         dbm.init_db()
         ops_svr.app.config["FAMILY_ID"] = 1
         ops_svr.app.config["WTF_CSRF_ENABLED"] = False
         os.environ["ARTICLE_WINDOW"] = "7"
-        with dbm.get_db_connection() as conn:
-            conn.execute(f"DELETE FROM {dbm.db_tables['users']}")
-            conn.execute(f"DELETE FROM {dbm.db_tables['articles']}")
-            conn.execute(f"DELETE FROM {dbm.db_tables['families']}")
-            conn.commit()
 
     def tearDown(self):
-        dbm.database_name = self._previous_db
+        IsolatedSchema.tearDown(self)
         ops_svr.app.config["FAMILY_ID"] = self._family
         ops_svr.app.config["WTF_CSRF_ENABLED"] = self._csrf
         if self._window is None:
@@ -474,7 +466,7 @@ class NewsletterFlowTests(unittest.TestCase):
         self.assertNotIn("(4)", blank)
         missing = nl.newsletter_subject(99, "US")
         self.assertTrue(missing.endswith("— 99"))
-        with patch.object(dbm, "get_family", side_effect=sqlite3.Error("down")):
+        with patch.object(dbm, "get_family", side_effect=DatabaseError("down")):
             failed = nl.newsletter_subject(1, "US")
         self.assertTrue(failed.endswith("— 1"))
         self.assertNotIn("(1)", failed)
@@ -570,9 +562,9 @@ class NewsletterFlowTests(unittest.TestCase):
         self.assertIn("请查看 member@example.com 以完成下一步。", subscribed.get_data(as_text=True))
         with dbm.get_db_connection() as conn:
             stored = conn.execute(
-                f"SELECT l10n FROM {dbm.db_tables['users']} WHERE email = ?",
+                f"SELECT l10n FROM {dbm.db_tables['users']} WHERE email = %s",
                 ("member@example.com",),
-            ).fetchone()[0]
+            ).fetchone()["l10n"]
         self.assertEqual(stored, "简中")
         self.assertEqual(
             nl.active_recipient_emails(1, "CN"),
@@ -700,9 +692,9 @@ class NewsletterFlowTests(unittest.TestCase):
         self.assertEqual(verify.call_args.kwargs.get("lang") or verify.call_args.args[-1], "한국어")
         with dbm.get_db_connection() as conn:
             stored = conn.execute(
-                f"SELECT l10n FROM {dbm.db_tables['users']} WHERE email = ?",
+                f"SELECT l10n FROM {dbm.db_tables['users']} WHERE email = %s",
                 ("member@example.com",),
-            ).fetchone()[0]
+            ).fetchone()["l10n"]
         self.assertEqual(stored, "한국어")
         self.assertEqual(
             nl.active_recipient_emails(1, "ja"),
@@ -871,9 +863,9 @@ class NewsletterFlowTests(unittest.TestCase):
         self.assertEqual(verify.call_args.kwargs.get("lang") or verify.call_args.args[-1], "Spanish")
         with dbm.get_db_connection() as conn:
             stored = conn.execute(
-                f"SELECT l10n FROM {dbm.db_tables['users']} WHERE email = ?",
+                f"SELECT l10n FROM {dbm.db_tables['users']} WHERE email = %s",
                 ("member@example.com",),
-            ).fetchone()[0]
+            ).fetchone()["l10n"]
         self.assertEqual(stored, "Spanish")
 
         fresh = ops_svr.app.test_client()
@@ -913,14 +905,14 @@ class NewsletterFlowTests(unittest.TestCase):
     def _insert_named_family(self, family_id, name):
         with dbm.get_db_connection() as conn:
             conn.execute(
-                f"INSERT INTO {dbm.db_tables['families']} (id, name) VALUES (?, ?)",
+                f"INSERT INTO {dbm.db_tables['families']} (id, name) VALUES (%s, %s)",
                 (family_id, name),
             )
             conn.commit()
 
     def _count_users(self):
         with dbm.get_db_connection() as conn:
-            return conn.execute(f"SELECT COUNT(*) FROM {dbm.db_tables['users']}").fetchone()[0]
+            return conn.execute(f"SELECT COUNT(*) AS n FROM {dbm.db_tables['users']}").fetchone()["n"]
 
 
 if __name__ == "__main__":
