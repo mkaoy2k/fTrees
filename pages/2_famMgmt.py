@@ -838,9 +838,10 @@ def add_member_page() -> None:
                 key="add_born_date_2"
             )
             born_precision = st.selectbox(
-                f"{UI_TEXTS['born']} precision",
-                ["exact", "year", "unknown"],
+                f"{UI_TEXTS['born']} {UI_TEXTS['date_precision']}",
+                list(dbm.DATE_PRECISIONS),
                 index=0,
+                format_func=lambda code: UI_TEXTS.get(f"precision_{code}", code),
                 key="add_born_precision_2",
             )
             is_deceased = st.checkbox(
@@ -849,14 +850,15 @@ def add_member_page() -> None:
                 key="add_is_deceased_2",
             )
             died = st.text_input(
-                f"{UI_TEXTS['died']} (YYYY, YYYY-MM-DD, or blank)",
+                f"{UI_TEXTS['died']} (YYYY, YYYY-MM, YYYY-MM-DD, or blank)",
                 value="",
                 key="add_died_date_2",
             )
             death_precision = st.selectbox(
-                f"{UI_TEXTS['died']} precision",
-                ["exact", "year", "unknown"],
-                index=2,
+                f"{UI_TEXTS['died']} {UI_TEXTS['date_precision']}",
+                list(dbm.DATE_PRECISIONS),
+                index=list(dbm.DATE_PRECISIONS).index("unknown"),
+                format_func=lambda code: UI_TEXTS.get(f"precision_{code}", code),
                 key="add_death_precision_2",
             )
             family_id = st.number_input(
@@ -1030,21 +1032,24 @@ def update_member_page() -> None:
             with col2:
                 # Dates and Family
                 st.subheader(f"{UI_TEXTS['dates']} & {UI_TEXTS['family']}")
-                born_value = dbm.form_date_value(member.get('born'))
-                born_precision_options = ["exact", "year", "unknown"]
-                born_precision_index = born_precision_options.index(
-                    member.get("born_date_precision") or "unknown"
-                ) if (member.get("born_date_precision") or "unknown") in born_precision_options else 2
+                born_precision_options = list(dbm.DATE_PRECISIONS)
+                born_precision_value = member.get("born_date_precision") or "unknown"
+                born_precision_index = (
+                    born_precision_options.index(born_precision_value)
+                    if born_precision_value in born_precision_options
+                    else born_precision_options.index("unknown")
+                )
                 born = st.text_input(
-                    f"{UI_TEXTS['born']} (YYYY or YYYY-MM-DD)",
-                    value=born_value,
+                    f"{UI_TEXTS['born']} (YYYY, YYYY-MM, or YYYY-MM-DD)",
+                    value=dbm.form_date_value(member.get("born"), member.get("born_date_precision")),
                     help="Leave blank when the birth date is unknown",
                     key=f"update_born_{member_id}"
                 )
                 born_precision = st.selectbox(
-                    f"{UI_TEXTS['born']} precision",
+                    f"{UI_TEXTS['born']} {UI_TEXTS['date_precision']}",
                     born_precision_options,
                     index=born_precision_index,
+                    format_func=lambda code: UI_TEXTS.get(f"precision_{code}", code),
                     key=f"update_born_precision_{member_id}",
                 )
                 is_deceased = st.checkbox(
@@ -1052,20 +1057,24 @@ def update_member_page() -> None:
                     value=bool(member.get("is_deceased")),
                     key=f"update_deceased_{member_id}",
                 )
-                death_precision_options = ["exact", "year", "unknown"]
-                death_precision_index = death_precision_options.index(
-                    member.get("death_date_precision") or "unknown"
-                ) if (member.get("death_date_precision") or "unknown") in death_precision_options else 2
+                death_precision_options = list(dbm.DATE_PRECISIONS)
+                death_precision_value = member.get("death_date_precision") or "unknown"
+                death_precision_index = (
+                    death_precision_options.index(death_precision_value)
+                    if death_precision_value in death_precision_options
+                    else death_precision_options.index("unknown")
+                )
                 died = st.text_input(
-                    f"{UI_TEXTS['died']} (YYYY or YYYY-MM-DD)",
-                    value=dbm.form_date_value(member.get("death_date")),
+                    f"{UI_TEXTS['died']} (YYYY, YYYY-MM, or YYYY-MM-DD)",
+                    value=dbm.form_date_value(member.get("death_date"), member.get("death_date_precision")),
                     help="Leave blank when deceased but the date is unknown",
                     key=f"update_died_{member_id}"
                 )
                 death_precision = st.selectbox(
-                    f"{UI_TEXTS['died']} precision",
+                    f"{UI_TEXTS['died']} {UI_TEXTS['date_precision']}",
                     death_precision_options,
                     index=death_precision_index,
+                    format_func=lambda code: UI_TEXTS.get(f"precision_{code}", code),
                     key=f"update_death_precision_{member_id}",
                 )
                 

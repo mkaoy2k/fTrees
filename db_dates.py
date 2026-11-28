@@ -5,13 +5,14 @@ those strings are not valid dates. On members.died the owner’s meaning is:
 
 - ``'0000-00-00'`` — alive, death date unknown
 - ``'0000-01-01'`` — deceased, death date unknown
+- a real ``YYYY-MM`` — deceased on the first day of that month
 - a real ``YYYY-MM-DD`` — deceased on that date
 
 PostgreSQL rejects those strings, so a death is stored as:
 
 - ``death_date DATE NULL``
 - ``is_deceased BOOLEAN NOT NULL DEFAULT FALSE``
-- ``death_date_precision`` in ``exact``, ``year``, ``unknown``
+- ``death_date_precision`` in ``exact``, ``month``, ``year``, ``unknown``
 - ``CHECK (death_date IS NULL OR is_deceased)``
 
 Other sentinel date columns do not carry the alive/dead distinction.
@@ -21,7 +22,7 @@ column that used the member death convention.
 """
 from datetime import date, datetime
 
-DATE_PRECISIONS = ("exact", "year", "unknown")
+DATE_PRECISIONS = ("exact", "month", "year", "unknown")
 
 # Strings that are not calendar dates. Checked before strptime so year 0
 # never reaches datetime (Python rejects year 0).
@@ -109,13 +110,9 @@ def death_from_legacy(value):
     full = _parse_full(text)
     if full is not None:
         return full, True, "exact", None
-    if _parse_month(text) is not None:
-        return (
-            None,
-            True,
-            "unknown",
-            "month-only death date is not in the precision enum; the month was dropped",
-        )
+    month = _parse_month(text)
+    if month is not None:
+        return month, True, "month", None
     if text:
         return (
             None,
@@ -127,21 +124,12 @@ def death_from_legacy(value):
 
 
 def mirror_death_from_legacy(value):
-    """Map mirrors.Died. The column default ``0000-01-01`` is ambiguous.
+    """Map mirrors.Died with the same rules as members.died.
 
-    Born and Married use the same default, so on this column the sentinel
-    means unset, not “deceased with an unknown date”. A real date or a
-    4-digit year still marks the row deceased.
+    ``0000-01-01`` is deceased with an unknown date. ``0000-00-00`` stays
+    alive with precision unknown. A ``YYYY-MM`` value is the first day of
+    that month with precision ``month``.
     """
-    text = _text(value)
-    if text in _EMPTY or text in _PLAIN_SENTINELS or text in {"YYYY", "YYYY-MM", "YYYY-MM-DD"}:
-        note = None
-        if text in {"0000-00-00", "0000-01-01", "0"}:
-            note = (
-                "mirrors.Died sentinel mapped to NULL and not deceased; "
-                "the column default 0000-01-01 is shared with Born and Married"
-            )
-        return None, False, "unknown", note
     return death_from_legacy(value)
 
 
@@ -174,12 +162,9 @@ def plain_date_from_legacy(value):
     full = _parse_full(text)
     if full is not None:
         return full, "exact", None
-    if _parse_month(text) is not None:
-        return (
-            None,
-            "unknown",
-            "month-only date is not in the precision enum; the month was dropped",
-        )
+    month = _parse_month(text)
+    if month is not None:
+        return month, "month", None
     return None, "unknown", f"unrecognized date {text!r} mapped to NULL"
 
 
@@ -197,47 +182,56 @@ def iso_or_blank(value):
     return text
 
 
-def form_date_value(value, precision):
-    """Text shown in a date field for the stored precision."""
-    precision = precision or "unknown"
-    if precision == "unknown" or value is None or value == "":
+def format_stored_date(value, precision):
+    """Display text for a stored date. Month is YYYY-MM and year is YYYY."""
+    precision = (precision or "unknown").strip().lower()
+    if precision == "unknown" or value in (None, ""):
         return ""
     if precision == "year":
         year = _year_of(value)
         return str(year) if year else ""
+    if precision == "month":
+        if isinstance(value, datetime):
+            value = value.date()
+        if isinstance(value, date):
+            return f"{value.year:04d}-{value.month:02d}"
+        text = _text(value)
+        month = _parse_month(text if len(text) == 7 else text[:7])
+        if month is not None:
+            return f"{month.year:04d}-{month.month:02d}"
+        full = _parse_full(text[:10])
+        if full is not None:
+            return f"{full.year:04d}-{full.month:02d}"
+        return ""
     return iso_or_blank(value)
+
+
+def form_date_value(value, precision):
+    """Text shown in a date field for the stored precision."""
+    if (precision or "unknown") == "unknown":
+        return ""
+    return format_stored_date(value, precision)
 
 
 def born_summary(member):
     """Birth text for a label. Blank when the birth date is unknown."""
     if not member:
         return ""
-    precision = member.get("born_date_precision") or "unknown"
-    if precision == "unknown" or member.get("born") in (None, ""):
-        return ""
-    if precision == "year":
-        year = _year_of(member.get("born"))
-        return str(year) if year else ""
-    return iso_or_blank(member.get("born"))
+    return format_stored_date(member.get("born"), member.get("born_date_precision"))
 
 
 def death_summary(member):
     """Death text for a label. Blank when the member is alive."""
     if not member or not member.get("is_deceased"):
         return ""
-    precision = member.get("death_date_precision") or "unknown"
-    if precision == "unknown" or not member.get("death_date"):
-        return "unknown"
-    if precision == "year":
-        year = _year_of(member.get("death_date"))
-        return str(year) if year else "unknown"
-    return iso_or_blank(member.get("death_date"))
+    text = format_stored_date(member.get("death_date"), member.get("death_date_precision"))
+    return text or "unknown"
 
 
 def _form_date(text, precision, label):
     precision = (precision or "unknown").strip().lower()
     if precision not in DATE_PRECISIONS:
-        raise DateInputError(f"{label} precision must be exact, year, or unknown.")
+        raise DateInputError(f"{label} precision must be exact, month, year, or unknown.")
     raw = "" if text is None else str(text).strip()
     if raw in _PLAIN_SENTINELS or raw in {"YYYY", "YYYY-MM", "YYYY-MM-DD"}:
         raise DateInputError(
@@ -256,6 +250,14 @@ def _form_date(text, precision, label):
         if year is None or not 1 <= year <= 9999:
             raise DateInputError(f"{label} year must be a 4-digit year.")
         return date(year, 1, 1), "year"
+    if precision == "month":
+        month = _parse_month(raw)
+        if month is None:
+            full = _parse_full(raw)
+            month = date(full.year, full.month, 1) if full is not None else None
+        if month is None:
+            raise DateInputError(f"{label} month must be YYYY-MM.")
+        return month, "month"
     parsed = _parse_full(raw)
     if parsed is None:
         raise DateInputError(f"{label} must be YYYY-MM-DD when precision is exact.")
@@ -275,7 +277,7 @@ def member_dates_from_form(born, born_precision, is_deceased, death_precision, d
         }
     requested = (death_precision or "unknown").strip().lower()
     death_date, death_prec = _form_date(death_text, death_precision, "Death date")
-    if requested in ("exact", "year") and death_date is None:
+    if requested in ("exact", "month", "year") and death_date is None:
         raise DateInputError(
             "Enter a death date or year, or set death precision to unknown."
         )

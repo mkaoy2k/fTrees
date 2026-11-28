@@ -703,12 +703,19 @@ def search_members_page() -> None:
 
     if results:
         st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['results']}")
+        for row in results:
+            row["born"] = dbm.format_stored_date(row.get("born"), row.get("born_date_precision"))
+            row["death_date"] = (
+                dbm.format_stored_date(row.get("death_date"), row.get("death_date_precision"))
+                if row.get("is_deceased")
+                else ""
+            )
         df = pd.DataFrame(results)
         all_fields = dbm.get_table_columns(dbm.db_tables['members'])
         for field in all_fields:
             if field not in df.columns:
                 df[field] = None
-        date_columns = ['born', 'death_date', 'created_at', 'updated_at']
+        date_columns = ['created_at', 'updated_at']
         for col in date_columns:
             if col in df.columns and not df[col].empty:
                 df[col] = df[col].astype(str)

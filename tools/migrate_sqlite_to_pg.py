@@ -15,16 +15,14 @@ Date mapping:
 - members.died ``0000-01-01`` (and ``0`` / the literal tokens) -> NULL, true, unknown
 - members.died real date -> that date, true, exact
 - members.died ``YYYY`` -> January 1 of that year, true, year
-- members.died ``YYYY-MM`` -> NULL, true, unknown (month dropped; ambiguous)
+- members.died ``YYYY-MM`` -> first day of that month, true, month
 - members.died anything else -> NULL, false, unknown
 - members.born, relations.join_date, relations.end_date, mirrors.Born,
   mirrors.Married: both sentinels and ``0`` become NULL / unknown. A real
-  date stays exact. A year stays January 1 / year. ``YYYY-MM`` becomes NULL
-  (month dropped; ambiguous).
-- mirrors.Died uses the same death mapping except both sentinels, including
-  the column default ``0000-01-01``, become NULL / not deceased / unknown.
-  That default is shared with Born and Married, so a default row is not
-  marked deceased.
+  date stays exact. A year stays January 1 / year. ``YYYY-MM`` stays the
+  first day of that month with precision ``month``.
+- mirrors.Died uses the member death mapping. ``0000-01-01`` is deceased
+  with an unknown date. ``0000-00-00`` stays alive with precision unknown.
 """
 import argparse
 import sqlite3
@@ -54,19 +52,18 @@ POLICY = """
 Sentinel policy
   members.died 0000-00-00 -> NULL, is_deceased false, unknown (alive, date unknown)
   members.died 0000-01-01, 0, YYYY, YYYY-MM, YYYY-MM-DD tokens -> NULL, true, unknown
-  members.died YYYY-MM (a real month) -> NULL, true, unknown; month dropped (ambiguous)
+  members.died YYYY-MM (a real month) -> first of that month, true, month
   members.died YYYY -> Jan 1, true, year
   members.died YYYY-MM-DD -> that date, true, exact
   members.died other text -> NULL, false, unknown
   members.born, relations.join_date, relations.end_date, mirrors.Born, mirrors.Married
     both 0000-00-00 and 0000-01-01 -> NULL, precision unknown (no death flag)
-    0000-01-01 on these columns is ambiguous: it is not "deceased"
-    YYYY-MM -> NULL, unknown; month dropped (ambiguous)
+    0000-01-01 on these columns is not "deceased"
+    YYYY-MM -> first of that month, precision month
   mirrors.Died
-    real date/year -> deceased, as members.died
-    0000-00-00 and 0000-01-01 -> NULL, is_deceased false, unknown
-    ambiguous: Died's default is 0000-01-01, the same default as Born and Married,
-    so a default mirror row is not marked deceased
+    same as members.died
+    0000-00-00 -> NULL, is_deceased false, unknown
+    0000-01-01 -> NULL, is_deceased true, unknown
 """.strip()
 
 

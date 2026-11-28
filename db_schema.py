@@ -20,7 +20,7 @@ from db_dates import (
 
 _COLUMN_TYPE = re.compile(r"^[A-Za-z0-9_ '()]+$")
 _ON_DELETE = {"SET NULL", "RESTRICT", "CASCADE"}
-_PRECISION_CHECK = "IN ('exact', 'year', 'unknown')"
+_PRECISION_CHECK = "IN ('exact', 'month', 'year', 'unknown')"
 _ID_TABLES = (
     "users",
     "families",
@@ -485,6 +485,27 @@ def _ensure_death_checks(conn, table) -> None:
 
 
 def _ensure_precision_check(conn, table, column) -> None:
+    """Allow ``month``. Replace an older check that only lists exact/year/unknown."""
+    rows = conn.execute(
+        """
+        SELECT con.conname AS name, pg_get_constraintdef(con.oid) AS definition
+        FROM pg_constraint AS con
+        JOIN pg_class AS rel ON rel.oid = con.conrelid
+        JOIN pg_namespace AS nsp ON nsp.oid = rel.relnamespace
+        WHERE nsp.nspname = current_schema()
+          AND rel.relname = %s
+          AND con.contype = 'c'
+        """,
+        (table,),
+    ).fetchall()
+    for row in rows:
+        definition = (row["definition"] or "").lower()
+        mentions_column = column.lower() in definition
+        if not mentions_column or "'exact'" not in definition or "'month'" in definition:
+            continue
+        conn.execute(
+            f"ALTER TABLE {quote_ident(table)} DROP CONSTRAINT {quote_ident(row['name'])}"
+        )
     _ensure_check(
         conn,
         table,
@@ -496,16 +517,24 @@ def _ensure_precision_check(conn, table, column) -> None:
 def _ensure_check(conn, table, name, expression) -> None:
     row = conn.execute(
         """
-        SELECT 1 AS ok
-        FROM information_schema.table_constraints
-        WHERE table_schema = current_schema()
-          AND table_name = %s
-          AND constraint_name = %s
+        SELECT cc.check_clause
+        FROM information_schema.table_constraints AS tc
+        JOIN information_schema.check_constraints AS cc
+          ON tc.constraint_schema = cc.constraint_schema
+         AND tc.constraint_name = cc.constraint_name
+        WHERE tc.table_schema = current_schema()
+          AND tc.table_name = %s
+          AND tc.constraint_name = %s
         """,
         (table, name),
     ).fetchone()
     if row:
-        return
+        clause = (row["check_clause"] or "").lower()
+        if "month" not in expression.lower() or "'month'" in clause:
+            return
+        conn.execute(
+            f"ALTER TABLE {quote_ident(table)} DROP CONSTRAINT {quote_ident(name)}"
+        )
     conn.execute(
         f"ALTER TABLE {quote_ident(table)} ADD CONSTRAINT {quote_ident(name)} CHECK ({expression})"
     )

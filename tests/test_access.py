@@ -33,6 +33,8 @@ class RoleGateTests(unittest.TestCase):
             "user": "Usuario",
             "management": "Gestion",
             "family": "Familia",
+            "family_tree": "Árbol genealógico",
+            "visualization": "Visualización",
             "case_mgmt": "Casos",
             "birthday": "Cumple",
             "relation": "Relacion",
@@ -60,9 +62,9 @@ class RoleGateTests(unittest.TestCase):
         self.assertIn("pages/5_artMgmt.py", platform_pages)
         self.assertNotIn("pages/5_artMgmt.py", member_pages)
         family = next(item["label"] for item in admin if item["page"] == "pages/2_famMgmt.py")
-        self.assertEqual(family, "Familia Gestion")
+        self.assertEqual(family, "Árbol genealógico Gestion")
         three = next(item["label"] for item in admin if item["page"] == "pages/6_show_3G.py")
-        self.assertEqual(three, "Tres generaciones")
+        self.assertEqual(three, "Tres generaciones Visualización")
 
         sparse = nav.navigation_links(dbm.User_State["f_member"], {"home": "Home"})
         fallback = next(item["label"] for item in sparse if item["page"] == "pages/6_show_3G.py")

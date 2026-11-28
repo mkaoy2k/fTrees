@@ -90,7 +90,7 @@ python tools/migrate_sqlite_to_pg.py data/family.db
 
 `family_template.db` is the empty-tree sample (articles only) and loads the same way. The script prints a sqlite and postgres row count for each table. A table that already has rows is skipped. `init_db()` on PostgreSQL adds foreign keys, turns references that do not point at a real row into NULL, removes orphaned password-reset tokens, and hashes leftover plaintext reset tokens. If an older article table has no `family_id` column, the migration adds `family_id INTEGER DEFAULT 1` and backfills existing article rows with 1.
 
-Death dates are no longer the sentinels `0000-00-00` (alive, date unknown) and `0000-01-01` (deceased, date unknown). They are `death_date`, `is_deceased`, and `death_date_precision` (`exact`, `year`, or `unknown`).
+Death dates are no longer the sentinels `0000-00-00` (alive, date unknown) and `0000-01-01` (deceased, date unknown). They are `death_date`, `is_deceased`, and `death_date_precision` (`exact`, `month`, `year`, or `unknown`). A month is stored as the first day of that month and shown as `YYYY-MM`. A year is stored as January 1 and shown as `YYYY`. `mirrors.Died` uses the same mapping, including `0000-01-01` as deceased with an unknown date.
 
 ### Tests
 

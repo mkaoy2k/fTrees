@@ -753,8 +753,8 @@ def update_relations_when_died(
         raise ValueError("member_id must be a positive integer")
         
     precision = (precision or "exact").strip().lower()
-    if precision not in ("exact", "year", "unknown"):
-        raise ValueError("precision must be exact, year, or unknown")
+    if precision not in ("exact", "month", "year", "unknown"):
+        raise ValueError("precision must be exact, month, year, or unknown")
     raw = "" if died_date is None else str(died_date).strip()
     stored = None
     if precision == "unknown" or raw == "":
@@ -764,6 +764,17 @@ def update_relations_when_died(
         if not (len(year) == 4 and year.isdigit()):
             raise ValueError("died_date year must be YYYY")
         stored = f"{year}-01-01"
+    elif precision == "month":
+        month_text = raw[:7]
+        if not (
+            len(month_text) == 7
+            and month_text[4] == "-"
+            and month_text[:4].isdigit()
+            and month_text[5:7].isdigit()
+            and 1 <= int(month_text[5:7]) <= 12
+        ):
+            raise ValueError("died_date month must be YYYY-MM")
+        stored = f"{month_text}-01"
     else:
         try:
             datetime.strptime(raw[:10], "%Y-%m-%d")

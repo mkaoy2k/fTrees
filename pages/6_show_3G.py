@@ -194,18 +194,15 @@ def create_family_graph(family_data: Dict[str, Any], height: int = 12, width: in
         
         # Create label with name and optional birth date
         name = member.get('name', 'Unknown')
-        born = member.get('born')
         generation = member.get('gen_order', '0')
         
         label = f"{name}"
-        if born:
-            label += f"\n*{born.year if hasattr(born, 'year') else born}"
-        if member.get('is_deceased'):
-            death = member.get('death_date')
-            if death:
-                label += f"\n†{death.year if hasattr(death, 'year') else death}"
-            else:
-                label += "\n†"
+        born_text = dbm.born_summary(member)
+        if born_text:
+            label += f"\n*{born_text}"
+        death_text = dbm.death_summary(member)
+        if death_text:
+            label += f"\n†{death_text}"
         label += f"\n({generation})"
         
         # Add node with attributes

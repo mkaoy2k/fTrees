@@ -494,9 +494,10 @@ def new_death_page():
                 key="member_to_end_date"
             )
             death_precision = st.selectbox(
-                f"{UI_TEXTS['died']} precision",
-                ["exact", "year", "unknown"],
+                f"{UI_TEXTS['died']} {UI_TEXTS['date_precision']}",
+                list(dbm.DATE_PRECISIONS),
                 index=0,
+                format_func=lambda code: UI_TEXTS.get(f"precision_{code}", code),
                 key="member_to_end_precision",
             )
             btn_col1, btn_col2 = st.columns([1, 1])
