@@ -1,8 +1,5 @@
 """Role gates, query limits, and login attempt limits."""
-import os
-import shutil
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,6 +11,7 @@ import auth_utils as au
 import db_utils as dbm
 import graph_text
 import nav
+from tests.db_harness import IsolatedSchema
 
 
 class RoleGateTests(unittest.TestCase):
@@ -190,31 +188,42 @@ class RoleGateTests(unittest.TestCase):
         self.assertEqual(html.count("drawGraph();"), 1)
 
 
-class QueryAndAttemptTests(unittest.TestCase):
+class QueryAndAttemptTests(IsolatedSchema, unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="ftpe-access-")
-        self.db_path = os.path.join(self.tmp, "family.db")
-        self._previous_db = dbm.database_name
-        dbm.database_name = self.db_path
+        IsolatedSchema.setUp(self)
         dbm.init_db()
 
     def tearDown(self):
-        dbm.database_name = self._previous_db
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        IsolatedSchema.tearDown(self)
 
     def _insert(self, name, born, died, gen_order):
+        from db_dates import death_from_legacy, plain_date_from_legacy
+        born_date, born_precision, _born_note = plain_date_from_legacy(born)
+        death_date, is_deceased, precision, _note = death_from_legacy(died)
         with dbm.get_db_connection() as conn:
             conn.execute(
                 """
-                INSERT INTO members (name, born, died, sex, gen_order)
-                VALUES (?, ?, ?, 'M', ?)
+                INSERT INTO members (
+                    name, born, born_date_precision,
+                    death_date, is_deceased, death_date_precision,
+                    sex, gen_order
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, 'M', %s)
                 """,
-                (name, born, died, gen_order),
+                (name, born_date, born_precision, death_date, is_deceased, precision, gen_order),
             )
 
     def test_born_index_and_attempt_table_exist(self):
         with dbm.get_db_connection() as conn:
-            indexes = {row[1] for row in conn.execute("PRAGMA index_list('members')")}
+            indexes = {
+                row["indexname"]
+                for row in conn.execute(
+                    """
+                    SELECT indexname FROM pg_indexes
+                    WHERE schemaname = current_schema() AND tablename = 'members'
+                    """
+                )
+            }
             self.assertIn("idx_members_born", indexes)
             conn.execute("SELECT email, action, attempted_at FROM login_attempts")
 
@@ -224,10 +233,11 @@ class QueryAndAttemptTests(unittest.TestCase):
                 self.assertIs(outer, inner)
                 inner.execute("CREATE TABLE ping (id INTEGER)")
             outer.execute("INSERT INTO ping (id) VALUES (1)")
-            self.assertEqual(outer.execute("SELECT id FROM ping").fetchone()[0], 1)
+            self.assertEqual(outer.execute("SELECT id FROM ping").fetchone()["id"], 1)
         scope = dbm.get_db_connection()
-        scope.isolation_level = None
-        self.assertIsNone(scope.isolation_level)
+        scope.commit()
+        scope.autocommit = True
+        self.assertTrue(scope.autocommit)
         scope.close()
 
     def test_alive_filter_matches_member_is_alive(self):
@@ -294,7 +304,7 @@ class QueryAndAttemptTests(unittest.TestCase):
             conn.execute(
                 """
                 INSERT INTO login_attempts (email, action, attempted_at)
-                VALUES ('old@example.com', 'login', datetime('now', '-2 hours'))
+                VALUES ('old@example.com', 'login', CURRENT_TIMESTAMP - INTERVAL '2 hours')
                 """
             )
         self.assertFalse(au.auth_is_limited("old@example.com", "login"))

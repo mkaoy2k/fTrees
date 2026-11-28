@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY . .
 
-# The process writes the local database and exports under /fts/data.
+# Exports land under /fts/data. The database is PostgreSQL, not a file here.
 # Secrets are not copied into the image; pass them at runtime:
 #   docker run --env-file .env -p 8501:8501 -v "$PWD/data:/fts/data" <image>
 # The process runs as uid 1000. A bind-mounted data directory must be

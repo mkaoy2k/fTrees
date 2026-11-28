@@ -3,7 +3,7 @@ from dotenv import load_dotenv  # pip install python-dotenv
 import json
 import logging
 import streamlit as st  # pip install streamlit
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 import traceback
 
@@ -464,9 +464,11 @@ def format_timestamp(ts) -> str:
     if not ts:
         return "Never"
                         
-    # 如果是 datetime 對象，直接格式化
+    # datetime is a subclass of date, so check it first.
     if isinstance(ts, datetime):
         return ts.strftime('%Y-%m-%d %H:%M:%S')
+    if isinstance(ts, date):
+        return ts.isoformat()
                         
     # 如果是字串，嘗試解析
     ts_str = str(ts)

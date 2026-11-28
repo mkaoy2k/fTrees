@@ -4,11 +4,7 @@ Legacy hashes match the previous scheme: PBKDF2-HMAC-SHA256, 100000
 iterations, salt encoded as UTF-8, digest stored as bare hex.
 """
 import hashlib
-import os
-import shutil
-import sqlite3
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 import auth_utils as au
 import db_utils as dbm
+from tests.db_harness import IsolatedSchema
 
 
 def legacy_digest(password, salt, iterations=au.LEGACY_PBKDF2_ITERATIONS):
@@ -30,59 +27,50 @@ def legacy_digest(password, salt, iterations=au.LEGACY_PBKDF2_ITERATIONS):
     ).hex()
 
 
-class PasswordAuthTests(unittest.TestCase):
+class PasswordAuthTests(IsolatedSchema, unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="ftpe-auth-")
-        self.db_path = os.path.join(self.tmp, "family.db")
-        self._previous_db = dbm.database_name
-        dbm.database_name = self.db_path
+        IsolatedSchema.setUp(self)
         dbm.init_db()
         self._context = patch("auth_utils.cu.update_context")
         self._context.start()
 
     def tearDown(self):
         self._context.stop()
-        dbm.database_name = self._previous_db
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-    def _connect(self):
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+        IsolatedSchema.tearDown(self)
 
     def _insert_user(self, email, password_hash, salt, role):
-        with self._connect() as conn:
+        with dbm.get_db_connection() as conn:
             conn.execute(
                 """
                 INSERT INTO users (email, password_hash, salt, is_admin, is_active)
-                VALUES (?, ?, ?, ?, 1)
+                VALUES (%s, %s, %s, %s, 1)
                 """,
                 (email, password_hash, salt, role),
             )
-            conn.commit()
 
     def _user_row(self, email):
-        with self._connect() as conn:
+        with dbm.get_db_connection() as conn:
             return conn.execute(
-                "SELECT password_hash, salt FROM users WHERE email = ?",
+                "SELECT password_hash, salt FROM users WHERE email = %s",
                 (email,),
             ).fetchone()
 
     def _insert_reset_token(self, email, stored_token, expires_sql, used=0):
-        with self._connect() as conn:
+        if self._user_row(email) is None:
+            self._insert_user(email, "x", "y" * 16, dbm.User_State["f_member"])
+        with dbm.get_db_connection() as conn:
             conn.execute(
                 """
                 INSERT INTO password_reset_tokens (email, token, expires_at, used)
-                VALUES (?, ?, datetime('now', ?), ?)
+                VALUES (%s, %s, CURRENT_TIMESTAMP + (%s)::interval, %s)
                 """,
                 (email, stored_token, expires_sql, used),
             )
-            conn.commit()
 
     def _stored_reset_token(self, email):
-        with self._connect() as conn:
+        with dbm.get_db_connection() as conn:
             row = conn.execute(
-                "SELECT token, used FROM password_reset_tokens WHERE email = ?",
+                "SELECT token, used FROM password_reset_tokens WHERE email = %s",
                 (email,),
             ).fetchone()
         return row
@@ -235,7 +223,7 @@ class PasswordAuthTests(unittest.TestCase):
         expired_raw = "expired-plaintext"
         self._insert_reset_token(expired_email, expired_raw, "-2 hours")
 
-        with self._connect() as conn:
+        with dbm.get_db_connection() as conn:
             updated = dbm.migrate_plaintext_reset_tokens(conn)
             conn.commit()
         self.assertEqual(updated, 2)
@@ -250,7 +238,7 @@ class PasswordAuthTests(unittest.TestCase):
             (False, None),
         )
 
-        with self._connect() as conn:
+        with dbm.get_db_connection() as conn:
             again = dbm.migrate_plaintext_reset_tokens(conn)
             conn.commit()
         self.assertEqual(again, 0)

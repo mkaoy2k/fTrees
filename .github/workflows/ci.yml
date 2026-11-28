@@ -7,6 +7,29 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ftrees
+          POSTGRES_PASSWORD: ftrees
+          POSTGRES_DB: ftrees_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ftrees -d ftrees_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_SVR: postgres
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: ftrees_test
+      DB_USER: ftrees
+      DB_PASSWORD: ftrees
+      DATABASE_URL: ""
+      LOGGING: ERROR
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,5 +39,26 @@ jobs:
         run: python -m pip install -r requirements.txt ruff
       - name: Ruff
         run: ruff check --select F,E
+      - name: Create the migration database
+        run: |
+          python - << 'PY'
+          import psycopg
+          conn = psycopg.connect(
+              host="localhost", port=5432, dbname="ftrees_test",
+              user="ftrees", password="ftrees", autocommit=True,
+          )
+          exists = conn.execute(
+              "SELECT 1 FROM pg_database WHERE datname = 'ftrees_migrate'"
+          ).fetchone()
+          if not exists:
+              conn.execute("CREATE DATABASE ftrees_migrate OWNER ftrees")
+          conn.close()
+          PY
+      - name: Migrate family_template.db
+        env:
+          DB_NAME: ftrees_migrate
+        run: python tools/migrate_sqlite_to_pg.py family_template.db
       - name: Unit tests
+        env:
+          DB_NAME: ftrees_test
         run: python -m unittest discover -s tests -t . -v

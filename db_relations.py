@@ -1,10 +1,11 @@
 """Relationships between members."""
 import re
-import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 import funcUtils as fu
 from db_connection import (
+    DatabaseError,
+    IntegrityError,
     RELATION_COLUMNS,
     RELATION_FK_COLUMNS,
     db_tables,
@@ -58,8 +59,8 @@ def add_related_member(
         
     Raises:
         ValueError: If required parameters are missing or invalid.
-        sqlite3.IntegrityError: If a database integrity constraint is violated.
-        sqlite3.Error: For other database-related errors.
+        IntegrityError: If a database integrity constraint is violated.
+        DatabaseError: For other database-related errors.
         
     Example:
         >>> new_member = {
@@ -100,8 +101,6 @@ def add_related_member(
             cursor = conn.cursor()
             
             # Start transaction
-            cursor.execute("BEGIN TRANSACTION")
-            
             try:
                 # 1. Add the new member
                 member_id = add_or_update_member(member_data)
@@ -111,19 +110,24 @@ def add_related_member(
                 log.debug(f"Added new member with ID: {member_id}")
                 
                 # 2. Create the relationship
+                from db_dates import normalize_relation_payload
+                dates = normalize_relation_payload({"join_date": join_date, "end_date": end_date})
                 cursor.execute(f"""
-                    INSERT INTO {db_tables["relations"]} 
-                    (member_id, partner_id, relation, join_date, end_date, created_at)
-                    VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    INSERT INTO {db_tables["relations"]}
+                    (member_id, partner_id, relation, join_date, join_date_precision,
+                     end_date, end_date_precision, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                    RETURNING id
                 """, (
                     member_id,
                     partner_id,
-                    relation.lower(),  # Normalize to lowercase
-                    join_date,
-                    end_date
+                    relation.lower(),
+                    dates["join_date"],
+                    dates["join_date_precision"],
+                    dates["end_date"],
+                    dates["end_date_precision"],
                 ))
-                
-                relation_id = cursor.lastrowid
+                relation_id = cursor.fetchone()["id"]
                 log.debug(f"Created relationship {relation_id} between members {member_id} and {partner_id}")
                 
                 # 3. Update original family ID and/or name if provided
@@ -131,10 +135,10 @@ def add_related_member(
                 update_values = []
                 
                 if original_family_id:
-                    update_fields.append("family_id = ?")
+                    update_fields.append("family_id = %s")
                     update_values.append(original_family_id)
                 if original_name:
-                    update_fields.append("name = ?")
+                    update_fields.append("name = %s")
                     update_values.append(original_name)
                 
                 if update_fields:
@@ -142,7 +146,7 @@ def add_related_member(
                     update_sql = f"""
                         UPDATE {db_tables["members"]}
                         SET {', '.join(update_fields)}
-                        WHERE id = ?
+                        WHERE id = %s
                     """
                     cursor.execute(update_sql, update_values)
                     log.debug(f"Updated member {member_id} with fields: {', '.join(update_fields)}")
@@ -156,14 +160,14 @@ def add_related_member(
                 log.error(f"Transaction rolled back in {fu.get_function_name()}: due to error: {str(e)}")
                 raise
                 
-    except sqlite3.IntegrityError as e:
+    except IntegrityError as e:
         error_msg = "Database integrity error in {fu.get_function_name()}: when adding related member"
-        if "FOREIGN KEY" in str(e):
+        if "foreign key" in str(e).lower():
             error_msg = "The specified partner_id does not exist in the database."
         log.error(f"{error_msg}: {str(e)}")
         raise ValueError(error_msg) from e
         
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: adding related member"
         log.error(error_msg, exc_info=True)
         raise
@@ -197,8 +201,8 @@ def update_related_member(
         
     Raises:
         ValueError: If relation_id is invalid or no update data is provided.
-        sqlite3.IntegrityError: If the update violates database constraints.
-        sqlite3.Error: For other database-related errors.
+        IntegrityError: If the update violates database constraints.
+        DatabaseError: For other database-related errors.
         
     Example:
         # Mark a relationship as ended
@@ -231,13 +235,10 @@ def update_related_member(
         conn = get_db_connection()
         cursor = conn.cursor()
         
-        # Start transaction
-        cursor.execute("BEGIN TRANSACTION")
-        
         # First, verify the relationship exists and get current values
         cursor.execute(f"""
             SELECT * FROM {db_tables["relations"]}
-            WHERE id = ?
+            WHERE id = %s
             FOR UPDATE  -- Lock the row for update
         """, (relation_id,))
         
@@ -251,7 +252,7 @@ def update_related_member(
         
         # Add end_date to updates if provided
         if end_date is not None:
-            set_clauses.append("end_date = ?")
+            set_clauses.append("end_date = %s")
             params.append(end_date)
         
         # Add other update fields. Unknown names never reach the SQL text.
@@ -270,7 +271,7 @@ def update_related_member(
                 
                 # Only update if the value is different
                 if str(relationship.get(field, '')) != str(value):
-                    set_clauses.append(f"{quote_ident(field)} = ?")
+                    set_clauses.append(f"{quote_ident(field)} = %s")
                     params.append(value)
         
         # If no fields to update, return early
@@ -285,7 +286,7 @@ def update_related_member(
         update_query = f"""
             UPDATE {db_tables["relations"]}
             SET {', '.join(set_clauses)}
-            WHERE id = ?
+            WHERE id = %s
             RETURNING *
         """
         
@@ -304,11 +305,11 @@ def update_related_member(
         
         return True
         
-    except sqlite3.Error as dbe:
+    except DatabaseError as dbe:
         if conn:
             conn.rollback()
         log.error(f"Database error in {fu.get_function_name()}: {str(dbe)}")
-        raise sqlite3.Error(f"Database operation failed: {str(dbe)}")
+        raise DatabaseError(f"Database operation failed: {str(dbe)}")
         
     except ValueError as ve:
         if conn:
@@ -353,7 +354,7 @@ def get_relations_by_id(member_id: int,
             
     Raises:
         ValueError: If member_id is not a positive integer
-        sqlite3.Error: If a database error occurs
+        DatabaseError: If a database error occurs
         
     Example:
         >>> member_id = 123
@@ -376,18 +377,17 @@ def get_relations_by_id(member_id: int,
                 # Query the database for the relation
                 cursor.execute(f"""
                     SELECT * FROM {db_tables['relations']}
-                    WHERE member_id = ? or partner_id = ?
-                    AND relation LIKE ?
+                    WHERE member_id = %s or partner_id = %s
+                    AND relation LIKE %s
                 """, (member_id, member_id, f'%{relation}%'))
             else:
                 # Query the database for the relation
                 cursor.execute(f"""
                     SELECT * FROM {db_tables['relations']}
-                    WHERE member_id = ? or partner_id = ?
+                    WHERE member_id = %s or partner_id = %s
                 """, (member_id, member_id))
             
             # Get column names from cursor description
-            columns = [col[0] for col in cursor.description]
             
             # Fetch all results and convert to list of dictionaries
             results = cursor.fetchall()
@@ -395,11 +395,11 @@ def get_relations_by_id(member_id: int,
             # Convert results to list of dictionaries
             relations = []
             for row in results:
-                relations.append(dict(zip(columns, row)))
+                relations.append(dict(row))
             
             return relations
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: fetching relation with either member_id or partner_id is {member_id}"
         log.error(error_msg, exc_info=True)
         raise
@@ -427,7 +427,7 @@ def get_relations_by_relation(relation_type: str) -> List[Dict[str, Any]]:
             
     Raises:
         ValueError: If relation_type is not a string
-        sqlite3.Error: If a database error occurs
+        DatabaseError: If a database error occurs
         
     Example:
         >>> relations = get_relations_by_relation("spouse")
@@ -445,23 +445,22 @@ def get_relations_by_relation(relation_type: str) -> List[Dict[str, Any]]:
         # Use LIKE with wildcards for partial matching and case-insensitive search
         query = f"""
             SELECT * FROM {db_tables['relations']}
-            WHERE LOWER(relation) LIKE LOWER(?)
+            WHERE LOWER(relation) LIKE LOWER(%s)
             ORDER BY id ASC
         """
         
         cursor.execute(query, (f'%{relation_type}%',))
         
         # Get column names from cursor description
-        columns = [col[0] for col in cursor.description]
         
         # Convert results to list of dictionaries
         relations = []
         for row in cursor.fetchall():
-            relations.append(dict(zip(columns, row)))
+            relations.append(dict(row))
             
         return relations
         
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"❌ Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -490,7 +489,7 @@ def get_relations_by_join_between(from_date: str, to_date: str) -> List[Dict[str
             
     Raises:
         ValueError: If from_date or to_date is not a valid date string in YYYY-MM-DD format
-        sqlite3.Error: If a database error occurs
+        DatabaseError: If a database error occurs
         
     Example:
         >>> relations = get_relations_by_join_between("2020-01-01", "2020-12-31")
@@ -516,23 +515,22 @@ def get_relations_by_join_between(from_date: str, to_date: str) -> List[Dict[str
         # Query to find relations with join_date between from_date and to_date (inclusive)
         query = f"""
             SELECT * FROM {db_tables['relations']}
-            WHERE join_date >= ? AND join_date <= ?
+            WHERE join_date >= %s AND join_date <= %s
             ORDER BY join_date, id
         """
         
         cursor.execute(query, (from_date, to_date))
         
         # Get column names from cursor description
-        columns = [col[0] for col in cursor.description]
         
         # Convert results to list of dictionaries
         relations = []
         for row in cursor.fetchall():
-            relations.append(dict(zip(columns, row)))
+            relations.append(dict(row))
             
         return relations
         
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"❌ Database error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -564,7 +562,7 @@ def get_member_relations(member_id: int) -> List[Dict[str, Any]]:
         
     Raises:
         ValueError: If member_id is not a positive integer.
-        sqlite3.Error: If a database error occurs during the query.
+        DatabaseError: If a database error occurs during the query.
         
     Example:
         >>> relationships = get_member_relations(123)
@@ -585,7 +583,7 @@ def get_member_relations(member_id: int) -> List[Dict[str, Any]]:
             query = f"""
                 SELECT * 
                 FROM {db_tables["relations"]}
-                WHERE member_id = ? OR partner_id = ?
+                WHERE member_id = %s OR partner_id = %s
                 ORDER BY join_date DESC  -- Most recent first within each group
             """
             
@@ -597,7 +595,7 @@ def get_member_relations(member_id: int) -> List[Dict[str, Any]]:
             log.debug(f"Found {len(results)} relationships for member {member_id}")
             return results
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: retrieving relationships for member {member_id}"
         log.error(error_msg, exc_info=True)
         raise
@@ -635,7 +633,7 @@ def update_relation_when_ended(
         
     Raises:
         ValueError: If any input parameters are invalid.
-        sqlite3.Error: If a database error occurs during the update.
+        DatabaseError: If a database error occurs during the update.
         
     Example:
         >>> update_count = update_relation_when_ended(
@@ -673,23 +671,24 @@ def update_relation_when_ended(
             # Check if both members exist
             cursor.execute(f"""
                 SELECT id FROM {db_tables["members"]} 
-                WHERE id IN (?, ?)
+                WHERE id IN (%s, %s)
             """, (member1_id, member2_id))
         
             members = cursor.fetchall()
         
             if len(members) != 2:
-                found_ids = [str(m[0]) for m in members]
+                found_ids = [str(m["id"]) for m in members]
                 raise ValueError(f"One or both members not found. Found member IDs: {', '.join(found_ids) if found_ids else 'None'}")
         
             # Update the relationship record
             cursor.execute(f"""
                 UPDATE {db_tables["relations"]}
-                SET end_date = ?,
-                    relation = ?
-                WHERE ((member_id = ? AND partner_id = ?) OR
-                   (member_id = ? AND partner_id = ?))
-                AND (end_date IS NULL OR end_date = '' OR end_date <= ?)
+                SET end_date = %s,
+                    end_date_precision = 'exact',
+                    relation = %s
+                WHERE ((member_id = %s AND partner_id = %s) OR
+                   (member_id = %s AND partner_id = %s))
+                AND (end_date IS NULL OR end_date <= %s)
             """, (
                 end_date,
                 relation,
@@ -709,9 +708,9 @@ def update_relation_when_ended(
                 log.warning(f"Updated relations:{updated_count} for {member1_id}-{member2_id}")
             return updated_count
         
-    except sqlite3.Error as dbe:
+    except DatabaseError as dbe:
         log.error(f"Database error in {fu.get_function_name()}: {str(dbe)}")
-        raise sqlite3.Error(f"Database operation failed: {str(dbe)}")
+        raise DatabaseError(f"Database operation failed: {str(dbe)}")
         
     except Exception as e:
         log.error(f"Unexpected error in {fu.get_function_name()}: {str(e)}")
@@ -719,7 +718,8 @@ def update_relation_when_ended(
 
 def update_relations_when_died(
     member_id: int,
-    died_date: str
+    died_date: str,
+    precision: str = "exact",
 ) -> Tuple[bool, int, int]:
     """
     Update a member's status to deceased and update related 
@@ -741,7 +741,7 @@ def update_relations_when_died(
         
     Raises:
         ValueError: If member_id is invalid or died_date is not in the correct format
-        sqlite3.Error: If a database error occurs during the update
+        DatabaseError: If a database error occurs during the update
         
     Example:
         >>> updated = update_relations_when_died(123, '2023-12-31')
@@ -752,48 +752,58 @@ def update_relations_when_died(
     if not isinstance(member_id, int) or member_id <= 0:
         raise ValueError("member_id must be a positive integer")
         
-    try:
-        # Validate date format
-        datetime.strptime(died_date, '%Y-%m-%d')
-    except ValueError:
-        raise ValueError("died_date must be in YYYY-MM-DD format")
-    
-    conn = None
-    cursor = None
-    
+    precision = (precision or "exact").strip().lower()
+    if precision not in ("exact", "year", "unknown"):
+        raise ValueError("precision must be exact, year, or unknown")
+    raw = "" if died_date is None else str(died_date).strip()
+    stored = None
+    if precision == "unknown" or raw == "":
+        precision = "unknown"
+    elif precision == "year":
+        year = raw[:4]
+        if not (len(year) == 4 and year.isdigit()):
+            raise ValueError("died_date year must be YYYY")
+        stored = f"{year}-01-01"
+    else:
+        try:
+            datetime.strptime(raw[:10], "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("died_date must be in YYYY-MM-DD format")
+        stored = raw[:10]
+
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
         
-            # 1. Update the member's died date
             cursor.execute(f"""
                 UPDATE {db_tables["members"]}
-                SET died = ?
-                WHERE id = ?
-            """, (died_date, member_id))
+                SET death_date = %s,
+                    is_deceased = TRUE,
+                    death_date_precision = %s
+                WHERE id = %s
+            """, (stored, precision, member_id))
         
             updated_members = cursor.rowcount
         
             if updated_members == 0:
                 raise ValueError(f"No member found with ID {member_id}")
-            log.debug(f"Marked member ID: {member_id} as deceased on {died_date} in members table.")
-                    
-            # 2. Update any active relationships to mark them as ended
-            cursor.execute(f"""
-                UPDATE {db_tables["relations"]}
-                SET end_date = ?
-                WHERE (member_id = ? OR partner_id = ?)
-                AND (end_date IS NULL OR end_date = ''
-                OR end_date = '0000-00-00'
-                OR end_date > ?)
-            """, (died_date, member_id, member_id, died_date))
-        
-            updated_relations = cursor.rowcount
+            log.debug(f"Marked member ID: {member_id} as deceased on {stored} in members table.")
+
+            updated_relations = 0
+            if stored is not None:
+                cursor.execute(f"""
+                    UPDATE {db_tables["relations"]}
+                    SET end_date = %s,
+                        end_date_precision = %s
+                    WHERE (member_id = %s OR partner_id = %s)
+                    AND (end_date IS NULL OR end_date > %s)
+                """, (stored, precision, member_id, member_id, stored))
+                updated_relations = cursor.rowcount
         
             log.debug(f"Marked member ID: {member_id} as deceased on {died_date} in relations table. " +
                     f"Updated {updated_relations} relationships.")
         
-            return updated_relations > 0, updated_members, updated_relations
+            return updated_members > 0, updated_members, updated_relations
         
     except Exception as e:
         log.error(f"Unexpected error in {fu.get_function_name()}: {str(e)}")
@@ -810,14 +820,14 @@ def get_relation(relation_id: int) -> Dict[str, Any]:
         Dict[str, Any]: A dictionary containing data of the relation with the specified ID
         
     Raises:
-        sqlite3.Error: When a database operation fails
+        DatabaseError: When a database operation fails
     """
     with get_db_connection() as conn:
         try:
             cursor = conn.cursor()
             cursor.execute(f"""
                 SELECT * FROM {db_tables['relations']}
-                WHERE id = ?
+                WHERE id = %s
             """, (relation_id,))
             
             relation = cursor.fetchone()
@@ -827,8 +837,8 @@ def get_relation(relation_id: int) -> Dict[str, Any]:
             else:
                 return None
             
-        except sqlite3.Error as e:
-            raise sqlite3.Error(f"Database error in {fu.get_function_name()}: Error querying relation: {str(e)}")
+        except DatabaseError as e:
+            raise DatabaseError(f"Database error in {fu.get_function_name()}: Error querying relation: {str(e)}")
 
 def get_relations() -> List[Dict[str, Any]]:
     """
@@ -841,52 +851,32 @@ def get_relations() -> List[Dict[str, Any]]:
         The list is sorted by member_id in ascending order.
         
     Raises:
-        sqlite3.Error: If there's a database error while fetching relations
+        DatabaseError: If there's a database error while fetching relations
     """
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(f"""
-                SELECT 
+                SELECT
                     id,
                     member_id,
                     partner_id,
                     relation,
                     join_date,
-                    COALESCE(end_date, '') as end_date,
-                    COALESCE(original_family_id, 0) as original_family_id,
-                    COALESCE(original_name, '') as original_name,
+                    end_date,
+                    original_family_id,
+                    original_name,
                     created_at,
                     updated_at
                 FROM {db_tables['relations']}
                 ORDER BY member_id ASC
             """)
-            
-            # Get column names from cursor description
-            columns = [column[0] for column in cursor.description]
-            
-            # Convert each row to a dictionary with proper type handling
-            relations = []
-            for row in cursor.fetchall():
-                row_dict = {}
-                for idx, value in enumerate(row):
-                    col_name = columns[idx]
-                    # Convert None to empty string for string fields
-                    if value is None:
-                        if col_name in ['end_date', 'original_name']:
-                            row_dict[col_name] = ''
-                        elif col_name in ['original_family_id']:
-                            row_dict[col_name] = 0
-                        else:
-                            row_dict[col_name] = value
-                    else:
-                        row_dict[col_name] = value
-                relations.append(row_dict)
+            relations = [dict(row) for row in cursor.fetchall()]
                 
             log.debug(f"Retrieved {len(relations)} relations from database")
             return relations
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: while fetching relations"
         log.error(error_msg, exc_info=True)
         raise
@@ -910,7 +900,7 @@ def insert_relation(relation_data: Dict[str, Any]) -> int:
         Zero if failed.
         
     Raises:
-        sqlite3.Error: If there's a database error while inserting the relation.
+        DatabaseError: If there's a database error while inserting the relation.
         Exception: If there's an unexpected error while inserting the relation.
     """
     try:
@@ -918,6 +908,8 @@ def insert_relation(relation_data: Dict[str, Any]) -> int:
             error_msg = f"Invalid relation data: {relation_data}. Must be a dictionary."
             log.error(error_msg)
             raise ValueError(error_msg)
+        from db_dates import normalize_relation_payload
+        relation_data = normalize_relation_payload(relation_data)
         
         id = relation_data.get('id')
         if not id or not isinstance(id, int) or id <= 0:
@@ -934,26 +926,32 @@ def insert_relation(relation_data: Dict[str, Any]) -> int:
                     partner_id,
                     relation,
                     join_date,
+                    join_date_precision,
                     end_date,
+                    end_date_precision,
                     original_family_id,
                     original_name,
                     dad_name,
                     mom_name,
                     created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """, (
                 relation_data['id'],
                 required_member_id(relation_data.get('member_id'), 'member_id'),
                 required_member_id(relation_data.get('partner_id'), 'partner_id'),
                 relation_data['relation'],
-                relation_data['join_date'],
-                relation_data['end_date'],
+                relation_data.get('join_date'),
+                relation_data.get('join_date_precision', 'unknown'),
+                relation_data.get('end_date'),
+                relation_data.get('end_date_precision', 'unknown'),
                 nullable_fk(relation_data.get('original_family_id')),
-                relation_data['original_name'],
-                relation_data['dad_name'],
-                relation_data['mom_name'],
-                relation_data['created_at']
+                relation_data.get('original_name'),
+                relation_data.get('dad_name'),
+                relation_data.get('mom_name'),
+                relation_data.get('created_at')
             ))
+            from db_schema import sync_id_sequence
+            sync_id_sequence(conn, db_tables['relations'])
             if cursor.rowcount > 0:
                 log.debug(f"Relation {relation_data['id']} inserted successfully.")
                 conn.commit()
@@ -962,7 +960,7 @@ def insert_relation(relation_data: Dict[str, Any]) -> int:
                 log.debug(f"Relation {relation_data['id']} not inserted.")
                 return 0
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Database error in {fu.get_function_name()}: Error inserting relation"
         log.error(error_msg, exc_info=True)
         raise
@@ -991,8 +989,8 @@ def add_or_update_relation(relation_data: Dict[str, Any], update: bool = False) 
     
     Raises:
         ValueError: If missing required fields or data is invalid
-        sqlite3.IntegrityError: If database integrity constraint is violated
-        sqlite3.Error: Other database related errors
+        IntegrityError: If database integrity constraint is violated
+        DatabaseError: Other database related errors
     
     Example:
         >>> relation_data = {
@@ -1009,7 +1007,9 @@ def add_or_update_relation(relation_data: Dict[str, Any], update: bool = False) 
     for field in required_fields:
         if field not in relation_data or relation_data[field] is None:
             raise ValueError(f"Missing required field: {field}")
-    
+    from db_dates import normalize_relation_payload
+    relation_data = normalize_relation_payload(relation_data)
+
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
@@ -1017,7 +1017,7 @@ def add_or_update_relation(relation_data: Dict[str, Any], update: bool = False) 
             # Check if the same relationship record already exists
             cursor.execute(f"""
                 SELECT id FROM {db_tables['relations']}
-                WHERE member_id = ? AND partner_id = ?
+                WHERE member_id = %s AND partner_id = %s
             """, (
                 relation_data['member_id'],
                 relation_data['partner_id'],
@@ -1033,15 +1033,17 @@ def add_or_update_relation(relation_data: Dict[str, Any], update: bool = False) 
                 
                 # Build update field list - including all provided fields
                 optional_fields = [
-                    'relation', 'original_family_id', 
+                    'relation', 'original_family_id',
                     'original_name', 'dad_name', 'mom_name',
-                    'join_date', 'end_date'
+                    'join_date', 'end_date',
+                    'join_date_precision', 'end_date_precision',
                 ]
                 
                 assignments, assigned = column_assignments(
                     {field: relation_data[field] for field in optional_fields if field in relation_data},
                     RELATION_COLUMNS,
                     fk_fields=RELATION_FK_COLUMNS,
+                    allow_null={"join_date", "end_date", "original_family_id"},
                 )
                 update_fields.extend(assignments)
                 params.extend(assigned)
@@ -1057,7 +1059,7 @@ def add_or_update_relation(relation_data: Dict[str, Any], update: bool = False) 
                 update_sql = f"""
                     UPDATE {db_tables['relations']}
                     SET {', '.join(update_fields)}
-                    WHERE id = ?
+                    WHERE id = %s
                 """
                 
                 cursor.execute(update_sql, params)
@@ -1074,7 +1076,7 @@ def add_or_update_relation(relation_data: Dict[str, Any], update: bool = False) 
             
             # Add new relationship record
             fields = [quote_ident('member_id'), quote_ident('partner_id')]
-            placeholders = ['?', '?']
+            placeholders = ['%s', '%s']
             values = [
                 required_member_id(relation_data['member_id'], 'member_id'),
                 required_member_id(relation_data['partner_id'], 'partner_id'),
@@ -1083,13 +1085,14 @@ def add_or_update_relation(relation_data: Dict[str, Any], update: bool = False) 
             optional_fields = [
                 'relation', 'original_family_id',
                 'original_name', 'dad_name', 'mom_name',
-                'join_date', 'end_date'
+                'join_date', 'end_date',
+                'join_date_precision', 'end_date_precision',
             ]
             
             for field in optional_fields:
-                if field in relation_data:
+                if field in relation_data and relation_data[field] is not None:
                     fields.append(quote_ident(field))
-                    placeholders.append('?')
+                    placeholders.append('%s')
                     value = relation_data[field]
                     if field in RELATION_FK_COLUMNS:
                         value = nullable_fk(value)
@@ -1101,14 +1104,14 @@ def add_or_update_relation(relation_data: Dict[str, Any], update: bool = False) 
                 VALUES ({', '.join(placeholders)})
             """
             
-            cursor.execute(insert_sql, values)
-            relation_id = cursor.lastrowid
+            cursor.execute(insert_sql + " RETURNING id", values)
+            relation_id = cursor.fetchone()["id"]
             conn.commit()
             
             log.debug(f"Added new relationship record ID: {relation_id}")
             return relation_id
             
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = f"Error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)
         raise
@@ -1129,7 +1132,7 @@ def delete_relation(relation_id: int) -> bool:
         
     Raises:
         ValueError: If relation_id is empty or not a valid integer
-        sqlite3.Error: If there's a database error during deletion
+        DatabaseError: If there's a database error during deletion
     """
     log.debug(f"Starting delete_relation for ID: {relation_id}")
     
@@ -1149,7 +1152,7 @@ def delete_relation(relation_id: int) -> bool:
             cursor.execute(f"""
                 SELECT id, member_id, partner_id, relation 
                 FROM {db_tables['relations']} 
-                WHERE id = ?
+                WHERE id = %s
                 LIMIT 1
             """, (relation_id,))
             
@@ -1162,7 +1165,7 @@ def delete_relation(relation_id: int) -> bool:
             log.debug(f"Found relation - ID: {relation_id}, Member: {member_id}, Partner: {partner_id}, Type: {relation_type}")
             
             # Delete the relation
-            cursor.execute(f"DELETE FROM {db_tables['relations']} WHERE id = ?", (relation_id,))
+            cursor.execute(f"DELETE FROM {db_tables['relations']} WHERE id = %s", (relation_id,))
             rows_affected = cursor.rowcount
             conn.commit()
             
@@ -1173,7 +1176,7 @@ def delete_relation(relation_id: int) -> bool:
                 log.warning(f"No relation found with ID {relation_id} (Member: {member_id}, Partner: {partner_id}, Type: {relation_type})")
                 return False
                 
-    except sqlite3.Error:
+    except DatabaseError:
         error_msg = "Database error in delete_relation"
         log.error(error_msg, exc_info=True)
         raise

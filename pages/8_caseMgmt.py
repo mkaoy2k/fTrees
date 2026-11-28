@@ -469,7 +469,7 @@ def new_death_page():
         st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['results']}")
         
         # Display results with radio buttons
-        member_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({m.get('born', '?')}~{m.get('died', '?')})": m for m in st.session_state.search_results}
+        member_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({dbm.born_summary(m)}~{dbm.death_summary(m)})": m for m in st.session_state.search_results}
         selected_member_key = st.radio(
             f"{UI_TEXTS['select']} {UI_TEXTS['member']}",
             options=list(member_options.keys()),
@@ -486,13 +486,18 @@ def new_death_page():
             st.write(f"### {UI_TEXTS['member']} {UI_TEXTS['details']}")
             st.write(f"{UI_TEXTS['name']}: {selected_member.get('name', 'N/A')}")
             st.write(f"{UI_TEXTS['gen_order']}: {selected_member.get('gen_order', 'N/A')}")
-            st.write(f"{UI_TEXTS['born']}: {selected_member.get('born', 'N/A')}")
+            st.write(f"{UI_TEXTS['born']}: {dbm.born_summary(selected_member)}")
             
-            # Death date
             death_date = st.text_input(
                 f"{UI_TEXTS['enter']} {UI_TEXTS['died']}",
                 placeholder=UI_TEXTS['date_placeholder'],
                 key="member_to_end_date"
+            )
+            death_precision = st.selectbox(
+                f"{UI_TEXTS['died']} precision",
+                ["exact", "year", "unknown"],
+                index=0,
+                key="member_to_end_precision",
             )
             btn_col1, btn_col2 = st.columns([1, 1])
             with btn_col1:
@@ -510,7 +515,8 @@ def new_death_page():
                     # Update member table and relations table
                     update = dbm.update_relations_when_died(
                         selected_member['id'],
-                        death_date
+                        death_date,
+                        death_precision,
                     )
                     if update[0]:
                         st.success(f"✅ {UI_TEXTS['member_updated']}")
@@ -837,7 +843,7 @@ def new_adopted_child_page():
                     success_count = 0
                     for parent in parents:
                         relation_data = parent_relation(
-                            member_id, parent['id'], join_date, relation_type, end_date='0000-00-00')
+                            member_id, parent['id'], join_date, relation_type, end_date=None)
                             
                         # Add the relationship record
                         relation_id = dbm.add_or_update_relation(
@@ -948,7 +954,7 @@ def new_adopted_parent_page():
         st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['results']}")
         
         # Display results with radio buttons
-        child_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({m.get('born', '?')}~{m.get('died', '?')})": m for m in st.session_state.search_results}
+        child_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({dbm.born_summary(m)}~{dbm.death_summary(m)})": m for m in st.session_state.search_results}
         selected_child_key = st.radio(
             f"{UI_TEXTS['select']} {UI_TEXTS['child']}",
             options=list(child_options.keys()),
@@ -1085,7 +1091,7 @@ def new_adopted_parent_page():
                     
                         # Create relationship record
                         relationship_data = parent_relation(
-                            member_id, selected_child['id'], relation_join_date, relation_type, end_date='0000-00-00')
+                            member_id, selected_child['id'], relation_join_date, relation_type, end_date=None)
                     
                         # Add the relationship record
                         relation_id = dbm.add_or_update_relation(
@@ -1462,7 +1468,7 @@ def new_marriage_partnership_page():
         st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['results']}")
         
         # Display results with radio buttons
-        partner_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({m.get('born', '?')}~{m.get('died', '?')})": m for m in st.session_state.search_results}
+        partner_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({dbm.born_summary(m)}~{dbm.death_summary(m)})": m for m in st.session_state.search_results}
         selected_partner_key = st.radio(
             f"{UI_TEXTS['select']} {UI_TEXTS['partner']}",
             options=list(partner_options.keys()),
@@ -1595,7 +1601,7 @@ def new_marriage_partnership_page():
                         
                         # Create relationship record
                         relationship_data = parent_relation(
-                            member_id, selected_partner['id'], join_date, relationship_type.lower(), end_date='0000-00-00')
+                            member_id, selected_partner['id'], join_date, relationship_type.lower(), end_date=None)
                         
                         # Add the relationship record
                         relation_id = dbm.add_or_update_relation(
@@ -1700,7 +1706,7 @@ def new_step_child_page():
         st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['results']}")
         
         # Display results with radio buttons
-        step_parent_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({m.get('born', '?')}~{m.get('died', '?')})": m for m in st.session_state.search_results}
+        step_parent_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({dbm.born_summary(m)}~{dbm.death_summary(m)})": m for m in st.session_state.search_results}
         selected_step_parent_key = st.radio(
             f"{UI_TEXTS['select']} {UI_TEXTS['step_parent']}",
             options=list(step_parent_options.keys()),
@@ -1834,7 +1840,7 @@ def new_step_child_page():
                         
                         # Create relationship record
                         relationship_data = parent_relation(
-                            member_id, selected_step_parent['id'], join_date, relationship_type.lower(), end_date='0000-00-00')
+                            member_id, selected_step_parent['id'], join_date, relationship_type.lower(), end_date=None)
                         
                         # Add the relationship record
                         relation_id = dbm.add_or_update_relation(
@@ -1939,7 +1945,7 @@ def new_step_parent_page():
         st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['results']}")
         
         # Display results with radio buttons
-        step_child_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({m.get('born', '?')}~{m.get('died', '?')})": m for m in st.session_state.search_results}
+        step_child_options = {f"{m.get('id')} - {m.get('name', '?')} {UI_TEXTS['gen_order']}: {m.get('gen_order', '?')} ({dbm.born_summary(m)}~{dbm.death_summary(m)})": m for m in st.session_state.search_results}
         selected_step_child_key = st.radio(
             f"{UI_TEXTS['select']} {UI_TEXTS['step_child']}",
             options=list(step_child_options.keys()),
@@ -2073,7 +2079,7 @@ def new_step_parent_page():
                         
                         # Create relationship record
                         relationship_data = parent_relation(
-                            member_id, selected_step_child['id'], join_date, relationship_type, end_date='0000-00-00')
+                            member_id, selected_step_child['id'], join_date, relationship_type, end_date=None)
                         
                         # Add the relationship record
                         relation_id = dbm.add_or_update_relation(

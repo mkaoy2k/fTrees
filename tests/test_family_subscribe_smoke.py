@@ -14,10 +14,8 @@ case-insensitive. Article reads and writes stay inside that family.
 import contextlib
 import os
 import re
-import sqlite3
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -26,9 +24,6 @@ ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 sys.path.insert(0, str(ROOT))
 
-_TMP = tempfile.mkdtemp(prefix="subs-family-")
-_DB = str(Path(_TMP) / "users.db")
-os.environ["DB_NAME"] = _DB
 os.environ["L10N"] = "繁中"
 os.environ["FLASK_SECRET_KEY"] = "family-subscribe-smoke"
 os.environ["LOGGING"] = "ERROR"
@@ -36,11 +31,10 @@ os.environ["FAMILY_ID"] = "1"
 os.environ.pop("DB_ADMIN", None)
 
 import db_utils  # noqa: E402
-# Discover imports db_utils before this module, so the env var alone is too late.
-db_utils.database_name = _DB
 import email_utils  # noqa: E402
 import nav  # noqa: E402
 import ops_svr  # noqa: E402
+from tests.db_harness import IsolatedSchema  # noqa: E402
 
 BASE = "https://localhost"
 FAMILY = 1
@@ -59,7 +53,7 @@ def _insert_user(email, family_id, is_active=0, token=None, l10n="US"):
             f"""
             INSERT INTO {db_utils.db_tables['users']}
                 (email, is_active, l10n, token, family_id)
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s)
             """,
             (email, is_active, l10n, token, family_id),
         )
@@ -73,30 +67,29 @@ def _user(email):
 def _count_users():
     with db_utils.get_db_connection() as conn:
         return conn.execute(
-            f"SELECT COUNT(*) FROM {db_utils.db_tables['users']}"
-        ).fetchone()[0]
+            f"SELECT COUNT(*) AS n FROM {db_utils.db_tables['users']}"
+        ).fetchone()["n"]
 
 
 def _count_articles():
     with db_utils.get_db_connection() as conn:
         return conn.execute(
-            f"SELECT COUNT(*) FROM {db_utils.db_tables['articles']}"
-        ).fetchone()[0]
+            f"SELECT COUNT(*) AS n FROM {db_utils.db_tables['articles']}"
+        ).fetchone()["n"]
 
 
-class FamilySubscribeSmokeTest(unittest.TestCase):
+class FamilySubscribeSmokeTest(IsolatedSchema, unittest.TestCase):
     def setUp(self):
+        IsolatedSchema.setUp(self)
+        db_utils.init_db()
         self._csrf = ops_svr.app.config.get("WTF_CSRF_ENABLED", True)
         self._family_env = os.environ.get("FAMILY_ID")
         ops_svr.app.config["WTF_CSRF_ENABLED"] = False
         os.environ["FAMILY_ID"] = str(FAMILY)
         ops_svr.app.config["FAMILY_ID"] = FAMILY
-        with db_utils.get_db_connection() as conn:
-            conn.execute(f"DELETE FROM {db_utils.db_tables['users']}")
-            conn.execute(f"DELETE FROM {db_utils.db_tables['articles']}")
-            conn.commit()
 
     def tearDown(self):
+        IsolatedSchema.tearDown(self)
         ops_svr.app.config["FAMILY_ID"] = FAMILY
         ops_svr.app.config["WTF_CSRF_ENABLED"] = self._csrf
         if self._family_env is None:
@@ -155,51 +148,46 @@ class FamilySubscribeSmokeTest(unittest.TestCase):
         self.assertIn("--family_id", str(missing.exception))
 
     def test_legacy_article_table_gains_family_id_without_rewriting_rows(self):
-        legacy_dir = tempfile.mkdtemp(prefix="ftrees-legacy-article-")
-        legacy = str(Path(legacy_dir) / "legacy.db")
-        conn = sqlite3.connect(legacy)
-        conn.execute(
-            """
-            CREATE TABLE articles (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                content TEXT NOT NULL,
-                category TEXT NOT NULL DEFAULT 'News',
-                is_censored INTEGER DEFAULT 0
-            )
-            """
-        )
-        conn.execute(
-            "INSERT INTO articles (title, content, category) VALUES ('Keep me', 'Body', 'News')"
-        )
-        conn.execute(
-            """
-            CREATE TABLE users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT UNIQUE NOT NULL,
-                is_active INTEGER DEFAULT 0
-            )
-            """
-        )
-        conn.execute("INSERT INTO users (email, is_active) VALUES ('old@example.com', 1)")
-        conn.commit()
-        conn.close()
-
-        previous = db_utils.database_name
-        db_utils.database_name = legacy
+        legacy = IsolatedSchema()
+        legacy.setUp()
         try:
+            with db_utils.get_db_connection() as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE articles (
+                        id INTEGER PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        category TEXT NOT NULL DEFAULT 'News',
+                        is_censored INTEGER DEFAULT 0
+                    )
+                    """
+                )
+                conn.execute(
+                    "INSERT INTO articles (id, title, content, category) VALUES (1, 'Keep me', 'Body', 'News')"
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE users (
+                        id INTEGER PRIMARY KEY,
+                        email TEXT UNIQUE NOT NULL,
+                        is_active INTEGER DEFAULT 0
+                    )
+                    """
+                )
+                conn.execute("INSERT INTO users (id, email, is_active) VALUES (1, 'old@example.com', 1)")
             db_utils.init_db()
             db_utils.init_db()
             with db_utils.get_db_connection() as conn:
-                columns = [row[1] for row in conn.execute("PRAGMA table_info(articles)")]
+                columns = db_utils.get_table_columns("articles")
                 article = conn.execute(
                     "SELECT title, content, family_id FROM articles WHERE title = 'Keep me'"
                 ).fetchone()
-                user_columns = [row[1] for row in conn.execute("PRAGMA table_info(users)")]
+                user_columns = db_utils.get_table_columns("users")
                 user = conn.execute(
                     "SELECT email, family_id FROM users WHERE email = 'old@example.com'"
                 ).fetchone()
-                members = conn.execute("SELECT COUNT(*) FROM members").fetchone()[0]
+                members = conn.execute("SELECT COUNT(*) AS n FROM members").fetchone()["n"]
             self.assertIn("family_id", columns)
             self.assertEqual(article["title"], "Keep me")
             self.assertEqual(article["content"], "Body")
@@ -209,7 +197,7 @@ class FamilySubscribeSmokeTest(unittest.TestCase):
             self.assertIsNone(user["family_id"])
             self.assertEqual(members, 0)
         finally:
-            db_utils.database_name = previous
+            legacy.tearDown()
 
     def test_membership_is_family_id_on_the_user_row(self):
         _insert_user("member@example.com", 1)

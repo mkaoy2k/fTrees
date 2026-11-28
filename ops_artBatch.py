@@ -16,11 +16,11 @@ Features:
 """
 import argparse
 import datetime
-import os
 import re
 import sys
+from urllib.parse import urlparse
 
-from db_connection import parse_family_id
+from db_connection import config, parse_family_id
 
 
 def article_family_filter(family_id) -> str:
@@ -33,7 +33,11 @@ def article_family_filter(family_id) -> str:
 
 def build_parser():
     parser = argparse.ArgumentParser(description="Article batch editor for one family")
-    parser.add_argument("--db", type=str, help="Path to the SQLite database")
+    parser.add_argument(
+        "--db",
+        type=str,
+        help="Ignored. The editor uses the PostgreSQL connection from the environment.",
+    )
     parser.add_argument("--table", type=str, help="Article table name")
     parser.add_argument(
         "--family-id",
@@ -74,7 +78,27 @@ def _import_qt():
     }
 
 
-def show_window(db_path, table_name, family_id):
+def postgres_qt_settings():
+    """Host, port, database, user, and password for the Qt QPSQL driver."""
+    if config.database_url:
+        parsed = urlparse(config.database_url)
+        return {
+            "host": parsed.hostname or "localhost",
+            "port": parsed.port or 5432,
+            "dbname": (parsed.path or "/ftrees").lstrip("/") or "ftrees",
+            "user": parsed.username or "",
+            "password": parsed.password or "",
+        }
+    return {
+        "host": config.host or "localhost",
+        "port": config.port or 5432,
+        "dbname": config.dbname,
+        "user": config.user,
+        "password": config.password,
+    }
+
+
+def show_window(table_name, family_id):
     """Open the editor. family_id must be an integer."""
     number = parse_family_id(family_id)
     if number is None:
@@ -95,7 +119,7 @@ def show_window(db_path, table_name, family_id):
     family_filter = article_family_filter(number)
 
     class DatabaseViewer(QMainWindow):
-        def __init__(self, database_path, table, family):
+        def __init__(self, table, family):
             super().__init__()
             self.family_id = family
             self.table_name = table
@@ -120,7 +144,7 @@ def show_window(db_path, table_name, family_id):
             buttons.addWidget(refresh_button)
             buttons.addStretch()
             layout.addLayout(buttons)
-            if not self._init_database(database_path, table):
+            if not self._init_database(table):
                 return
             self.tableView = QTableView()
             self.tableView.setEditTriggers(QTableView.DoubleClicked | QTableView.EditKeyPressed)
@@ -131,12 +155,14 @@ def show_window(db_path, table_name, family_id):
             self.model.dataChanged.connect(self.on_data_changed)
             self.tableView.resizeColumnsToContents()
 
-        def _init_database(self, database_path, table):
-            self.db = QSqlDatabase.addDatabase("QSQLITE")
-            self.db.setDatabaseName(database_path)
-            folder = os.path.dirname(database_path)
-            if folder:
-                os.makedirs(folder, exist_ok=True)
+        def _init_database(self, table):
+            settings = postgres_qt_settings()
+            self.db = QSqlDatabase.addDatabase("QPSQL")
+            self.db.setHostName(settings["host"])
+            self.db.setPort(int(settings["port"]))
+            self.db.setDatabaseName(settings["dbname"])
+            self.db.setUserName(settings["user"])
+            self.db.setPassword(settings["password"])
             if not self.db.open():
                 QMessageBox.critical(self, "Database Error", self.db.lastError().text())
                 return False
@@ -263,7 +289,7 @@ def show_window(db_path, table_name, family_id):
             self.save_button.setEnabled(False)
 
     app = QApplication.instance() or QApplication(sys.argv)
-    window = DatabaseViewer(db_path, table_name, number)
+    window = DatabaseViewer(table_name, number)
     window.show()
     sys.exit(app.exec_())
 
@@ -280,15 +306,8 @@ def main(argv=None):
     table_name = args.table or dbm.db_tables["articles"]
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table_name):
         raise SystemExit(f"Invalid table name: {table_name!r}")
-    db_path = args.db or dbm.db_path
-    table = table_name
-    previous = dbm.database_name
-    dbm.database_name = db_path
-    try:
-        dbm.init_db()
-    finally:
-        dbm.database_name = previous
-    show_window(db_path, table, family_id)
+    dbm.init_db()
+    show_window(table_name, family_id)
 
 
 if __name__ == "__main__":

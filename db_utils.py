@@ -22,10 +22,13 @@ from db_connection import (
     Relation_Type,
     Subscriber_State,
     User_State,
+    DatabaseError,
+    IntegrityError,
     coerce_family_id,
     column_assignments,
     config,
     db_tables,
+    scalar,
     family_ids_equal,
     get_db_connection,
     parse_family_id,
@@ -36,6 +39,15 @@ from db_connection import (
     nullable_fk,
     quote_ident,
     required_member_id,
+)
+from db_dates import (
+    born_summary,
+    death_summary,
+    form_date_value,
+    iso_or_blank,
+    member_dates_from_form,
+    relation_dates_from_form,
+    DateInputError,
 )
 from db_schema import init_db, migrate_plaintext_reset_tokens, migrate_referential_integrity
 from db_users import (
@@ -135,7 +147,17 @@ __all__ = [
     "Subscriber_State",
     "User_State",
     "article_access_scope",
+    "DatabaseError",
+    "DateInputError",
+    "IntegrityError",
+    "born_summary",
     "coerce_family_id",
+    "death_summary",
+    "form_date_value",
+    "iso_or_blank",
+    "member_dates_from_form",
+    "relation_dates_from_form",
+    "scalar",
     "column_assignments",
     "parse_family_id",
     "db_tables",
@@ -231,7 +253,7 @@ class _DatabaseModule(types.ModuleType):
 
     @property
     def db_path(self):
-        return str(config.resolve_path())
+        return config.describe()
 
 
 sys.modules[__name__].__class__ = _DatabaseModule
@@ -239,4 +261,4 @@ sys.modules[__name__].__class__ = _DatabaseModule
 if __name__ == "__main__":
     init_db()
     print("Database initialization completed")
-    print(f"Database location: {config.resolve_path()}")
+    print(f"Database: {config.describe()}")

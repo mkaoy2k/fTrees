@@ -1,23 +1,24 @@
-"""SQLite connection policy and shared database constants.
+"""PostgreSQL connection policy and shared database constants.
 
-`database_name` is stored on `config` so `db_utils.database_name = ...` and
-new connections stay in agreement. Relative names are resolved from the
-application root (this file's directory), not from the process working
-directory.
+Connections are thread-local. A nested ``with get_db_connection()`` reuses
+the connection the outer block opened. Rows are ``dict_row`` mappings.
+
+Configure the server with ``DB_SVR=postgres`` plus ``DB_HOST``, ``DB_PORT``,
+``DB_NAME``, ``DB_USER``, and ``DB_PASSWORD``, or set ``DATABASE_URL``.
+SQLite is not a runtime backend.
 """
 import logging
 import os
 import re
-import sqlite3
 import threading
-from pathlib import Path
 
-import funcUtils as fu
+import psycopg
+from psycopg.rows import dict_row
 from dotenv import load_dotenv
 
-load_dotenv(".env")
+import funcUtils as fu
 
-APP_ROOT = Path(__file__).resolve().parent
+load_dotenv(".env")
 
 log = logging.getLogger("db_utils")
 if not log.handlers:
@@ -32,20 +33,55 @@ if not log.handlers:
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
+DatabaseError = psycopg.Error
+IntegrityError = psycopg.errors.IntegrityError
+
 
 class DatabaseConfig:
     def __init__(self):
-        self.database_name = os.getenv("DB_NAME", "data/family.db")
+        self.database_url = os.getenv("DATABASE_URL", "").strip()
+        self.db_svr = os.getenv("DB_SVR", "postgres").strip() or "postgres"
+        self.host = os.getenv("DB_HOST", "localhost").strip() or "localhost"
+        self.port = os.getenv("DB_PORT", "5432").strip() or "5432"
+        self.dbname = os.getenv("DB_NAME", "ftrees").strip() or "ftrees"
+        self.user = os.getenv("DB_USER", "ftrees").strip() or "ftrees"
+        self.password = os.getenv("DB_PASSWORD", "")
+        self.schema = os.getenv("DB_SCHEMA", "public").strip() or "public"
 
-    def resolve_path(self):
-        """Absolute database path. `:memory:` is returned unchanged."""
-        name = self.database_name
-        if name == ":memory:":
-            return ":memory:"
-        path = Path(name)
-        if not path.is_absolute():
-            path = APP_ROOT / path
-        return path
+    @property
+    def database_name(self):
+        """PostgreSQL database name. Kept so ``db_utils.database_name`` still assigns it."""
+        return self.dbname
+
+    @database_name.setter
+    def database_name(self, value):
+        self.dbname = value
+
+    def conninfo(self):
+        """libpq connection string. ``DATABASE_URL`` wins when it is set."""
+        if self.database_url:
+            return self.database_url
+        server = (self.db_svr or "postgres").lower()
+        if server not in ("postgres", "postgresql"):
+            raise RuntimeError(
+                f"DB_SVR={self.db_svr!r} is not supported. "
+                "fTrees uses PostgreSQL (set DB_SVR=postgres, or set DATABASE_URL)."
+            )
+        kwargs = {
+            "host": self.host,
+            "port": self.port,
+            "dbname": self.dbname,
+            "user": self.user,
+        }
+        if self.password:
+            kwargs["password"] = self.password
+        return psycopg.conninfo.make_conninfo(**kwargs)
+
+    def describe(self):
+        """Where new connections go, without the password."""
+        if self.database_url:
+            return "DATABASE_URL"
+        return f"postgresql://{self.user}@{self.host}:{self.port}/{self.dbname}"
 
 
 config = DatabaseConfig()
@@ -134,16 +170,23 @@ USER_COLUMNS = frozenset({
     "is_admin", "family_id", "member_id", "l10n", "is_active",
 })
 MEMBER_COLUMNS = frozenset({
-    "name", "family_id", "alias", "email", "url", "born", "died",
+    "name", "family_id", "alias", "email", "url", "born", "born_date_precision",
+    "death_date", "is_deceased", "death_date_precision",
     "sex", "gen_order", "dad_id", "mom_id",
 })
 MEMBER_FK_COLUMNS = frozenset({"family_id", "dad_id", "mom_id"})
 RELATION_COLUMNS = frozenset({
     "original_family_id", "original_name", "partner_id", "member_id",
     "relation", "dad_name", "mom_name", "join_date", "end_date",
+    "join_date_precision", "end_date_precision",
 })
 RELATION_FK_COLUMNS = frozenset({"original_family_id", "partner_id", "member_id"})
 FAMILY_COLUMNS = frozenset({"name", "background", "url"})
+
+NULLABLE_DATE_COLUMNS = frozenset({
+    "born", "death_date", "join_date", "end_date",
+    "dad_id", "mom_id", "family_id", "original_family_id", "partner_id", "member_id",
+})
 
 
 def quote_ident(name: str) -> str:
@@ -151,6 +194,13 @@ def quote_ident(name: str) -> str:
     if not isinstance(name, str) or not _IDENT.fullmatch(name):
         raise ValueError(f"Invalid SQL identifier: {name!r}")
     return '"' + name + '"'
+
+
+def scalar(row):
+    """First column of a dict_row, or None when the row is missing."""
+    if not row:
+        return None
+    return next(iter(row.values()))
 
 
 def nullable_fk(value):
@@ -178,12 +228,13 @@ def required_member_id(value, label):
     return member_id
 
 
-def column_assignments(values, allowed, fk_fields=(), ignore=()):
-    """Build an allowlisted `col = ?` clause.
+def column_assignments(values, allowed, fk_fields=(), ignore=(), allow_null=()):
+    """Build an allowlisted ``col = %s`` clause.
 
-    Keys in `ignore` are skipped (for example a password that is stored in
+    Keys in ``ignore`` are skipped (for example a password that is stored in
     other columns, or an id used only to find the row). Any other key that
-    is not a real column raises ValueError.
+    is not a real column raises ValueError. None is written only for keys in
+    ``allow_null`` so a death date can be cleared.
     """
     unknown = [str(key) for key in values if key not in allowed and key not in ignore]
     if unknown:
@@ -191,12 +242,15 @@ def column_assignments(values, allowed, fk_fields=(), ignore=()):
     fields = []
     params = []
     fk_fields = set(fk_fields)
+    allow_null = set(allow_null)
     for key, value in values.items():
-        if key not in allowed or value is None:
+        if key not in allowed:
+            continue
+        if value is None and key not in allow_null:
             continue
         if key in fk_fields:
             value = nullable_fk(value)
-        fields.append(f"{quote_ident(key)} = ?")
+        fields.append(f"{quote_ident(key)} = %s")
         params.append(value)
     return fields, params
 
@@ -213,7 +267,7 @@ def _connection_stack():
 
 
 class _ConnectionScope:
-    """Context manager around one SQLite connection.
+    """Context manager around one PostgreSQL connection.
 
     Nested ``with get_db_connection()`` calls reuse the connection already
     open on this thread. Callers that assign ``conn = get_db_connection()``
@@ -253,33 +307,23 @@ class _ConnectionScope:
                 conn.commit()
             else:
                 conn.rollback()
-        except sqlite3.Error:
+        except DatabaseError:
             if exc_type is None:
                 raise
         finally:
             if not stack:
                 try:
                     conn.close()
-                except sqlite3.Error:
+                except DatabaseError:
                     pass
         return False
 
 
 def _open_connection():
-    """Open the configured database with foreign keys enforced."""
-    name = config.database_name
-    if name == ":memory:":
-        conn = sqlite3.connect(":memory:")
-    else:
-        path = config.resolve_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    if name != ":memory:":
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA temp_store = MEMORY")
+    """Open the configured database. Foreign keys are always enforced."""
+    conn = psycopg.connect(config.conninfo(), row_factory=dict_row, connect_timeout=10)
+    conn.execute(f"SET search_path TO {quote_ident(config.schema or 'public')}")
+    conn.commit()
     return conn
 
 
@@ -296,14 +340,24 @@ def get_db_connection():
 
 def get_table_columns(table: str):
     """Return column names for a table. The table name must be an identifier."""
+    quote_ident(table)
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute(f"PRAGMA table_info({quote_ident(table)})")
-            return [column[1] for column in cursor.fetchall()]
-    except sqlite3.Error as e:
+            cursor.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = %s
+                ORDER BY ordinal_position
+                """,
+                (table,),
+            )
+            return [row["column_name"] for row in cursor.fetchall()]
+    except DatabaseError as e:
         log.error(f"Database error in {fu.get_function_name()}: fetching table columns: {str(e)}")
-        raise sqlite3.Error(f"Failed in {fu.get_function_name()}: to fetch table columns: {str(e)}")
+        raise DatabaseError(f"Failed in {fu.get_function_name()}: to fetch table columns: {str(e)}")
 
 
 def parse_family_id(value):
@@ -365,9 +419,9 @@ def get_total_records(table: str) -> int:
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute(f"SELECT COUNT(*) FROM {quote_ident(table)}")
+            cursor.execute(f"SELECT COUNT(*) AS n FROM {quote_ident(table)}")
             result = cursor.fetchone()
-            return result[0] if result else 0
-    except sqlite3.Error as e:
+            return int(scalar(result) or 0)
+    except DatabaseError as e:
         log.error(f"Database error in {fu.get_function_name()}: fetching total records: {str(e)}")
-        raise sqlite3.Error(f"Failed in {fu.get_function_name()}: to fetch total records: {str(e)}")
+        raise DatabaseError(f"Failed in {fu.get_function_name()}: to fetch total records: {str(e)}")

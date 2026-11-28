@@ -775,8 +775,8 @@ def update_relation_page() -> None:
                         'original_name': original_name if original_name else None,
                         'dad_name': dad_name if dad_name else None,
                         'mom_name': mom_name if mom_name else None,
-                        'join_date': join_date if join_date else '0000-01-01',
-                        'end_date': end_date if end_date else '0000-01-01'
+                        'join_date': join_date or None,
+                        'end_date': end_date or None
                         }
                     
                 for field, value in optional_fields.items():
@@ -837,6 +837,28 @@ def add_member_page() -> None:
                 help=UI_TEXTS["date_placeholder"],
                 key="add_born_date_2"
             )
+            born_precision = st.selectbox(
+                f"{UI_TEXTS['born']} precision",
+                ["exact", "year", "unknown"],
+                index=0,
+                key="add_born_precision_2",
+            )
+            is_deceased = st.checkbox(
+                UI_TEXTS['died'],
+                value=False,
+                key="add_is_deceased_2",
+            )
+            died = st.text_input(
+                f"{UI_TEXTS['died']} (YYYY, YYYY-MM-DD, or blank)",
+                value="",
+                key="add_died_date_2",
+            )
+            death_precision = st.selectbox(
+                f"{UI_TEXTS['died']} precision",
+                ["exact", "year", "unknown"],
+                index=2,
+                key="add_death_precision_2",
+            )
             family_id = st.number_input(
                 f"{UI_TEXTS['add']} {UI_TEXTS['family']} {UI_TEXTS['id']}",
                 min_value=0,
@@ -883,7 +905,7 @@ def add_member_page() -> None:
         
         if submitted:
             # Validate required fields
-            if not name or not gen_order or not born:
+            if not name or not gen_order:
                 st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['field']} {UI_TEXTS['required']}")
                 return
                 
@@ -891,7 +913,9 @@ def add_member_page() -> None:
                 member_data = {
                     'name': name,
                     'sex': sex[0].upper() if sex else None,
-                    'born': born,
+                    **dbm.member_dates_from_form(
+                        born, born_precision, is_deceased, death_precision, died,
+                    ),
                     'family_id': int(family_id) if int(family_id) >= 0 else 0,
                     'alias': alias if alias else None,
                     'email': email if email else None,
@@ -1006,30 +1030,43 @@ def update_member_page() -> None:
             with col2:
                 # Dates and Family
                 st.subheader(f"{UI_TEXTS['dates']} & {UI_TEXTS['family']}")
-                # Convert empty string to '0000-00-00' for date input
-                born_value = str(member.get('born'))
-                logger.debug(f"Born value: {born_value}")
-                if born_value == '' or born_value is None:
-                    born_value = '0000-00-00'
-                
+                born_value = dbm.form_date_value(member.get('born'))
+                born_precision_options = ["exact", "year", "unknown"]
+                born_precision_index = born_precision_options.index(
+                    member.get("born_date_precision") or "unknown"
+                ) if (member.get("born_date_precision") or "unknown") in born_precision_options else 2
                 born = st.text_input(
-                    f"{UI_TEXTS['born']}* (YYYY-MM-DD)",
+                    f"{UI_TEXTS['born']} (YYYY or YYYY-MM-DD)",
                     value=born_value,
-                    help="Enter the birth date in the format YYYY-MM-DD",
+                    help="Leave blank when the birth date is unknown",
                     key=f"update_born_{member_id}"
                 )
-                
-                # Convert empty string to '0000-00-00' for date input
-                died_value = str(member.get('died'))
-                logger.debug(f"Died value: {died_value}")
-                if died_value == '' or died_value is None:
-                    died_value = '0000-00-00'
-                        
+                born_precision = st.selectbox(
+                    f"{UI_TEXTS['born']} precision",
+                    born_precision_options,
+                    index=born_precision_index,
+                    key=f"update_born_precision_{member_id}",
+                )
+                is_deceased = st.checkbox(
+                    UI_TEXTS['died'],
+                    value=bool(member.get("is_deceased")),
+                    key=f"update_deceased_{member_id}",
+                )
+                death_precision_options = ["exact", "year", "unknown"]
+                death_precision_index = death_precision_options.index(
+                    member.get("death_date_precision") or "unknown"
+                ) if (member.get("death_date_precision") or "unknown") in death_precision_options else 2
                 died = st.text_input(
-                    f"{UI_TEXTS['died']} (YYYY-MM-DD)",
-                    value=died_value,
-                    help="Enter the death date in the format YYYY-MM-DD",
+                    f"{UI_TEXTS['died']} (YYYY or YYYY-MM-DD)",
+                    value=dbm.form_date_value(member.get("death_date")),
+                    help="Leave blank when deceased but the date is unknown",
                     key=f"update_died_{member_id}"
+                )
+                death_precision = st.selectbox(
+                    f"{UI_TEXTS['died']} precision",
+                    death_precision_options,
+                    index=death_precision_index,
+                    key=f"update_death_precision_{member_id}",
                 )
                 
                 family_id = st.number_input(
@@ -1087,7 +1124,7 @@ def update_member_page() -> None:
             
             if submitted:
                 # Validate required fields
-                if not name or not gen_order or not born:
+                if not name or not gen_order:
                     message = f"❌ {fu.get_function_name()} {UI_TEXTS['field']} {UI_TEXTS['required']}"
                     st.session_state.update_message = message
                     return
@@ -1095,8 +1132,9 @@ def update_member_page() -> None:
                 update_data = {
                     'name': name,
                     'sex': sex if sex else None,
-                    'born': born,
-                    'died': died if died else '0000-00-00',
+                    **dbm.member_dates_from_form(
+                        born, born_precision, is_deceased, death_precision, died,
+                    ),
                     'family_id': int(family_id) if int(family_id) >= 0 else 0,
                     'alias': alias if alias else None,
                     'email': email if email else None,
@@ -1185,7 +1223,8 @@ def delete_member_page() -> None:
             st.write(f"**{UI_TEXTS['member']} {UI_TEXTS['id']}:** {member['id']}")
             st.write(f"**{UI_TEXTS['name']}:** {member.get('name', 'Unknown')}")
             st.write(f"**{UI_TEXTS['sex']}:** {member.get('gender', 'N/A')}")
-            st.write(f"**{UI_TEXTS['born']}:** {member.get('born', 'N/A')}")
+            st.write(f"**{UI_TEXTS['born']}:** {dbm.born_summary(member)}")
+            st.write(f"**{UI_TEXTS['died']}:** {dbm.death_summary(member)}")
             st.write(f"**{UI_TEXTS['email']}:** {member.get('email', 'N/A')}")
             
             # Get family information if available
