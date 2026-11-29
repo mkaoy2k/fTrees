@@ -2,7 +2,114 @@
 
 ## Introduction
 
-FamilyTrees (`fTrees`) is a web application, written in Python, that lets you record your family tree and connect it with other family trees. The personal edition (`ftpe.py`) is retired. Its fictional sample tree and CSV template are kept in `archive/personal-edition/`.
+The "FamilyTrees Platform" is a service platform that provides a variety of services to help you build and manage your family tree. As your family grows, your family tree will become part of a legacy that will be passed down to future generations. This platform currently provides two web services:
+
+1. The first service, named **"FamilyTrees"** is a web-based platform designed for registered family members and administrators.
+   It allows registered members to view their family data, while enabling administrators to manage the information of family members. Default port: `8501`
+
+2. The second service, named **"FamilyTreesOps"** is a public-facing web platform for newsletters and subscriptions.
+   Provides each family with a dedicated, public-facing webpage—a newsletter-style platform where family members can share news, stories, and events. It also offers a subscription service, allowing family members to receive periodical newsletters via email. Default port: `5566`.
+
+3. The backend DB server (self-hosted PostgreSQL) runs on port: `5432`
+
+### Quick start
+
+The virtualenv (including Windows), conda, and `uv lock` / `uv export` steps are under Installation. `uv sync --extra qt` installs only the optional desktop editor.
+
+Copy the environment file. Edit it for language, mail, and the admin account. Database settings are `DB_SVR=postgres`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`. `DATABASE_URL` overrides those when it is set. `template.env.txt` uses `DB_HOST=localhost`, `DB_PORT=5432`, `DB_NAME=ftrees`, `DB_USER=ftrees`, and `DB_PASSWORD=ftrees`. Its commented `DATABASE_URL` is `postgresql://ftrees:ftrees@localhost:5432/ftrees`.
+
+```bash
+cp template.env.txt .env
+```
+
+Install the locked dependencies from `requirements.txt` (the export of `pyproject.toml`).
+
+```bash
+pip install -r requirements.txt
+```
+
+#### Launching the servers
+
+**1. PostgreSQL** on port `5432`. Role, password, and database are `ftrees`, the same values as `template.env.txt` and the Compose `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` settings.
+
+Option A — Docker Compose. Start the `postgres` service (`image: postgres:16` in `docker-compose.yml`). The image listens on `5432` in the Compose network. The `ftrees` service sets `DB_HOST=postgres` and `DB_PORT=5432`. This file publishes `8501:8501` for `ftrees` and leaves `5432` on the Compose network.
+
+```bash
+docker compose up postgres
+```
+
+Stop the `postgres` service. `docker compose up` runs in the foreground; run this from another shell.
+
+```bash
+docker compose stop postgres
+```
+
+How to Use starts `postgres` and `ftrees` together with `docker compose up --build`.
+
+Option B — PostgreSQL 16 on the host, without Docker. Start the Homebrew service (PostgreSQL 16, the version in System Requirements and `postgres:16`).
+
+```bash
+brew services start postgresql@16
+```
+
+Stop the Homebrew service.
+
+```bash
+brew services stop postgresql@16
+```
+
+Start a data directory on port `5432`. `<datadir>` is an existing PostgreSQL data directory.
+
+```bash
+pg_ctl -D <datadir> -o "-p 5432" start
+```
+
+Stop that data directory.
+
+```bash
+pg_ctl -D <datadir> stop
+```
+
+Create the role and database once, as a PostgreSQL superuser, on `localhost` port `5432`.
+
+```bash
+psql -h localhost -p 5432 -d postgres -c "CREATE USER ftrees WITH PASSWORD 'ftrees';"
+psql -h localhost -p 5432 -d postgres -c "CREATE DATABASE ftrees OWNER ftrees;"
+```
+
+The same role and database with `createuser` and `createdb`. At the password prompt, enter `ftrees` (`DB_PASSWORD`).
+
+```bash
+createuser -h localhost -p 5432 --pwprompt ftrees
+createdb -h localhost -p 5432 -O ftrees ftrees
+```
+
+With PostgreSQL accepting connections, create the data directory, the tables, and the admin account. `genesis.py` calls `init_db()` and reads `DB_ADMIN` and `DB_ADMIN_PW` from `.env`. Option B matches `DB_HOST=localhost` and `DB_PORT=5432`. The Compose `ftrees` service uses `DB_HOST=postgres`.
+
+```bash
+mkdir -p data
+python genesis.py
+```
+
+Loading an existing SQLite file stays under Moving an existing SQLite database. The Docker section runs that loader as `DB_HOST=localhost python tools/migrate_sqlite_to_pg.py data/family.db`.
+
+**2. FamilyTrees** on port `8501`. `streamlit run fTrees.py` listens on `8501`. The image command is `streamlit run ./fTrees.py --server.address=0.0.0.0 --server.port=8501 --server.headless=true`, and Compose publishes `8501:8501`.
+
+```bash
+streamlit run fTrees.py
+```
+
+**3. FamilyTreesOps** on port `5566`. `ops_svr.py` serves with waitress on `OPS_SVR_HOST` (default `127.0.0.1`) and `OPS_SVR_PORT` (default `5566`). `--family_id` overrides `FAMILY_ID` and must be an integer.
+
+```bash
+python ops_svr.py --family_id 1
+```
+
+Flask's development server (not for production). The listen port is still `OPS_SVR_PORT`.
+
+```bash
+python ops_svr.py --dev --family_id 1   # Flask debugger, not for production
+```
 
 ## How It Works
 
@@ -70,7 +177,7 @@ The application is licensed under the MIT License. See `LICENSE`.
 
 5. **Create the data directory and the admin account**
 
-   Start PostgreSQL, then create the admin account. Compose brings up the database and the app together (see Docker below). Without Compose:
+   Start PostgreSQL, then create the admin account. Quick start has the Docker Compose and native PostgreSQL commands. Compose brings up the database and the app together (see Docker below). Without Compose:
 
    ```bash
    mkdir -p data
@@ -196,7 +303,7 @@ fTrees/
 
 ### Docker
 
-Compose starts PostgreSQL 16 (named volume `ftrees_pg`) and the app. Copy `template.env.txt` to `.env` first. The app service overrides `DB_HOST` to the `postgres` service, so a `.env` written for localhost still reaches the database in Compose.
+Compose starts PostgreSQL 16 (named volume `ftrees_pg`) and the app. Quick start starts the `postgres` service on its own and documents PostgreSQL 16 without Docker. Copy `template.env.txt` to `.env` first. The app service overrides `DB_HOST` to the `postgres` service, so a `.env` written for localhost still reaches the database in Compose.
 
 ```bash
 cp template.env.txt .env
@@ -214,6 +321,8 @@ DB_HOST=localhost python tools/migrate_sqlite_to_pg.py data/family.db
 Open `http://localhost:8501`.
 
 ### Python
+
+Same launch as Quick start.
 
 ```bash
 streamlit run fTrees.py
@@ -238,7 +347,7 @@ python ops_artBatch.py --family-id 1
 
 ### Operations server
 
-`ops_svr.py` is the public family journal (home, FAQ, about, feedback, subscribe). It is a Flask app served by waitress. Pass the family this process serves:
+`ops_svr.py` is the public family journal (home, FAQ, about, feedback, subscribe). It is a Flask app served by waitress. Pass the family this process serves (same launch as Quick start):
 
 ```bash
 python ops_svr.py --family_id 1
