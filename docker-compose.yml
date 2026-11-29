@@ -5,6 +5,8 @@ services:
       POSTGRES_USER: ftrees
       POSTGRES_PASSWORD: ftrees
       POSTGRES_DB: ftrees
+    ports:
+      - "5432:5432"
     volumes:
       - ftrees_pg:/var/lib/postgresql/data
     healthcheck:

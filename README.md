@@ -32,7 +32,7 @@ pip install -r requirements.txt
 
 **1. PostgreSQL** on port `5432`. Role, password, and database are `ftrees`, the same values as `template.env.txt` and the Compose `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` settings.
 
-Option A — Docker Compose. Start the `postgres` service (`image: postgres:16` in `docker-compose.yml`). The image listens on `5432` in the Compose network. The `ftrees` service sets `DB_HOST=postgres` and `DB_PORT=5432`. This file publishes `8501:8501` for `ftrees` and leaves `5432` on the Compose network.
+Option A — Docker Compose. Start the `postgres` service (`image: postgres:16` in `docker-compose.yml`). It publishes `5432:5432`, so a host app connects at `localhost:5432` with `DB_HOST=localhost` and `DB_PORT=5432`. The `ftrees` service inside Compose sets `DB_HOST=postgres` and `DB_PORT=5432`.
 
 ```bash
 docker compose up postgres
@@ -84,7 +84,7 @@ createuser -h localhost -p 5432 --pwprompt ftrees
 createdb -h localhost -p 5432 -O ftrees ftrees
 ```
 
-With PostgreSQL accepting connections, create the data directory, the tables, and the admin account. `genesis.py` calls `init_db()` and reads `DB_ADMIN` and `DB_ADMIN_PW` from `.env`. Option B matches `DB_HOST=localhost` and `DB_PORT=5432`. The Compose `ftrees` service uses `DB_HOST=postgres`.
+With PostgreSQL accepting connections, create the data directory, the tables, and the admin account. `genesis.py` calls `init_db()` and reads `DB_ADMIN` and `DB_ADMIN_PW` from `.env`. Host apps use `DB_HOST=localhost` and `DB_PORT=5432` for Option A (`localhost:5432`) and Option B. The Compose `ftrees` service uses `DB_HOST=postgres`.
 
 ```bash
 mkdir -p data
