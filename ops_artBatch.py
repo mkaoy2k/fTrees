@@ -4,6 +4,28 @@ PyQt5 is not imported until the window opens, so the Streamlit app and
 ops_svr do not depend on it. Install it with ``pip install 'PyQt5>=5.15.11'``
 or ``uv sync --extra qt``.
 
+Running the PyQt editor:
+-------------------------
+
+Local (with display):
+    uv sync --extra qt
+    python ops_artBatch.py --family_id 1
+
+Remote via SSH with X11 forwarding:
+    # On remote server, ensure X11 is installed and set up
+    uv sync --extra qt
+    # Run with PostgreSQL library path for QPSQL driver
+    DYLD_LIBRARY_PATH=/opt/homebrew/opt/postgresql@16/lib:$DYLD_LIBRARY_PATH python ops_artBatch.py --family_id 1
+
+    # On local machine, set up X11 forwarding:
+    # macOS: Install XQuartz and run: ssh -X user@remote-server
+    # Linux: Run: ssh -X user@remote-server
+
+macOS QPSQL driver fix:
+    The QPSQL driver requires PostgreSQL client libraries. On macOS with Homebrew:
+    export DYLD_LIBRARY_PATH=/opt/homebrew/opt/postgresql@16/lib:$DYLD_LIBRARY_PATH
+    Add to ~/.zshrc or ~/.bash_profile to make permanent.
+
 The table filter and every new or saved row stay on the family id passed
 with ``--family-id``.
 

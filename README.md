@@ -2,7 +2,7 @@
 
 ## Introduction
 
-The "FamilyTrees Platform" is a service platform that provides a variety of services to help you build and manage your family tree. As your family grows, your family tree will become part of a legacy that will be passed down to future generations. This platform currently provides two web services:
+The "FamilyTrees Platform" is a service platform that provides a variety of services to help you build and manage your family tree. As your family grows, your family tree will become part of a legacy that will be passed down to future generations. This platform currently includes two web services and one backend database server:
 
 1. The first service, named **"FamilyTrees"** is a web-based platform designed for registered family members and administrators.
    It allows registered members to view their family data, while enabling administrators to manage the information of family members. Default port: `8501`
