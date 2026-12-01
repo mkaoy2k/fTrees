@@ -1,32 +1,25 @@
-"""HTTP editor for one family's articles.
+"""HTTP editor for articles, with the same admin login as FamilyTrees.
 
-This is the browser form of ``ops_artBatch.py``. The desktop window loads
-one family's rows, edits them locally, and writes on Save. This process
-does the same work as a Flask page served by waitress:
+A platform admin or a family admin signs in with the email and password
+stored on ``users``. Password checks use ``auth_utils`` (PBKDF2), the same
+check as ``verify_admin`` / ``verify_padmin`` / ``verify_fadmin``. Those
+Streamlit helpers also write ``st.session_state``, so this process does
+the lookup itself and keeps the Flask session instead.
 
-- the grid is filtered to ``--family-id``
-- Add Record appends the desktop editor's default row
-- Delete drops the selected rows from the page after a confirm dialog
-- edited cells stamp ``updated_at`` and pin ``family_id``
-- Save Changes writes inserts, updates, and deletes in one transaction
-- Refresh reloads from PostgreSQL and discards unsaved edits
-- a count check reports when the database and the grid disagree
+A family admin is limited to ``users.family_id``. A platform admin can open
+any family. ``--family-id`` is optional: it is the family a platform admin
+sees first. It does not widen a family admin's access.
 
-Nothing is written until Save. The working copy lives in the form, so
-closing the page drops unsaved edits the way closing the Qt window does.
-
-The listen port defaults to 8502, beside Streamlit on 8501. Override it
-with ``--port`` or ``ART_HTTP_PORT``. The host defaults to ``127.0.0.1``
-(``--host`` or ``ART_HTTP_HOST``). There is no login, matching the desktop
-editor, so leave the bind address on localhost unless you trust the network.
+The grid still matches ``ops_artBatch.py``: add, delete, edit, save in one
+transaction, and refresh. Nothing is written until Save.
 
 Launch::
 
+    python ops_artHttp.py
     python ops_artHttp.py --family-id 1
 
-Then open ``http://127.0.0.1:8502``. ``--dev`` (or ``ART_HTTP_DEV=1``) uses
-Flask's debugger instead of waitress. ``--db`` is accepted and ignored.
-``--table`` selects the article table (default ``TBL_ARTICLES``).
+Then open ``http://127.0.0.1:8502``. The listen port defaults to 8502
+(``--port`` or ``ART_HTTP_PORT``). The host defaults to ``127.0.0.1``.
 """
 import argparse
 import datetime
@@ -36,9 +29,10 @@ import os
 import re
 import uuid
 
-from flask import Flask, flash, redirect, render_template, request, url_for
+from flask import Flask, flash, g, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
+import auth_utils as au
 import db_utils as dbm
 from db_connection import (
     Article_Categories,
@@ -87,6 +81,15 @@ TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$")
 MISSING_TABLE = "{table} is missing. Start the app once so init_db() creates it."
 NO_SELECTION = "Please select a row to delete."
 SNAPSHOT_ERROR = "Could not read the editor snapshot. Refresh and try again."
+LOGIN_REQUIRED = "Email and password are required."
+LOGIN_LIMITED = "Too many attempts. Try again later."
+LOGIN_DENIED = (
+    "Email or password is not valid, or this account cannot use the article editor."
+)
+FAMILY_INTEGER = "Family id must be an integer."
+CHOOSE_FAMILY = "Choose a family_id to open."
+NO_FAMILY = "This family admin account has no family_id."
+AUTH_REQUIRED = "Authentication required."
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -123,7 +126,7 @@ def validate_table_name(table_name):
 
 
 def require_family_id(value):
-    """Integer family id, or SystemExit with the desktop editor's wording."""
+    """Integer family id, or SystemExit when the value is not numeric."""
     try:
         number = parse_family_id(value)
     except ValueError as exc:
@@ -131,6 +134,19 @@ def require_family_id(value):
     if number is None:
         raise SystemExit("ops_artHttp requires a numeric --family-id")
     return number
+
+
+def optional_family_id(value):
+    """CLI default family. Blank means the server starts with no default.
+
+    A non-numeric value still refuses to start. A family admin's own
+    ``users.family_id`` is what the editor enforces after login.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    return require_family_id(value)
 
 
 def parse_port(raw, default=DEFAULT_PORT, label="ART_HTTP_PORT"):
@@ -184,8 +200,11 @@ def build_parser():
         "--family-id",
         "--family_id",
         dest="family_id",
-        required=True,
-        help="Integer family whose articles this server may edit",
+        default=None,
+        help=(
+            "Optional starting family for a platform admin. "
+            "A family admin is always limited to users.family_id."
+        ),
     )
     parser.add_argument(
         "--host",
@@ -676,18 +695,187 @@ def column_view(columns):
     return view
 
 
-def create_app(family_id, table_name=None):
-    """Flask app bound to one integer family and one article table.
+def _admin_roles():
+    return (dbm.User_State["p_admin"], dbm.User_State["f_admin"])
 
-    Importing this module does not connect and does not require a family id.
-    ``main`` validates the command line and then calls this.
-    """
+
+def role_label(role):
+    if role == dbm.User_State["p_admin"]:
+        return "platform admin"
+    if role == dbm.User_State["f_admin"]:
+        return "family admin"
+    return "member"
+
+
+def _role_number(value):
     try:
-        family = parse_family_id(family_id)
-    except ValueError as exc:
-        raise ValueError(f"ops_artHttp requires a numeric family id. {exc}") from exc
-    if family is None:
-        raise ValueError("ops_artHttp requires a numeric --family-id")
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def authenticate_editor(email, password):
+    """Sign in a platform admin or a family admin.
+
+    Returns ``(identity, None)`` or ``(None, reason)``. ``reason`` is
+    ``required``, ``limited``, or ``denied``. A family member and a bad
+    password share ``denied`` so the page does not reveal which accounts
+    may use this editor. Empty fields do not count as an attempt.
+    """
+    if not isinstance(email, str) or not isinstance(password, str):
+        return None, "required"
+    if not email.strip() or not password:
+        return None, "required"
+    if not au.login_allowed(email):
+        return None, "limited"
+    try:
+        identity, password_ok, is_admin = _lookup_editor_account(email, password)
+    except DatabaseError as exc:
+        log.error("Login failed: %s", exc)
+        return None, "denied"
+    if not password_ok or not is_admin or identity is None:
+        au.record_auth_attempt(email, "login")
+        return None, "denied"
+    au.clear_auth_attempts(email, "login")
+    return identity, None
+
+
+def _lookup_editor_account(email, password):
+    """Return ``(identity, password_ok, is_admin)`` for one email."""
+    quoted = quote_ident(dbm.db_tables["users"])
+    with get_db_connection() as conn:
+        row = conn.execute(
+            f"""
+            SELECT id, email, password_hash, salt, is_admin, family_id
+            FROM {quoted}
+            WHERE LOWER(email) = LOWER(%s)
+            """,
+            (email.strip(),),
+        ).fetchone()
+        if row is None:
+            return None, False, False
+        role = _role_number(row["is_admin"])
+        is_admin = role in _admin_roles()
+        if not au._password_ok(password, row["salt"], row["password_hash"]):
+            return None, False, is_admin
+        if not is_admin:
+            return None, True, False
+        au._rehash_password_if_needed(
+            conn.cursor(), row["id"], password, row["password_hash"],
+        )
+        conn.execute(
+            f"UPDATE {quoted} SET updated_at = CURRENT_TIMESTAMP WHERE id = %s",
+            (row["id"],),
+        )
+        try:
+            family = parse_family_id(row["family_id"])
+        except ValueError:
+            family = None
+        identity = {
+            "user_id": int(row["id"]),
+            "email": row["email"],
+            "role": role,
+            "family_id": family,
+        }
+        return identity, True, True
+
+
+def current_identity():
+    """Reload the signed-in admin from PostgreSQL.
+
+    The session stores the user id. Role and ``family_id`` come from the
+    current row, so a changed account or a tampered session cannot widen
+    access. ``None`` means the request is not an editor admin.
+    """
+    if hasattr(g, "art_identity"):
+        return g.art_identity
+    identity = _identity_from_session()
+    g.art_identity = identity
+    return identity
+
+
+def _identity_from_session():
+    stored = session.get("art_user")
+    if not isinstance(stored, dict):
+        return None
+    user_id = stored.get("user_id")
+    if isinstance(user_id, str) and user_id.isdigit():
+        user_id = int(user_id)
+    user = dbm.get_user(user_id) if isinstance(user_id, int) else None
+    role = _role_number(user.get("is_admin")) if user else None
+    if user is None or role not in _admin_roles():
+        session.pop("art_user", None)
+        session.pop("editor_family", None)
+        return None
+    try:
+        family = parse_family_id(user.get("family_id"))
+    except ValueError:
+        family = None
+    identity = {
+        "user_id": int(user["id"]),
+        "email": user.get("email") or "",
+        "role": role,
+        "family_id": family,
+    }
+    session["art_user"] = identity
+    return identity
+
+
+def _query_family_ids(sql):
+    try:
+        with get_db_connection() as conn:
+            rows = conn.execute(sql).fetchall()
+    except DatabaseError as exc:
+        log.warning("Could not list family ids: %s", exc)
+        return []
+    numbers = []
+    for row in rows:
+        try:
+            number = parse_family_id(row["family_id"])
+        except ValueError:
+            continue
+        if number is not None:
+            numbers.append(number)
+    return numbers
+
+
+def known_family_ids(table):
+    """Family ids a platform admin can open: families plus article rows."""
+    found = set(_query_family_ids(
+        f"SELECT id AS family_id FROM {quote_ident(dbm.db_tables['families'])} "
+        "WHERE id IS NOT NULL",
+    ))
+    try:
+        article_table = validate_table_name(table)
+    except ValueError:
+        article_table = None
+    if article_table:
+        try:
+            columns = load_columns(article_table)
+        except DatabaseError:
+            columns = []
+        if any(column["name"] == "family_id" for column in columns):
+            found.update(_query_family_ids(
+                f"SELECT DISTINCT family_id FROM {quote_ident(article_table)} "
+                "WHERE family_id IS NOT NULL",
+            ))
+    return sorted(found)
+
+
+def create_app(family_id=None, table_name=None):
+    """Flask app for the article editor.
+
+    ``family_id`` is the family a platform admin sees first. Blank means
+    they choose one after login. A family admin is limited to the family
+    on their user row. Importing this module does not connect.
+    """
+    if family_id is None or (isinstance(family_id, str) and not str(family_id).strip()):
+        default_family = None
+    else:
+        try:
+            default_family = parse_family_id(family_id)
+        except ValueError as exc:
+            raise ValueError(f"ops_artHttp requires a numeric family id. {exc}") from exc
     table = validate_table_name(table_name or dbm.db_tables["articles"])
 
     app = Flask("ops_artHttp", template_folder=os.path.join(_ROOT, "templates"))
@@ -698,19 +886,22 @@ def create_app(family_id, table_name=None):
     app.config["SESSION_COOKIE_SECURE"] = False
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-    app.config["FAMILY_ID"] = family
+    app.config["FAMILY_ID"] = default_family
     app.config["ARTICLE_TABLE"] = table
-    CSRFProtect(app)
 
-    def render_editor(rows, baseline, pending, messages, status_code=200, columns=None, baseline_raw=None):
+    def render_editor(
+        rows, baseline, pending, messages, status_code=200, columns=None,
+        baseline_raw=None, identity=None, active_family=None,
+    ):
         columns = columns or []
         indexed = index_baseline(baseline)
         dirty = editor_is_dirty(rows, indexed, pending)
         if baseline_raw is None:
             baseline_raw = json.dumps(baseline, separators=(",", ":"))
+        platform = bool(identity and identity["role"] == dbm.User_State["p_admin"])
         body = render_template(
             "art_batch.html",
-            family_id=family,
+            family_id=active_family,
             table_name=table,
             db_target=config.describe(),
             columns=column_view(columns),
@@ -723,6 +914,10 @@ def create_app(family_id, table_name=None):
             categories=category_choices(),
             states=state_legend(),
             row_count=len(rows),
+            platform_admin=platform,
+            user_email=identity["email"] if identity else "",
+            role_label=role_label(identity["role"]) if identity else "",
+            family_choices=known_family_ids(table) if platform else [],
         )
         response = app.response_class(body, status=status_code, mimetype="text/html")
         response.headers["Cache-Control"] = "no-store"
@@ -736,40 +931,170 @@ def create_app(family_id, table_name=None):
             return None, f"{table} has no family_id column."
         return columns, None
 
-    def reload_page(messages, status_code=200):
+    def stored_editor_family():
+        current = session.get("editor_family", default_family)
+        if isinstance(current, bool) or not isinstance(current, int):
+            current = default_family
+        if isinstance(current, bool) or not isinstance(current, int):
+            return None
+        return current
+
+    def scope():
+        """Return ``(identity, family, problem)`` for this request.
+
+        A family admin's family always comes from the user row. A platform
+        admin may pass ``editor_family``. An invalid value does not change
+        the family they already had open.
+        """
+        identity = current_identity()
+        if identity is None:
+            return None, None, "anonymous"
+        if identity["role"] == dbm.User_State["f_admin"]:
+            if identity["family_id"] is None:
+                return identity, None, "no-family"
+            return identity, identity["family_id"], None
+        raw = request.values.get("editor_family")
+        if raw is not None and str(raw).strip() != "":
+            try:
+                chosen = parse_family_id(raw)
+            except ValueError:
+                return identity, stored_editor_family(), "invalid"
+            if chosen is None:
+                return identity, stored_editor_family(), "invalid"
+            session["editor_family"] = chosen
+            return identity, chosen, None
+        return identity, stored_editor_family(), None
+
+    def reload_page(messages, status_code, identity, active_family):
         try:
             columns, problem = load_editor()
         except DatabaseError as exc:
             log.error("Database error opening %s: %s", table, exc)
-            return render_editor([], [], [], [("error", f"Database Error: {exc}")], 500)
+            return render_editor(
+                [], [], [], [("error", f"Database Error: {exc}")], 500,
+                identity=identity, active_family=active_family,
+            )
         if problem:
             code = 500 if "missing" in problem else 400
-            return render_editor([], [], [], [("error", problem)], code)
+            return render_editor(
+                [], [], [], [("error", problem)], code,
+                identity=identity, active_family=active_family,
+            )
         try:
-            rows = load_family_rows(table, family, columns)
+            rows = load_family_rows(table, active_family, columns)
         except DatabaseError as exc:
-            log.error("Database error loading family_id=%s: %s", family, exc)
-            return render_editor([], [], [], [("error", f"Database Error: {exc}")], 500, columns)
+            log.error("Database error loading family_id=%s: %s", active_family, exc)
+            return render_editor(
+                [], [], [], [("error", f"Database Error: {exc}")], 500, columns,
+                identity=identity, active_family=active_family,
+            )
         baseline = baseline_from_rows(rows, columns)
-        return render_editor(rows, baseline, [], messages, status_code, columns)
+        return render_editor(
+            rows, baseline, [], messages, status_code, columns,
+            identity=identity, active_family=active_family,
+        )
+
+    def choose_or_refuse(identity, active_family, problem, action=""):
+        """Page when this request must not read or write a family grid."""
+        if problem == "no-family":
+            return render_editor(
+                [], [], [], [("error", NO_FAMILY)], 403,
+                identity=identity, active_family=None,
+            )
+        if problem == "invalid" and active_family is None:
+            return render_editor(
+                [], [], [], [("error", FAMILY_INTEGER), ("info", CHOOSE_FAMILY)], 400,
+                identity=identity, active_family=None,
+            )
+        if problem == "invalid":
+            return reload_page(
+                [("error", FAMILY_INTEGER)], 400, identity, active_family,
+            )
+        if active_family is None:
+            code = 200 if request.method == "GET" or action == "refresh" else 400
+            return render_editor(
+                [], [], [], [("info", CHOOSE_FAMILY)], code,
+                identity=identity, active_family=None,
+            )
+        return None
+
+    @app.before_request
+    def require_login():
+        # Registered before CSRFProtect so a missing session is 401, not a
+        # CSRF 400. Login and logout stay open; logout still needs the token.
+        if request.endpoint in ("login", "logout", "static"):
+            return None
+        if current_identity() is None:
+            if request.method == "GET":
+                return redirect(url_for("login"))
+            return app.response_class(AUTH_REQUIRED, status=401, mimetype="text/plain")
+        return None
+
+    CSRFProtect(app)
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if current_identity() is not None:
+            return redirect(url_for("index"))
+        messages = []
+        if request.method == "POST":
+            email = request.form.get("email", "")
+            password = request.form.get("password", "")
+            identity, reason = authenticate_editor(email, password)
+            if identity is None:
+                text = {
+                    "required": LOGIN_REQUIRED,
+                    "limited": LOGIN_LIMITED,
+                }.get(reason, LOGIN_DENIED)
+                messages.append(("error", text))
+            else:
+                session.clear()
+                g.art_identity = identity
+                session["art_user"] = identity
+                if identity["role"] == dbm.User_State["p_admin"] and stored_editor_family() is not None:
+                    session["editor_family"] = stored_editor_family()
+                return redirect(url_for("index"))
+        body = render_template("art_batch_login.html", messages=messages)
+        response = app.response_class(body, status=200, mimetype="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        g.art_identity = None
+        return redirect(url_for("login"))
 
     @app.get("/")
     def index():
-        messages = []
-        return reload_page(messages)
+        identity, active_family, problem = scope()
+        refused = choose_or_refuse(identity, active_family, problem)
+        if refused is not None:
+            return refused
+        return reload_page([], 200, identity, active_family)
 
     @app.post("/")
     def edit():
         action = request.form.get("action", "")
+        identity, active_family, problem = scope()
+        refused = choose_or_refuse(identity, active_family, problem, action)
+        if refused is not None:
+            return refused
         if action == "refresh":
-            return reload_page([])
+            return reload_page([], 200, identity, active_family)
         try:
             columns, problem = load_editor()
         except DatabaseError as exc:
             log.error("Database error opening %s: %s", table, exc)
-            return render_editor([], [], [], [("error", f"Database Error: {exc}")], 500)
+            return render_editor(
+                [], [], [], [("error", f"Database Error: {exc}")], 500,
+                identity=identity, active_family=active_family,
+            )
         if problem:
-            return render_editor([], [], [], [("error", problem)], 500)
+            return render_editor(
+                [], [], [], [("error", problem)], 500,
+                identity=identity, active_family=active_family,
+            )
 
         raw_baseline = request.form.get("baseline", "")
         try:
@@ -783,12 +1108,13 @@ def create_app(family_id, table_name=None):
             except EditorError:
                 posted_rows = []
             return render_editor(
-                posted_rows, [], [], [("error", str(exc))], 400, columns, baseline_raw=raw_baseline,
+                posted_rows, [], [], [("error", str(exc))], 400, columns,
+                baseline_raw=raw_baseline, identity=identity, active_family=active_family,
             )
 
         messages = []
         if action == "add":
-            rows.append(build_new_row(columns, family))
+            rows.append(build_new_row(columns, active_family))
         elif action == "delete":
             selected = request.form.getlist("selected")
             if not selected:
@@ -800,30 +1126,55 @@ def create_app(family_id, table_name=None):
                     messages.append(("info", NO_SELECTION))
         elif action == "save":
             now = timestamp_now()
-            apply_stamps(rows, index_baseline(baseline), family, now)
+            apply_stamps(rows, index_baseline(baseline), active_family, now)
             if not editor_is_dirty(rows, index_baseline(baseline), pending):
                 messages.append(("info", "No changes to save."))
-                return render_editor(rows, baseline, pending, messages, 200, columns)
+                return render_editor(
+                    rows, baseline, pending, messages, 200, columns,
+                    identity=identity, active_family=active_family,
+                )
             try:
-                warning = commit_editor(table, family, columns, rows, pending, baseline)
+                warning = commit_editor(table, active_family, columns, rows, pending, baseline)
             except EditorError as exc:
-                return render_editor(rows, baseline, pending, [("error", str(exc))], 400, columns)
-            flash(f"Saved changes for family_id {family}.", "success")
+                return render_editor(
+                    rows, baseline, pending, [("error", str(exc))], 400, columns,
+                    identity=identity, active_family=active_family,
+                )
+            flash(f"Saved changes for family_id {active_family}.", "success")
             if warning:
                 flash(warning, "warning")
                 log.warning(warning)
             return redirect(url_for("index"))
         else:
             messages.append(("error", f"Unknown action: {action!r}"))
-            return render_editor(rows, baseline, pending, messages, 400, columns)
+            return render_editor(
+                rows, baseline, pending, messages, 400, columns,
+                identity=identity, active_family=active_family,
+            )
 
-        apply_stamps(rows, index_baseline(baseline), family, timestamp_now())
-        return render_editor(rows, baseline, pending, messages, 200, columns)
+        apply_stamps(rows, index_baseline(baseline), active_family, timestamp_now())
+        return render_editor(
+            rows, baseline, pending, messages, 200, columns,
+            identity=identity, active_family=active_family,
+        )
 
     @app.errorhandler(CSRFError)
     def on_csrf(_exc):
+        if request.endpoint == "login":
+            body = render_template(
+                "art_batch_login.html",
+                messages=[("error", "The form expired. Refresh and try again.")],
+            )
+            return app.response_class(body, status=400, mimetype="text/html")
+        identity = current_identity()
+        active_family = None
+        if identity and identity["role"] == dbm.User_State["f_admin"]:
+            active_family = identity["family_id"]
+        elif identity:
+            active_family = stored_editor_family()
         return render_editor(
             [], [], [], [("error", "The form expired. Refresh and try again.")], 400,
+            identity=identity, active_family=active_family,
         )
 
     return app
@@ -832,18 +1183,19 @@ def create_app(family_id, table_name=None):
 def serve_http(app, host, port, threads, dev):
     """Serve ``app``. ``--dev`` uses Flask; the default is waitress."""
     family = app.config["FAMILY_ID"]
+    scope_text = "no default family" if family is None else f"default family_id={family}"
     if dev:
         log.warning(
             "Starting article batch editor (Flask debugger) on http://%s:%s "
-            "for family_id=%s. Not for production.",
-            host, port, family,
+            "(%s). Not for production.",
+            host, port, scope_text,
         )
         app.run(host=host, port=port, debug=True)
         return
     log.info(
         "Starting article batch editor (waitress) on http://%s:%s "
-        "for family_id=%s (threads=%s)",
-        host, port, family, threads,
+        "(%s, threads=%s)",
+        host, port, scope_text, threads,
     )
     try:
         from waitress import serve
@@ -855,7 +1207,7 @@ def serve_http(app, host, port, threads, dev):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    family_id = require_family_id(args.family_id)
+    family_id = optional_family_id(args.family_id)
     try:
         table_name = validate_table_name(args.table or dbm.db_tables["articles"])
     except ValueError as exc:

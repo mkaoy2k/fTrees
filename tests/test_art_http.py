@@ -4,7 +4,7 @@ The desktop editor in ops_artBatch.py loads one family, edits locally, and
 writes on Save. These tests cover that workflow through the pure helpers
 and the Flask handlers. PostgreSQL is the only database.
 """
-import contextlib
+import hashlib
 import json
 import os
 import re
@@ -20,10 +20,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import auth_utils as au
 import db_utils as dbm
 import ops_artHttp
 from db_connection import config
 from tests.db_harness import IsolatedSchema
+
+PLATFORM_EMAIL = "platform@example.com"
+PLATFORM_PASSWORD = "platform-secret"
 
 SAMPLE_COLUMNS = [
     {"name": "id", "data_type": "integer"},
@@ -60,17 +64,19 @@ class ArtHttpPureTests(unittest.TestCase):
         self.assertEqual(underscored.family_id, "8")
         self.assertEqual(underscored.port, "8504")
         self.assertEqual(underscored.host, "0.0.0.0")
-        with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stderr(sink):
-            with self.assertRaises(SystemExit):
-                parser.parse_args([])
+        omitted = parser.parse_args([])
+        self.assertIsNone(omitted.family_id)
 
     def test_family_and_table_are_refused_before_startup(self):
         with self.assertRaises(SystemExit) as bad_family:
             ops_artHttp.main(["--family-id", "fam-1"])
         self.assertIn("numeric", str(bad_family.exception))
-        with self.assertRaises(SystemExit) as blank_family:
+        with patch("ops_artHttp.serve_http") as serve, patch("ops_artHttp.dbm.init_db") as init_db:
             ops_artHttp.main(["--family-id", ""])
-        self.assertIn("family-id", str(blank_family.exception))
+            ops_artHttp.main([])
+        self.assertIsNone(serve.call_args_list[0].args[0].config["FAMILY_ID"])
+        self.assertIsNone(serve.call_args_list[1].args[0].config["FAMILY_ID"])
+        self.assertEqual(init_db.call_count, 2)
         with patch("ops_artHttp.dbm.init_db") as init_db:
             with self.assertRaises(SystemExit) as bad_table:
                 ops_artHttp.main(["--family-id", "1", "--table", "articles;drop"])
@@ -88,16 +94,6 @@ class ArtHttpPureTests(unittest.TestCase):
         )
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("numeric", (refused.stderr + refused.stdout).lower())
-        missing = subprocess.run(
-            [sys.executable, "ops_artHttp.py"],
-            cwd=ROOT,
-            env=_quiet_env(),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(missing.returncode, 2)
-        self.assertIn("family-id", missing.stderr)
 
     def test_port_defaults_to_8502_and_honors_cli_and_env(self):
         with patch.dict(os.environ, {"ART_HTTP_HOST": "", "ART_HTTP_PORT": "", "ART_HTTP_THREADS": "1"}, clear=False):
@@ -213,12 +209,18 @@ class ArtHttpPureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ops_artHttp.create_app(1, "articles;drop")
         with self.assertRaises(ValueError):
-            ops_artHttp.create_app("")
+            ops_artHttp.create_app("fam-1")
+        opened = ops_artHttp.create_app("")
+        self.assertIsNone(opened.config["FAMILY_ID"])
+        self.assertIsNone(ops_artHttp.create_app(None).config["FAMILY_ID"])
 
     def test_docs_describe_how_to_launch_on_8502(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         sample = (ROOT / "template.env.txt").read_text(encoding="utf-8")
         self.assertIn("python ops_artHttp.py --family-id 1", readme)
+        self.assertIn("--family-id` is optional", readme)
+        self.assertIn("platform admin", readme)
+        self.assertIn("family admin", readme)
         self.assertIn("http://127.0.0.1:8502", readme)
         self.assertIn("ART_HTTP_PORT", readme)
         self.assertIn("ART_HTTP_HOST=127.0.0.1", sample)
@@ -227,6 +229,8 @@ class ArtHttpPureTests(unittest.TestCase):
 
 
 class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
+    _platform_hash = None
+
     def setUp(self):
         IsolatedSchema.setUp(self)
         dbm.init_db()
@@ -236,9 +240,41 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         self.app.config["WTF_CSRF_ENABLED"] = False
         self.app.config["TESTING"] = True
         self.client = self.app.test_client()
+        self._insert_user(
+            PLATFORM_EMAIL, PLATFORM_PASSWORD, dbm.User_State["p_admin"], 1,
+        )
+        logged_in = self._login(self.client, PLATFORM_EMAIL, PLATFORM_PASSWORD)
+        self.assertEqual(logged_in.status_code, 302)
 
     def tearDown(self):
         IsolatedSchema.tearDown(self)
+
+    def _insert_user(self, email, password, role, family_id, password_hash=None, salt=None):
+        if password_hash is None:
+            if (
+                password == PLATFORM_PASSWORD
+                and ArtHttpDatabaseTests._platform_hash is not None
+            ):
+                password_hash, salt = ArtHttpDatabaseTests._platform_hash
+            else:
+                password_hash, salt = au.hash_password(password)
+                if password == PLATFORM_PASSWORD:
+                    ArtHttpDatabaseTests._platform_hash = (password_hash, salt)
+        quoted = dbm.quote_ident(dbm.db_tables["users"])
+        with dbm.get_db_connection() as conn:
+            row = conn.execute(
+                f"""
+                INSERT INTO {quoted}
+                    (email, password_hash, salt, is_admin, family_id, is_active, l10n)
+                VALUES (%s, %s, %s, %s, %s, 1, 'US')
+                RETURNING id
+                """,
+                (email, password_hash, salt, role, family_id),
+            ).fetchone()
+        return int(row["id"])
+
+    def _login(self, client, email, password):
+        return client.post("/login", data={"email": email, "password": password})
 
     def _insert(self, family_id=1, title="Visible", **extra):
         payload = {
@@ -270,7 +306,7 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
     def _rows(self, family_id):
         return ops_artHttp.load_family_rows(self.table, family_id, self.columns)
 
-    def _post(self, action, rows, baseline, pending=None, selected=None):
+    def _post(self, action, rows, baseline, pending=None, selected=None, client=None, extra=None):
         data = [
             ("action", action),
             ("pending_delete", ",".join(str(item) for item in (pending or []))),
@@ -286,7 +322,9 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
                 data.append((f"{name}-{row['_key']}", row.get(name, "")))
         for key in selected or []:
             data.append(("selected", key))
-        return self.client.post("/", data=ImmutableMultiDict(data))
+        for item in extra or []:
+            data.append(item)
+        return (client or self.client).post("/", data=ImmutableMultiDict(data))
 
     def test_get_lists_only_this_family_and_escapes_text(self):
         self._insert(family_id=1, title='Say "hi" <b>', content="hello\nthere")
@@ -310,7 +348,9 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
     def test_missing_table_and_missing_family_column(self):
         missing = ops_artHttp.create_app(1, "not_articles")
         missing.config["WTF_CSRF_ENABLED"] = False
-        response = missing.test_client().get("/")
+        missing_client = missing.test_client()
+        self._login(missing_client, PLATFORM_EMAIL, PLATFORM_PASSWORD)
+        response = missing_client.get("/")
         self.assertEqual(response.status_code, 500)
         self.assertIn(
             "not_articles is missing. Start the app once so init_db() creates it.",
@@ -320,14 +360,29 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
             conn.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)")
         bare = ops_artHttp.create_app(1, "notes")
         bare.config["WTF_CSRF_ENABLED"] = False
-        refused = bare.test_client().get("/")
+        bare_client = bare.test_client()
+        self._login(bare_client, PLATFORM_EMAIL, PLATFORM_PASSWORD)
+        refused = bare_client.get("/")
         self.assertEqual(refused.status_code, 400)
         self.assertIn("notes has no family_id column.", refused.get_data(as_text=True))
 
     def test_csrf_blocks_a_post_without_a_token(self):
         protected = ops_artHttp.create_app(1, self.table)
         client = protected.test_client()
-        client.get("/")
+        anonymous = client.post("/", data={"action": "save"})
+        self.assertEqual(anonymous.status_code, 401)
+        self.assertIn(ops_artHttp.AUTH_REQUIRED, anonymous.get_data(as_text=True))
+        page = client.get("/login")
+        token = re.search(
+            r'name="csrf_token" value="([^"]+)"',
+            page.get_data(as_text=True),
+        ).group(1)
+        logged_in = client.post("/login", data={
+            "email": PLATFORM_EMAIL,
+            "password": PLATFORM_PASSWORD,
+            "csrf_token": token,
+        })
+        self.assertEqual(logged_in.status_code, 302)
         response = client.post("/", data={"action": "add"})
         self.assertEqual(response.status_code, 400)
         self.assertIn("The form expired. Refresh and try again.", response.get_data(as_text=True))
@@ -504,6 +559,208 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         stored = self._rows(1)
         self.assertEqual([row["title"] for row in stored], ["Keep me"])
         self.assertEqual(stored[0]["id"], str(article_id))
+
+    def test_editor_requires_an_admin_login(self):
+        anon = self.app.test_client()
+        home = anon.get("/")
+        self.assertEqual(home.status_code, 302)
+        self.assertIn("/login", home.headers["Location"])
+        self._insert(title="Stay")
+        for action in ("save", "refresh", "add", "delete"):
+            response = anon.post("/", data={"action": action, "title-id-1": "Stolen"})
+            self.assertEqual(response.status_code, 401)
+            self.assertIn(ops_artHttp.AUTH_REQUIRED, response.get_data(as_text=True))
+        self.assertEqual(self._rows(1)[0]["title"], "Stay")
+        login = anon.get("/login")
+        self.assertEqual(login.status_code, 200)
+        self.assertIn("platform admin or family admin", login.get_data(as_text=True))
+
+    def test_login_rejects_members_and_bad_passwords_the_same_way(self):
+        self._insert_user("member@example.com", "member-secret", dbm.User_State["f_member"], 1)
+        client = self.app.test_client()
+        empty = client.post("/login", data={"email": "member@example.com", "password": ""})
+        self.assertIn(ops_artHttp.LOGIN_REQUIRED, empty.get_data(as_text=True))
+        self.assertEqual(au.auth_attempt_count("member@example.com", "login"), 0)
+        wrong = client.post("/login", data={"email": "member@example.com", "password": "nope"})
+        member = client.post("/login", data={"email": "member@example.com", "password": "member-secret"})
+        unknown = client.post("/login", data={"email": "nobody@example.com", "password": "member-secret"})
+        for response in (wrong, member, unknown):
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(ops_artHttp.LOGIN_DENIED, response.get_data(as_text=True))
+        self.assertEqual(client.get("/").status_code, 302)
+        self.assertGreaterEqual(au.auth_attempt_count("member@example.com", "login"), 1)
+        mixed = client.post("/login", data={
+            "email": "Platform@Example.com",
+            "password": PLATFORM_PASSWORD,
+        })
+        self.assertEqual(mixed.status_code, 302)
+        page = client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("platform admin", page.get_data(as_text=True))
+
+    def test_logout_ends_the_session(self):
+        self.assertEqual(self.client.get("/").status_code, 200)
+        logged_out = self.client.post("/logout")
+        self.assertEqual(logged_out.status_code, 302)
+        self.assertIn("/login", logged_out.headers["Location"])
+        self.assertEqual(self.client.get("/").status_code, 302)
+        self._insert(title="Stay")
+        self.assertEqual(self.client.post("/", data={"action": "delete"}).status_code, 401)
+        self.assertEqual(self._rows(1)[0]["title"], "Stay")
+
+    def test_rate_limit_uses_the_shared_login_window(self):
+        email = "limited@example.com"
+        self._insert_user(email, "limited-secret", dbm.User_State["p_admin"], 1)
+        for _attempt in range(5):
+            au.record_auth_attempt(email, "login")
+        client = self.app.test_client()
+        response = self._login(client, email, "limited-secret")
+        self.assertIn(ops_artHttp.LOGIN_LIMITED, response.get_data(as_text=True))
+        self.assertEqual(client.get("/").status_code, 302)
+
+    def test_legacy_hash_is_rehashed_on_editor_login(self):
+        email = "legacy-editor@example.com"
+        password = "legacy-editor-secret"
+        salt = "c" * 32
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), salt.encode("utf-8"),
+            au.LEGACY_PBKDF2_ITERATIONS,
+        ).hex()
+        self._insert_user(
+            email, password, dbm.User_State["f_admin"], 4,
+            password_hash=digest, salt=salt,
+        )
+        client = self.app.test_client()
+        response = self._login(client, email, password)
+        self.assertEqual(response.status_code, 302)
+        with dbm.get_db_connection() as conn:
+            row = conn.execute(
+                f"SELECT password_hash, salt FROM {dbm.quote_ident(dbm.db_tables['users'])} "
+                "WHERE email = %s",
+                (email,),
+            ).fetchone()
+        self.assertTrue(row["password_hash"].startswith("pbkdf2_sha256$600000$"))
+        self.assertNotEqual(row["salt"], salt)
+
+    def test_platform_admin_can_switch_and_edit_another_family(self):
+        self._insert(family_id=1, title="Mine")
+        other = self._insert(family_id=2, title="Second family")
+        opened = self.client.get("/?editor_family=2")
+        body = opened.get_data(as_text=True)
+        self.assertEqual(opened.status_code, 200)
+        self.assertIn("Articles for family_id 2", body)
+        self.assertIn('value="Second family"', body)
+        self.assertNotIn('value="Mine"', body)
+        self.assertIn("Open family", body)
+        loaded = self._rows(2)
+        baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
+        edited = dict(loaded[0], title="Second edited", family_id="99")
+        saved = self._post("save", [edited], baseline)
+        self.assertEqual(saved.status_code, 302)
+        self.assertEqual(self._rows(2)[0]["title"], "Second edited")
+        self.assertEqual(self._rows(2)[0]["family_id"], "2")
+        self.assertEqual(self._rows(2)[0]["id"], str(other))
+        self.assertEqual(self._rows(1)[0]["title"], "Mine")
+        self.assertEqual(self._rows(99), [])
+        added = ops_artHttp.build_new_row(self.columns, 1, stamp="2024-05-06 07:08:09")
+        added["title"] = "Born in family 2"
+        added["family_id"] = "1"
+        created = self._post("save", [added], [], extra=[("editor_family", "2")])
+        self.assertEqual(created.status_code, 302)
+        titles = [row["title"] for row in self._rows(2)]
+        self.assertIn("Born in family 2", titles)
+        self.assertEqual(self._rows(1)[0]["title"], "Mine")
+        self.assertEqual(len(self._rows(1)), 1)
+        invalid = self.client.get("/?editor_family=nope")
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn(ops_artHttp.FAMILY_INTEGER, invalid.get_data(as_text=True))
+        self.assertIn("Articles for family_id 2", invalid.get_data(as_text=True))
+        self.assertEqual(self._rows(2)[0]["title"], "Second edited")
+
+    def test_platform_admin_without_a_default_must_choose_a_family(self):
+        chooser = ops_artHttp.create_app(None, self.table)
+        chooser.config["WTF_CSRF_ENABLED"] = False
+        client = chooser.test_client()
+        self._login(client, PLATFORM_EMAIL, PLATFORM_PASSWORD)
+        page = client.get("/")
+        body = page.get_data(as_text=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(ops_artHttp.CHOOSE_FAMILY, body)
+        self.assertNotIn("Articles for family_id", body)
+        self._insert(family_id=1, title="Hidden until chosen")
+        self.assertIn(ops_artHttp.CHOOSE_FAMILY, client.post("/", data={"action": "save"}).get_data(as_text=True))
+        self.assertEqual(self._rows(1)[0]["title"], "Hidden until chosen")
+        opened = client.get("/?editor_family=1")
+        self.assertIn('value="Hidden until chosen"', opened.get_data(as_text=True))
+
+    def test_family_admin_cannot_read_or_write_another_family(self):
+        self._insert_user("lead@example.com", "family-secret", dbm.User_State["f_admin"], 3)
+        self._insert(family_id=3, title="Lead article")
+        self._insert(family_id=1, title="Other family")
+        other = self._insert(family_id=2, title="Secret other")
+        client = self.app.test_client()
+        self.assertEqual(self._login(client, "lead@example.com", "family-secret").status_code, 302)
+        page = client.get("/?editor_family=1")
+        body = page.get_data(as_text=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Articles for family_id 3", body)
+        self.assertIn("family admin", body)
+        self.assertNotIn("Open family", body)
+        self.assertIn('value="Lead article"', body)
+        self.assertNotIn('value="Other family"', body)
+        self.assertNotIn('value="Secret other"', body)
+        foreign = self._rows(2)
+        foreign[0]["title"] = "Stolen"
+        rejected = self._post(
+            "save", foreign, [], client=client, extra=[("editor_family", "2")],
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn(f"Article {other} belongs to family 2, not 3.", rejected.get_data(as_text=True))
+        self.assertEqual(self._rows(2)[0]["title"], "Secret other")
+        planted = ops_artHttp.build_new_row(self.columns, 2, stamp="2024-05-06 07:08:09")
+        planted["title"] = "Should stay in family 3"
+        planted["family_id"] = "2"
+        saved = self._post(
+            "save", [planted], [], client=client,
+            extra=[("editor_family", "1"), ("family_id", "1")],
+        )
+        self.assertEqual(saved.status_code, 302)
+        self.assertEqual(self._rows(1)[0]["title"], "Other family")
+        self.assertEqual(len(self._rows(1)), 1)
+        self.assertEqual(self._rows(2)[0]["title"], "Secret other")
+        stored = self._rows(3)
+        self.assertIn("Should stay in family 3", [row["title"] for row in stored])
+        self.assertTrue(all(row["family_id"] == "3" for row in stored))
+        with client.session_transaction() as sess:
+            sess["art_user"]["family_id"] = 1
+            sess["art_user"]["role"] = dbm.User_State["p_admin"]
+            sess["editor_family"] = 1
+        forged = client.get("/?editor_family=2")
+        forged_body = forged.get_data(as_text=True)
+        self.assertIn("Articles for family_id 3", forged_body)
+        self.assertIn("family admin", forged_body)
+        self.assertNotIn("platform admin", forged_body)
+        self.assertNotIn('value="Secret other"', forged_body)
+        with dbm.get_db_connection() as conn:
+            conn.execute(
+                f"UPDATE {dbm.quote_ident(dbm.db_tables['users'])} SET is_admin = %s WHERE email = %s",
+                (dbm.User_State["f_member"], "lead@example.com"),
+            )
+        self.assertEqual(client.get("/").status_code, 302)
+        self.assertEqual(client.post("/", data={"action": "save"}).status_code, 401)
+
+    def test_family_admin_without_a_family_sees_nothing(self):
+        self._insert_user("homeless@example.com", "homeless-secret", dbm.User_State["f_admin"], None)
+        self._insert(family_id=1, title="Not theirs")
+        client = self.app.test_client()
+        self._login(client, "homeless@example.com", "homeless-secret")
+        page = client.get("/?editor_family=1")
+        self.assertEqual(page.status_code, 403)
+        self.assertIn(ops_artHttp.NO_FAMILY, page.get_data(as_text=True))
+        self.assertNotIn('value="Not theirs"', page.get_data(as_text=True))
+        posted = client.post("/", data={"action": "save", "editor_family": "1"})
+        self.assertEqual(posted.status_code, 403)
+        self.assertEqual(self._rows(1)[0]["title"], "Not theirs")
 
     def test_verify_saved_count_reads_postgres(self):
         self._insert(title="One")

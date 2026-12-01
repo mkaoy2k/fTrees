@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Sign in · Article editor</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --ink: #1f2933;
+            --muted: #52606d;
+            --line: #d9e2ec;
+            --paper: #f5f7fa;
+            --panel: #ffffff;
+            --accent: #0b6e4f;
+            --accent-ink: #ffffff;
+            --danger: #9b1c1c;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font: 15px/1.45 "Segoe UI", Helvetica, Arial, sans-serif;
+            color: var(--ink);
+            background: var(--paper);
+        }
+        main { max-width: 28rem; margin: 3rem auto; padding: 0 1rem; }
+        form {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 1.25rem;
+        }
+        h1 { margin: 0 0 0.5rem; font-size: 1.45rem; }
+        p { margin: 0.4rem 0 1rem; color: var(--muted); }
+        label { display: block; margin: 0.75rem 0 0.25rem; }
+        input {
+            font: inherit;
+            width: 100%;
+            padding: 0.45rem 0.55rem;
+            border: 1px solid #9aa5b1;
+            border-radius: 6px;
+        }
+        button {
+            font: inherit;
+            margin-top: 1rem;
+            border: 1px solid var(--accent);
+            background: var(--accent);
+            color: var(--accent-ink);
+            border-radius: 6px;
+            padding: 0.45rem 0.8rem;
+            cursor: pointer;
+        }
+        .banner {
+            margin: 0 0 0.75rem;
+            padding: 0.55rem 0.75rem;
+            border-radius: 6px;
+            border: 1px solid #e12d39;
+            background: #fff5f5;
+            color: var(--danger);
+        }
+    </style>
+</head>
+<body>
+    <main>
+        {% for category, message in messages %}
+            <p class="banner {{ category }}" role="alert">{{ message }}</p>
+        {% endfor %}
+        <form method="post" action="{{ url_for('login') }}" autocomplete="off">
+            <h1>Article editor</h1>
+            <p>Sign in with a platform admin or family admin account.</p>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" autocomplete="username" required>
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <button type="submit">Sign in</button>
+        </form>
+    </main>
+</body>
+</html>

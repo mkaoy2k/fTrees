@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
-    <title>Articles for family_id {{ family_id }}</title>
+    <title>{% if family_id is not none %}Articles for family_id {{ family_id }}{% else %}Articles{% endif %}</title>
     <style>
         :root {
             color-scheme: light;
@@ -94,16 +94,56 @@
         .select { width: 1.5rem; }
         .empty { padding: 1rem; color: var(--muted); }
         code { font-size: 0.92em; }
+        .account {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem 1rem;
+            align-items: center;
+            margin-bottom: 0.75rem;
+        }
+        .account form, .switch { margin: 0; }
+        .switch {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            align-items: center;
+            margin: 0.5rem 0 0;
+        }
+        .switch input {
+            font: inherit;
+            padding: 0.3rem 0.45rem;
+            width: 8rem;
+            border: 1px solid #9aa5b1;
+            border-radius: 6px;
+        }
     </style>
 </head>
 <body>
     <header>
-        <h1>Articles for family_id {{ family_id }}</h1>
+        <div class="account">
+            <p class="meta">{{ user_email }} · {{ role_label }}</p>
+            <form method="post" action="{{ url_for('logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Log out</button>
+            </form>
+        </div>
+        <h1>{% if family_id is not none %}Articles for family_id {{ family_id }}{% else %}Articles{% endif %}</h1>
+        {% if platform_admin %}
+            <form class="switch" method="get" action="{{ url_for('index') }}">
+                <label for="editor_family">Family</label>
+                <input id="editor_family" name="editor_family" inputmode="numeric" list="known-families" value="{{ family_id if family_id is not none else '' }}">
+                <datalist id="known-families">
+                    {% for choice in family_choices %}<option value="{{ choice }}"></option>{% endfor %}
+                </datalist>
+                <button type="submit">Open family</button>
+            </form>
+        {% endif %}
         <p class="meta">Table <code>{{ table_name }}</code> · {{ db_target }} · {{ row_count }} row(s) on this page</p>
         <p class="help">
             Edit the cells, then choose Save Changes. Add Record and Delete stay on this page until you save.
             Delete asks for confirmation, then removes the selected rows here. Refresh loads the family from
-            PostgreSQL again and drops unsaved edits. <code>family_id</code> stays on {{ family_id }}.
+            PostgreSQL again and drops unsaved edits.
+            {% if family_id is not none %}<code>family_id</code> stays on {{ family_id }}.{% else %}Open a family to edit its articles.{% endif %}
             Changing a cell other than <code>updated_at</code> stamps <code>updated_at</code>.
             Saving an existing row stores the database clock in <code>updated_at</code>.
         </p>
@@ -128,10 +168,14 @@
             <p class="banner warning" role="alert">{{ pending|length }} row(s) will be deleted when you save.</p>
         {% endif %}
 
-        <form id="editor-form" method="post" action="{{ url_for('edit') }}" autocomplete="off" data-dirty="{{ '1' if dirty else '0' }}" data-family-id="{{ family_id }}">
+        {% if family_id is not none %}
+        <form id="editor-form" method="post" action="{{ url_for('edit') }}" autocomplete="off" data-dirty="{{ '1' if dirty else '0' }}" data-family-id="{{ family_id if family_id is not none else '' }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="baseline" value="{{ baseline_json }}">
             <input type="hidden" name="pending_delete" value="{{ pending_delete }}">
+            {% if platform_admin and family_id is not none %}
+                <input type="hidden" name="editor_family" value="{{ family_id }}">
+            {% endif %}
             <div class="toolbar">
                 <button type="submit" name="action" value="save" id="save-button" class="primary"{% if not dirty %} disabled{% endif %}>Save Changes</button>
                 <button type="submit" name="action" value="add">Add Record</button>
@@ -177,6 +221,7 @@
                 </table>
             </div>
         </form>
+        {% endif %}
     </main>
     <script>
         function confirmDelete() {
@@ -204,6 +249,7 @@
 
         var form = document.getElementById("editor-form");
         var saveButton = document.getElementById("save-button");
+        if (form && saveButton) {
         form.addEventListener("input", function (event) {
             var target = event.target;
             if (!target.name || target.name === "selected") {
@@ -224,6 +270,7 @@
                 stamp.value = stampNow();
             }
         });
+        }
     </script>
 </body>
 </html>
