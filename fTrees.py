@@ -27,6 +27,7 @@ from db_connection import DatabaseError
 import db_utils as dbm
 import email_utils as eu
 import auth_utils as au
+import family_accounts as fa
 import funcUtils as fu
 import nav
 import pandas as pd
@@ -759,6 +760,33 @@ def search_members_page() -> None:
             st.session_state.search_page = page - 1
             st.rerun()
 
+def _account_error_text(reason, email):
+    """English messages already shown on the family admin home page."""
+    messages = {
+        "invalid_email": "Please enter a valid email address",
+        "password_required": "Please enter a password",
+        "password_mismatch": "Passwords do not match",
+        "password_too_short": "Password must be at least 8 characters long",
+        "ambiguous": f"Multiple users found with the same email {email}",
+    }
+    return messages.get(reason)
+
+
+def _show_account_errors(result, not_member_message):
+    """Show each membership or password problem. No password text for subscribe."""
+    for reason in result.get("reasons") or []:
+        if reason == "not_member":
+            st.error(f"❌ {not_member_message}")
+            continue
+        text = _account_error_text(reason, result.get("email") or "")
+        if text:
+            st.error(f"❌ {text}")
+        elif result.get("message"):
+            st.error(f"❌ {result['message']}")
+        else:
+            st.error(f"❌ {fu.get_function_name()}: {reason}")
+
+
 def show_fadmin_content() -> None:
     """Display the family admin content area"""
     global UI_TEXTS
@@ -775,16 +803,11 @@ def show_fadmin_content() -> None:
         st.subheader(f"{UI_TEXTS['family']} ({UI_TEXTS['id']}: {family_id}) {UI_TEXTS['subscription']} {UI_TEXTS['management']}")
 
         col21, col22 = st.columns(2)
-        with col22:
-            new_password = st.text_input(UI_TEXTS['password'], type="password", key="new_password",
-                    help="Enter a password (at least 8 characters)")
-            confirm_password = st.text_input(UI_TEXTS['password_confirmed'], type="password", 
-                    key="confirm_password")
-
         with col21:
-            # Common form fields
+            # Shared by subscription and family-admin creation. Password is not.
             email = st.text_input(UI_TEXTS['email'], key="family_admin_email", 
                 help="Enter the email address for the family admin/subscriber")
+        with col22:
             # Language selection
             lang_list = fu.get_languages()
             if not lang_list:
@@ -813,10 +836,21 @@ def show_fadmin_content() -> None:
             # Clear the message after displaying it
             del st.session_state.success_message
             
-        # Form for Family Admin
+        # Form for Family Admin. Password lives only in this form.
         with col2:
             with st.form("admin_form"):
                 st.markdown(f"### {UI_TEXTS['create']} {UI_TEXTS['family']} {UI_TEXTS['admin']}")
+                new_password = st.text_input(
+                    UI_TEXTS['password'],
+                    type="password",
+                    key="family_admin_password",
+                    help=f"{UI_TEXTS['enter']} {UI_TEXTS['password']} ({UI_TEXTS['at_least_eight_characters']})",
+                )
+                confirm_password = st.text_input(
+                    UI_TEXTS['password_confirmed'],
+                    type="password",
+                    key="family_admin_confirm_password",
+                )
                 # Create the CSS and HTML with the admin question
                 admin_question = UI_TEXTS['only_family_admin?']
                 css_html = f"""
@@ -841,45 +875,33 @@ def show_fadmin_content() -> None:
                     type="primary")
                 
                 if form_submitted:
-                    error_messages = []
-                    
-                    if not email or not eu.validate_email(email):
-                        error_messages.append("Please enter a valid email address")
-                    if not new_password:
-                        error_messages.append("Please enter a password")
-                    elif new_password != confirm_password:
-                        error_messages.append("Passwords do not match")
-                    elif len(new_password) < 8:
-                        error_messages.append("Password must be at least 8 characters long")
-                    
-                    if error_messages:
-                        for msg in error_messages:
-                            st.error(f"❌ {msg}")
+                    result = fa.create_family_admin_account(
+                        email, new_password, confirm_password, family_id, lang=l10n)
+                    if result["ok"]:
+                        st.session_state.success_message = (
+                            f"✅ {UI_TEXTS['family']} {UI_TEXTS['admin']} & "
+                            f"{UI_TEXTS['subscriber']} {UI_TEXTS['created']} {UI_TEXTS['successfully']}"
+                        )
+                        st.rerun()
+                    elif result["reason"] == "not_member":
+                        st.error(
+                            f"❌ {fu.get_function_name()}: {UI_TEXTS['first']}, "
+                            f"{UI_TEXTS['To become a family admin, you must join this family as member first']}"
+                        )
+                    elif result["reason"] == "failed":
+                        detail = result.get("message") or (
+                            f"{UI_TEXTS['family']} {UI_TEXTS['admin']} "
+                            f"{UI_TEXTS['created']} {UI_TEXTS['failed']}"
+                        )
+                        st.error(f"❌ {detail}")
                     else:
-                        results = dbm.search_members(email=email)
-                        if len(results) > 1:
-                            st.error(f"❌ Multiple users found with the same email {email}")
-                        elif len(results) == 1:
-                            user_id = au.create_user(
-                                email, new_password, 
-                                role=dbm.User_State['f_admin'],
-                                family_id=family_id)
-                            if user_id:
-                                # Add as a subscriber by default for family admin
-                                success, message = dbm.add_subscriber(email, "By Family Admin", lang=l10n)
-                                if success:
-                                    # Save success message in session state before rerun
-                                    st.session_state.success_message = f"✅ {UI_TEXTS['family']} {UI_TEXTS['admin']} & {UI_TEXTS['subscriber']} {UI_TEXTS['created']} {UI_TEXTS['successfully']}"
-                                    # Clear form on success by rerunning with cleared state
-                                    st.rerun()
-                                else:
-                                    st.error(f"❌ {message}")
-                            else:
-                                st.error(f"❌ {fu.get_function_name()}: {UI_TEXTS['family']} {UI_TEXTS['admin']} {UI_TEXTS['created']} {UI_TEXTS['failed']}")
-                        else:
-                            st.error(f"❌ {fu.get_function_name()}: {UI_TEXTS['first']}, {UI_TEXTS['To become a family admin, you must join this family as member first']}")
+                        _show_account_errors(
+                            result,
+                            f"{fu.get_function_name()}: {UI_TEXTS['first']}, "
+                            f"{UI_TEXTS['To become a family admin, you must join this family as member first']}",
+                        )
     
-        # Form for Family Subscriber
+        # Form for Family Subscriber. Membership and email only; no password.
         with col1:
             with st.form("subscriber_form"):
                 st.markdown(f"### {UI_TEXTS['family']} {UI_TEXTS['member']} {UI_TEXTS['subscription']}")
@@ -890,49 +912,36 @@ def show_fadmin_content() -> None:
                 form_submitted = st.form_submit_button(f"{UI_TEXTS['submit']}", type="primary")
                 
                 if form_submitted:
-                    error_messages = []
-                    
-                    if not email or not eu.validate_email(email):
-                        error_messages.append("Please enter a valid email address")
-                    
                     if action == UI_TEXTS['unsubscribe']:
-                        # Remove subscriber if Unsubscribe is selected
-                        if dbm.remove_subscriber(email):
+                        normalized = dbm.normalize_subscriber_email(email)
+                        if not normalized or not eu.validate_email(normalized):
+                            st.error("❌ Please enter a valid email address")
+                        elif dbm.remove_subscriber(email):
                             st.success(f"✅ Family member {email} unsubscribed successfully")
                         else:
                             st.error(f"❌ Failed to unsubscribe {email}")
                     else:
-                        if not new_password:
-                            error_messages.append("Please enter a password")
-                        elif new_password != confirm_password:
-                            error_messages.append("Passwords do not match")
-                        elif len(new_password) < 8:
-                            error_messages.append("Password must be at least 8 characters long")
-                        
-                        if error_messages:
-                            for msg in error_messages:
-                                st.error(f"❌ {msg}")
+                        result = fa.subscribe_family_member(email, family_id, lang=l10n)
+                        if result["ok"]:
+                            st.success(f"✅ Family member {email} subscribed successfully")
+                            st.rerun()
+                        elif result["reason"] == "not_member":
+                            st.error(
+                                f"❌ {fu.get_function_name()}: {UI_TEXTS['first']}, "
+                                f"{UI_TEXTS['join_family_as']} {UI_TEXTS['subscriber']}"
+                            )
+                        elif result["reason"] == "failed":
+                            detail = result.get("message") or (
+                                f"{UI_TEXTS['family']} {UI_TEXTS['member']} "
+                                f"{UI_TEXTS['created']} {UI_TEXTS['failed']}"
+                            )
+                            st.error(f"❌ {detail}")
                         else:
-                            results = dbm.search_members(email=email)
-                            if len(results) > 1:
-                                st.error(f"❌ Multiple users found with the same email {email}")
-                            elif len(results) == 1:
-                                user_id = au.create_user(
-                                    email, new_password, 
-                                    role=dbm.User_State['f_member'],
-                                    family_id=family_id)
-                                if user_id and action == UI_TEXTS['subscribe']:
-                                    success, message = dbm.add_subscriber(email, "By Family Admin", lang=l10n)
-                                    if success:
-                                        st.success(f"✅ Family member {email} subscribed successfully")
-                                        # Use form's key to reset the form
-                                        st.rerun()
-                                    else:
-                                        st.error(f"❌ {message}")
-                                else:
-                                    st.error(f"❌ {fu.get_function_name()}: {UI_TEXTS['family']} {UI_TEXTS['member']} {UI_TEXTS['created']} {UI_TEXTS['failed']}")
-                            else:
-                                st.error(f"❌ {fu.get_function_name()}: {UI_TEXTS['first']}, {UI_TEXTS['join_family_as']} {UI_TEXTS['subscriber']}")
+                            _show_account_errors(
+                                result,
+                                f"{fu.get_function_name()}: {UI_TEXTS['first']}, "
+                                f"{UI_TEXTS['join_family_as']} {UI_TEXTS['subscriber']}",
+                            )
     
     available_tables =  [os.getenv("TBL_MEMBERS", "members"),
                  os.getenv("TBL_RELATIONS", "relations"),
