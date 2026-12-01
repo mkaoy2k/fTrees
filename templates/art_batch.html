@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Articles for family_id {{ family_id }}</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --ink: #1f2933;
+            --muted: #52606d;
+            --line: #d9e2ec;
+            --paper: #f5f7fa;
+            --panel: #ffffff;
+            --accent: #0b6e4f;
+            --accent-ink: #ffffff;
+            --danger: #9b1c1c;
+            --info: #1d4e89;
+            --warn: #8a5a00;
+            --ok: #0b6e4f;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font: 15px/1.45 "Segoe UI", Helvetica, Arial, sans-serif;
+            color: var(--ink);
+            background: var(--paper);
+        }
+        header, main { padding: 1.25rem 1.5rem; }
+        header {
+            background: var(--panel);
+            border-bottom: 1px solid var(--line);
+        }
+        h1 { margin: 0 0 0.25rem; font-size: 1.45rem; }
+        p { margin: 0.35rem 0; }
+        .meta, .help { color: var(--muted); }
+        .help { max-width: 68rem; }
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            align-items: center;
+            margin: 0.75rem 0;
+        }
+        button {
+            font: inherit;
+            border: 1px solid #9aa5b1;
+            background: #fff;
+            color: var(--ink);
+            border-radius: 6px;
+            padding: 0.4rem 0.75rem;
+            cursor: pointer;
+        }
+        button:hover { border-color: #627d98; }
+        button:disabled { cursor: not-allowed; opacity: 0.55; }
+        button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+        button.danger { color: var(--danger); border-color: #e12d39; }
+        .dirty {
+            font-weight: 600;
+            color: var(--warn);
+        }
+        .banner {
+            margin: 0.5rem 0;
+            padding: 0.55rem 0.75rem;
+            border-radius: 6px;
+            background: #fff;
+            border: 1px solid var(--line);
+        }
+        .banner.error { color: var(--danger); border-color: #e12d39; background: #fff5f5; }
+        .banner.info { color: var(--info); border-color: #98c1d9; background: #f0f7fb; }
+        .banner.warning { color: var(--warn); border-color: #f0b429; background: #fffbea; }
+        .banner.success { color: var(--ok); border-color: #3ebd93; background: #f0fff4; }
+        .grid-wrap {
+            overflow-x: auto;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+        }
+        table { border-collapse: collapse; min-width: 100%; }
+        th, td { border-bottom: 1px solid var(--line); padding: 0.35rem 0.45rem; vertical-align: top; text-align: left; }
+        th { font-size: 0.78rem; letter-spacing: 0.02em; color: var(--muted); background: #f0f4f8; position: sticky; top: 0; }
+        input[type="text"], textarea {
+            font: inherit;
+            width: 11rem;
+            padding: 0.3rem 0.4rem;
+            border: 1px solid #bcccdc;
+            border-radius: 4px;
+            background: #fff;
+            color: var(--ink);
+        }
+        textarea { width: 18rem; min-height: 4.5rem; resize: vertical; }
+        input[readonly] { background: #f0f4f8; color: var(--muted); }
+        .select { width: 1.5rem; }
+        .empty { padding: 1rem; color: var(--muted); }
+        code { font-size: 0.92em; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Articles for family_id {{ family_id }}</h1>
+        <p class="meta">Table <code>{{ table_name }}</code> · {{ db_target }} · {{ row_count }} row(s) on this page</p>
+        <p class="help">
+            Edit the cells, then choose Save Changes. Add Record and Delete stay on this page until you save.
+            Delete asks for confirmation, then removes the selected rows here. Refresh loads the family from
+            PostgreSQL again and drops unsaved edits. <code>family_id</code> stays on {{ family_id }}.
+            Changing a cell other than <code>updated_at</code> stamps <code>updated_at</code>.
+            Saving an existing row stores the database clock in <code>updated_at</code>.
+        </p>
+        <p class="help">
+            Categories:
+            {% for category in categories %}<code>{{ category }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
+            <code>is_censored</code>:
+            {% for name, value in states %}<code>{{ name }}={{ value }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
+            Any integer the column accepts can be saved.
+        </p>
+    </header>
+    <main>
+        {% with flashes = get_flashed_messages(with_categories=true) %}
+            {% for category, message in flashes %}
+                <p class="banner {{ category }}" role="alert">{{ message }}</p>
+            {% endfor %}
+        {% endwith %}
+        {% for category, message in messages %}
+            <p class="banner {{ category }}" role="alert">{{ message }}</p>
+        {% endfor %}
+        {% if pending %}
+            <p class="banner warning" role="alert">{{ pending|length }} row(s) will be deleted when you save.</p>
+        {% endif %}
+
+        <form id="editor-form" method="post" action="{{ url_for('edit') }}" autocomplete="off" data-dirty="{{ '1' if dirty else '0' }}" data-family-id="{{ family_id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="baseline" value="{{ baseline_json }}">
+            <input type="hidden" name="pending_delete" value="{{ pending_delete }}">
+            <div class="toolbar">
+                <button type="submit" name="action" value="save" id="save-button" class="primary"{% if not dirty %} disabled{% endif %}>Save Changes</button>
+                <button type="submit" name="action" value="add">Add Record</button>
+                <button type="submit" name="action" value="delete" class="danger" onclick="return confirmDelete()">Delete</button>
+                <button type="submit" name="action" value="refresh">Refresh</button>
+                <span id="dirty-flag" class="dirty"{% if not dirty %} hidden{% endif %}>Unsaved changes</span>
+            </div>
+            <datalist id="article-categories">
+                {% for category in categories %}<option value="{{ category }}"></option>{% endfor %}
+            </datalist>
+            <div class="grid-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th class="select">Select</th>
+                            {% for column in columns %}
+                                <th>{{ column.name }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            <tr>
+                                <td>
+                                    <input type="checkbox" name="selected" value="{{ row['_key'] }}" aria-label="Select row {{ row['id'] or 'new' }}">
+                                    <input type="hidden" name="row_key" value="{{ row['_key'] }}">
+                                </td>
+                                {% for column in columns %}
+                                    {% if column.name == 'id' %}
+                                        <td>{{ row['id'] }}<input type="hidden" name="id-{{ row['_key'] }}" value="{{ row['id'] }}"></td>
+                                    {% elif column.multiline %}
+                                        <td><textarea name="{{ column.name }}-{{ row['_key'] }}">{{ row[column.name] }}</textarea></td>
+                                    {% else %}
+                                        <td><input type="text" name="{{ column.name }}-{{ row['_key'] }}" value="{{ row[column.name] }}"{% if column.readonly %} readonly{% endif %}{% if column.name == 'category' %} list="article-categories"{% endif %}></td>
+                                    {% endif %}
+                                {% endfor %}
+                            </tr>
+                        {% endfor %}
+                        {% if not rows %}
+                            <tr><td class="empty" colspan="{{ columns|length + 1 }}">No articles for this family. Add a record to start.</td></tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </form>
+    </main>
+    <script>
+        function confirmDelete() {
+            var boxes = document.querySelectorAll('input[name="selected"]:checked');
+            if (!boxes.length) {
+                return true;
+            }
+            return window.confirm("Delete " + boxes.length + " selected row(s)?");
+        }
+
+        function splitField(name) {
+            var dash = name.indexOf("-");
+            if (dash < 0) {
+                return null;
+            }
+            return {field: name.slice(0, dash), key: name.slice(dash + 1)};
+        }
+
+        function stampNow() {
+            var now = new Date();
+            function pad(value) { return (value < 10 ? "0" : "") + value; }
+            return now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate())
+                + " " + pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds());
+        }
+
+        var form = document.getElementById("editor-form");
+        var saveButton = document.getElementById("save-button");
+        form.addEventListener("input", function (event) {
+            var target = event.target;
+            if (!target.name || target.name === "selected") {
+                return;
+            }
+            var parts = splitField(target.name);
+            if (!parts || parts.field === "updated_at") {
+                return;
+            }
+            saveButton.disabled = false;
+            form.dataset.dirty = "1";
+            document.getElementById("dirty-flag").hidden = false;
+            document.querySelectorAll(".banner.success").forEach(function (node) {
+                node.hidden = true;
+            });
+            var stamp = form.querySelector('[name="updated_at-' + parts.key + '"]');
+            if (stamp) {
+                stamp.value = stampNow();
+            }
+        });
+    </script>
+</body>
+</html>
