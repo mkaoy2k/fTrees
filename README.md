@@ -220,12 +220,11 @@ python -m unittest discover -s tests -t . -v
 ```text
 fTrees/
 ├── .agents/              # Devin agent skills
-├── .github/              # GitHub configuration
+├── .github/              # GitHub workflows
+│   └── workflows/
 ├── .streamlit/           # Streamlit configuration
 │   └── config.toml       # Streamlit settings
-├── archive/personal-edition/
-│   ├── me.sample.csv     # Retired fictional sample tree
-│   └── template.csv      # Retired CSV template
+├── archive/              # Archived files
 ├── auth_utils.py         # Authentication utilities
 ├── bday.html             # Birthday email template
 ├── case_helpers.py       # Case-form helpers
@@ -244,12 +243,16 @@ fTrees/
 ├── db_utils.py           # Database facade
 ├── docker-compose.yml    # PostgreSQL and the fTrees app
 ├── Dockerfile            # Container image
+├── .dockerignore         # Docker ignore patterns
 ├── editor_paths.py       # CSV/JSON editor path checks
 ├── email_utils.py        # Email functionality
 ├── environment.yaml      # Conda env (uses the lockfile)
+├── family_accounts.py    # Family account operations
+├── family_template.db   # Empty-tree sample (articles only)
 ├── fTrees.py             # Main Streamlit app
 ├── funcUtils.py          # Utility functions
 ├── genesis.py            # Create the admin account
+├── graph_layout.py       # Graph layout utilities
 ├── graph_text.py         # Graph text utilities
 ├── L10N.json             # Localization catalog index
 ├── L10N_CN.json          # Simplified Chinese catalog
@@ -272,11 +275,35 @@ fTrees/
 ├── ops_dbMgmt.py         # Database management operations
 ├── ops_L10N.json         # Operations-server language index (same keys as L10N.json)
 ├── ops_L10N_CN.json      # Operations-server Simplified Chinese (简中, labelled CN)
+├── ops_L10N_DE.json      # Operations-server German
+├── ops_L10N_DK.json      # Operations-server Danish
+├── ops_L10N_ES.json      # Operations-server Spanish
+├── ops_L10N_FR.json      # Operations-server French
+├── ops_L10N_JP.json      # Operations-server Japanese
+├── ops_L10N_KR.json      # Operations-server Korean
+├── ops_L10N_LT.json      # Operations-server Lithuanian
+├── ops_L10N_PL.json      # Operations-server Polish
+├── ops_L10N_TW.json      # Operations-server Traditional Chinese
+├── ops_L10N_US.json      # Operations-server US English
 ├── ops_menu.json         # Operations-server menu
 ├── page_category.json    # Which article categories fill each public page
+├── prod_push.sh          # Production deployment script
 ├── forms.py              # Feedback and contact forms
 ├── static/               # Operations-server CSS
+│   └── main.css
 ├── templates/            # Operations-server pages and email bodies
+│   ├── about.html
+│   ├── art_batch.html
+│   ├── art_batch_login.html
+│   ├── contact.html
+│   ├── email/            # Email templates
+│   ├── faq.html
+│   ├── feedback.html
+│   ├── home.html
+│   ├── layout.html
+│   ├── privacy.html
+│   ├── reset_password.html
+│   └── terms.html
 ├── pages/                # Multipage screens for fTrees.py
 │   ├── 1_usrMgmt.py      # User management
 │   ├── 2_famMgmt.py      # Family management
@@ -296,9 +323,13 @@ fTrees/
 │   └── migrate_sqlite_to_pg.py  # Load a SQLite family.db into PostgreSQL
 ├── tests/                # Unit tests
 │   ├── __init__.py
+│   ├── db_harness.py     # Test database setup
 │   ├── test_access.py    # Access control tests
+│   ├── test_art_http.py  # Article HTTP editor tests
+│   ├── test_dates.py     # Date handling tests
 │   ├── test_db_layer.py  # Database layer tests
 │   ├── test_editor_paths.py # Editor path tests
+│   ├── test_family_accounts.py # Family account tests
 │   ├── test_l10n.py      # Localization tests
 │   ├── test_packaging.py # Packaging tests
 │   ├── test_password_auth.py # Password authentication tests

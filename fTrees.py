@@ -917,13 +917,14 @@ def show_fadmin_content() -> None:
                         if not normalized or not eu.validate_email(normalized):
                             st.error("❌ Please enter a valid email address")
                         elif dbm.remove_subscriber(email):
-                            st.success(f"✅ Family member {email} unsubscribed successfully")
+                            st.session_state.success_message = f"✅ Family member {email} unsubscribed successfully"
+                            st.rerun()
                         else:
                             st.error(f"❌ Failed to unsubscribe {email}")
                     else:
                         result = fa.subscribe_family_member(email, family_id, lang=l10n)
                         if result["ok"]:
-                            st.success(f"✅ Family member {email} subscribed successfully")
+                            st.session_state.success_message = f"✅ Family member {email} subscribed successfully"
                             st.rerun()
                         elif result["reason"] == "not_member":
                             st.error(
