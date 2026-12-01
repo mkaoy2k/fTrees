@@ -111,6 +111,14 @@ Flask's development server (not for production). The listen port is still `OPS_S
 python ops_svr.py --dev --family_id 1   # Flask debugger, not for production
 ```
 
+**4. Article batch editor** on port `8502`. `ops_artHttp.py` is the HTTP form of the optional PyQt editor `ops_artBatch.py`. It edits one family's `articles` rows in the browser and writes them when you choose Save Changes. Flask and waitress serve it, the same stack as FamilyTreesOps, so the page can be tested with Flask's test client. The port sits beside Streamlit on `8501`. This process is not a second Streamlit app.
+
+```bash
+python ops_artHttp.py --family-id 1
+```
+
+Open `http://127.0.0.1:8502` and sign in. Only a platform admin or a family admin can sign in. A family admin sees only `users.family_id`. A platform admin can open any family. `--family-id` is optional. When it is an integer, it is the family a platform admin sees first. A family admin is still limited to their own family. `--port` overrides `ART_HTTP_PORT` (default `8502`). `--host` overrides `ART_HTTP_HOST` (default `127.0.0.1`). `--table` selects the article table (default `TBL_ARTICLES`). `--db` is accepted and ignored. `--dev`, or `ART_HTTP_DEV=1`, runs Flask's debugger instead of waitress. Keep the default bind address unless the network is trusted.
+
 ## How It Works
 
 `fTrees` stores members, relationships, and accounts in PostgreSQL. Family members can add and update records, then query them as tables or as an interactive graph. The three-generation graph is HTML embedded in the page. Each generation is one row, top to bottom, and the page does not export a PNG or SVG.
@@ -259,6 +267,7 @@ fTrees/
 ├── nav.py                # Shared sidebar and role gate
 ├── newsletter_publish.py # Newsletter snapshot and subscriber updates
 ├── ops_artBatch.py       # Optional PyQt article editor (one family)
+├── ops_artHttp.py        # HTTP article batch editor (Flask and waitress, port 8502)
 ├── ops_svr.py            # Public journal server (waitress)
 ├── ops_dbMgmt.py         # Database management operations
 ├── ops_L10N.json         # Operations-server language index (same keys as L10N.json)
@@ -344,6 +353,14 @@ python ops_artBatch.py --family-id 1
 ```
 
 `uv sync --extra qt` installs the same optional extra.
+
+The same batch editor is available in the browser, without PyQt, on port `8502`:
+
+```bash
+python ops_artHttp.py --family-id 1
+```
+
+Open `http://127.0.0.1:8502`. Sign in with a platform admin or a family admin. The password check is the same PBKDF2 check as the Streamlit login. A family member, a wrong password, and an unknown email get the same rejection. A family admin's grid is `users.family_id` even if the request asks for another family. A platform admin uses the Family field to switch; `--family-id` is optional and only chooses that admin's first family. The grid lists one family's `articles` rows. Add Record inserts the same default row as the desktop editor (`title` New Article, `category` News, `l10n` US, `is_censored` 0, `user_id` 0, empty text fields, and timestamps of now). Delete asks for confirmation, then drops the selected rows from the page. Cell edits, new rows, and deletions stay in the browser until Save Changes, which writes them in one PostgreSQL transaction. Refresh reloads the family and discards anything not saved. Every saved row keeps the family id that admin is allowed to edit. Changing a field other than `updated_at` stamps `updated_at`. A change to `updated_at` alone does not enable Save. On an existing row, the database trigger stores the database clock in `updated_at` when the update commits. A new row keeps the timestamps from the page. After a successful save the editor checks that the row count in PostgreSQL matches the rows for that family. `--port` or `ART_HTTP_PORT` sets the listen port (default `8502`). `--host` or `ART_HTTP_HOST` sets the listen address (default `127.0.0.1`).
 
 ### Operations server
 
