@@ -205,6 +205,24 @@ class ArtHttpPureTests(unittest.TestCase):
             ops_artHttp.parse_pending_delete("1,nope")
         self.assertEqual(ops_artHttp.parse_pending_delete("2, 2, 03"), ["2", "3"])
 
+    def test_explicit_save_wins_over_the_enter_sentinel(self):
+        both = ImmutableMultiDict([("action", "implicit"), ("action", "save")])
+        self.assertEqual(ops_artHttp.posted_action(both), "save")
+        self.assertEqual(
+            ops_artHttp.posted_action(ImmutableMultiDict([("action", "implicit")])),
+            "implicit",
+        )
+        self.assertEqual(ops_artHttp.posted_action(ImmutableMultiDict()), "")
+        self.assertEqual(
+            ops_artHttp.checked_row_keys(ImmutableMultiDict([
+                ("selected", "id-3"),
+                ("selected", "nope"),
+                ("selected", "id-3"),
+                ("selected", "new-abcdef0123"),
+            ])),
+            ["id-3", "new-abcdef0123"],
+        )
+
     def test_create_app_rejects_a_bad_table_without_connecting(self):
         with self.assertRaises(ValueError):
             ops_artHttp.create_app(1, "articles;drop")
@@ -423,7 +441,7 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         self.assertEqual(created, updated)
         second = ops_artHttp.build_new_row(self.columns, 1, stamp=created)
         second["title"] = "New Article"
-        saved = self._post("save", [first, second], [])
+        saved = self._post("save", [first, second], [], selected=[first["_key"], second["_key"]])
         self.assertEqual(saved.status_code, 302)
         location = saved.headers["Location"]
         self.assertTrue(location.endswith("/"))
@@ -447,7 +465,7 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         edited["category"] = "Story"
         edited["is_censored"] = "1"
         edited["family_id"] = "99"
-        response = self._post("save", [edited], baseline)
+        response = self._post("save", [edited], baseline, selected=[edited["_key"]])
         self.assertEqual(response.status_code, 302)
         stored = self._rows(1)
         self.assertEqual(len(stored), 1)
@@ -498,16 +516,213 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         self.assertEqual(self._rows(1)[0]["updated_at"], "2020-01-02 03:04:05")
         self.assertEqual(self._rows(1)[0]["title"], "Visible")
 
+    def test_enter_in_a_cell_does_not_save(self):
+        article_id = self._insert(title="Stay")
+        page = self.client.get("/")
+        body = page.get_data(as_text=True)
+        form = body.split('id="editor-form"', 1)[1].split("</form>", 1)[0]
+        self.assertLess(form.find('value="implicit"'), form.find('id="save-button"'))
+        self.assertIn("function blockCellEnter", body)
+        self.assertIn('el.tagName !== "INPUT"', body)
+        self.assertIn('addEventListener("keydown", blockCellEnter)', body)
+        self.assertIn('addEventListener("keypress", blockCellEnter)', body)
+        guard = body.split("function blockCellEnter", 1)[1].split("function splitField", 1)[0]
+        self.assertNotIn("TEXTAREA", guard)
+        self.assertIn("preventDefault", guard)
+        anon = self.app.test_client()
+        login = anon.get("/login").get_data(as_text=True)
+        self.assertNotIn("blockCellEnter", login)
+        self.assertNotIn('value="implicit"', login)
+        self.assertIn('<button type="submit">Sign in</button>', login)
+        self.assertIn('name="password"', login)
+
+        loaded = self._rows(1)
+        baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
+        edited = dict(loaded[0], title="Typed on Enter")
+        implicit = self._post("implicit", [edited], baseline, selected=[edited["_key"]])
+        implicit_body = implicit.get_data(as_text=True)
+        self.assertEqual(implicit.status_code, 200)
+        self.assertIn(ops_artHttp.ENTER_DOES_NOT_SAVE, implicit_body)
+        self.assertIn('value="Typed on Enter"', implicit_body)
+        self.assertEqual(self._rows(1)[0]["title"], "Stay")
+        self.assertEqual(self._rows(1)[0]["id"], str(article_id))
+        self.assertEqual(self._rows(1)[0]["updated_at"], "2020-01-02 03:04:05")
+
+        missing = self._post("", [edited], baseline, selected=[edited["_key"]])
+        self.assertEqual(missing.status_code, 400)
+        self.assertIn("Unknown action", missing.get_data(as_text=True))
+        self.assertEqual(self._rows(1)[0]["title"], "Stay")
+
+        both = self._post(
+            "implicit",
+            [dict(loaded[0], title="Saved explicitly")],
+            baseline,
+            selected=[loaded[0]["_key"]],
+            extra=[("action", "save")],
+        )
+        self.assertEqual(both.status_code, 302)
+        self.assertEqual(self._rows(1)[0]["title"], "Saved explicitly")
+
+    def test_save_writes_only_checked_rows(self):
+        first = self._insert(title="Alpha", content="alpha body")
+        second = self._insert(title="Beta", content="beta body")
+        loaded = self._rows(1)
+        baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
+        edited = []
+        for row, title in zip(loaded, ("Alpha saved", "Beta typed")):
+            edited.append(dict(
+                row,
+                title=title,
+                content=row["content"] + "!",
+                is_censored="1",
+            ))
+        response = self._post("save", edited, baseline, selected=[edited[0]["_key"]])
+        self.assertEqual(response.status_code, 302)
+        follow = self.client.get("/").get_data(as_text=True)
+        self.assertIn("Saved changes for family_id 1.", follow)
+        self.assertIn(ops_artHttp.UNCHECKED_LEFT, follow)
+        stored = {row["id"]: row for row in self._rows(1)}
+        self.assertEqual(stored[str(first)]["title"], "Alpha saved")
+        self.assertEqual(stored[str(first)]["content"], "alpha body!")
+        self.assertEqual(stored[str(first)]["is_censored"], "1")
+        self.assertNotEqual(stored[str(first)]["updated_at"], "2020-01-02 03:04:05")
+        self.assertEqual(stored[str(second)]["title"], "Beta")
+        self.assertEqual(stored[str(second)]["content"], "beta body")
+        self.assertEqual(stored[str(second)]["is_censored"], "0")
+        self.assertEqual(stored[str(second)]["updated_at"], "2020-01-02 03:04:05")
+        self.assertIn('value="Alpha saved"', follow)
+        self.assertIn('value="Beta"', follow)
+        self.assertNotIn('value="Beta typed"', follow)
+
+    def test_save_with_nothing_selected_writes_nothing(self):
+        self._insert(title="Visible")
+        loaded = self._rows(1)
+        baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
+        edited = dict(loaded[0], title="Not selected", content="still local")
+        response = self._post("save", [edited], baseline)
+        body = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(ops_artHttp.NO_SELECTED_CHANGES, body)
+        self.assertIn('value="Not selected"', body)
+        self.assertIn("still local", body)
+        self.assertNotIn(f'name="selected" value="{edited["_key"]}" checked', body)
+        self.assertEqual(self._rows(1)[0]["title"], "Visible")
+        self.assertEqual(self._rows(1)[0]["content"], "body")
+        self.assertEqual(self._rows(1)[0]["updated_at"], "2020-01-02 03:04:05")
+
+        empty = self._post("save", [], [])
+        self.assertEqual(empty.status_code, 200)
+        self.assertIn(ops_artHttp.NO_CHANGES, empty.get_data(as_text=True))
+        self.assertEqual(self._rows(1)[0]["title"], "Visible")
+
+    def test_checking_an_unchanged_row_does_not_save_other_edits(self):
+        self._insert(title="Alpha")
+        self._insert(title="Beta")
+        loaded = self._rows(1)
+        baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
+        rows = [dict(loaded[0]), dict(loaded[1], title="Beta typed")]
+        response = self._post("save", rows, baseline, selected=[loaded[0]["_key"]])
+        body = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(ops_artHttp.NO_SELECTED_CHANGES, body)
+        self.assertIn('value="Beta typed"', body)
+        self.assertIn(f'name="selected" value="{loaded[0]["_key"]}" checked', body)
+        self.assertEqual([row["title"] for row in self._rows(1)], ["Alpha", "Beta"])
+        self.assertEqual(self._rows(1)[1]["updated_at"], "2020-01-02 03:04:05")
+
+    def test_add_checks_the_new_row_and_an_unchecked_new_row_is_not_inserted(self):
+        self._insert(title="Visible")
+        loaded = self._rows(1)
+        baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
+        added = self._post("add", loaded, baseline, selected=[loaded[0]["_key"]])
+        body = added.get_data(as_text=True)
+        self.assertEqual(added.status_code, 200)
+        self.assertEqual(self._rows(1)[0]["title"], "Visible")
+        self.assertIn(f'name="selected" value="{loaded[0]["_key"]}" checked', body)
+        new_keys = [
+            key for key in re.findall(r'name="row_key" value="([^"]+)"', body)
+            if key.startswith("new-")
+        ]
+        self.assertEqual(len(new_keys), 1)
+        new_key = new_keys[0]
+        self.assertIn(f'name="selected" value="{new_key}" checked', body)
+
+        draft = {"_key": new_key, "id": "", "content": "draft body"}
+        for column in self.columns:
+            name = column["name"]
+            if name in ("id", "content"):
+                continue
+            match = re.search(
+                rf'name="{re.escape(name)}-{re.escape(new_key)}" value="([^"]*)"',
+                body,
+            )
+            draft[name] = match.group(1)
+        draft["title"] = "Draft only"
+        held = self._post("save", [loaded[0], draft], baseline, selected=[])
+        self.assertEqual(held.status_code, 200)
+        self.assertIn(ops_artHttp.NO_SELECTED_CHANGES, held.get_data(as_text=True))
+        self.assertIn('value="Draft only"', held.get_data(as_text=True))
+        self.assertEqual([row["title"] for row in self._rows(1)], ["Visible"])
+
+        saved = self._post("save", [loaded[0], draft], baseline, selected=[new_key])
+        self.assertEqual(saved.status_code, 302)
+        stored = self._rows(1)
+        self.assertEqual([row["title"] for row in stored], ["Visible", "Draft only"])
+        self.assertEqual(stored[1]["content"], "draft body")
+        self.assertEqual(stored[0]["updated_at"], "2020-01-02 03:04:05")
+
+    def test_staged_delete_commits_on_save_while_unchecked_edits_stay(self):
+        gone = self._insert(title="Gone soon")
+        stay = self._insert(title="Keep title")
+        loaded = self._rows(1)
+        baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
+        removed = self._post("delete", loaded, baseline, selected=[loaded[0]["_key"]])
+        self.assertEqual(removed.status_code, 200)
+        self.assertIn("1 row(s) will be deleted when you save.", removed.get_data(as_text=True))
+        self.assertEqual(self._rows(1)[0]["title"], "Gone soon")
+        remaining = dict(loaded[1], title="Should not stick")
+        saved = self._post("save", [remaining], baseline, pending=[str(gone)])
+        self.assertEqual(saved.status_code, 302)
+        stored = self._rows(1)
+        self.assertEqual([row["id"] for row in stored], [str(stay)])
+        self.assertEqual(stored[0]["title"], "Keep title")
+        self.assertEqual(stored[0]["updated_at"], "2020-01-02 03:04:05")
+        follow = self.client.get("/").get_data(as_text=True)
+        self.assertIn(ops_artHttp.UNCHECKED_LEFT, follow)
+        self.assertNotIn("Gone soon", follow)
+
+    def test_invalid_unchecked_row_does_not_block_a_checked_save(self):
+        keep = self._insert(title="Keep")
+        change = self._insert(title="Change")
+        loaded = self._rows(1)
+        baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
+        rows = []
+        change_key = None
+        for row in loaded:
+            if row["id"] == str(keep):
+                rows.append(dict(row, title="Bad edit", is_censored="nope"))
+            else:
+                change_key = row["_key"]
+                rows.append(dict(row, title="Changed"))
+        response = self._post("save", rows, baseline, selected=[change_key])
+        self.assertEqual(response.status_code, 302)
+        stored = {row["id"]: row for row in self._rows(1)}
+        self.assertEqual(stored[str(keep)]["title"], "Keep")
+        self.assertEqual(stored[str(keep)]["is_censored"], "0")
+        self.assertEqual(stored[str(keep)]["updated_at"], "2020-01-02 03:04:05")
+        self.assertEqual(stored[str(change)]["title"], "Changed")
+
     def test_invalid_integer_keeps_the_form_and_does_not_write(self):
         self._insert(title="Keep title")
         loaded = self._rows(1)
         baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
         edited = dict(loaded[0], title="Typed but not stored", is_censored="nope")
-        response = self._post("save", [edited], baseline)
+        response = self._post("save", [edited], baseline, selected=[edited["_key"]])
         body = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 400)
         self.assertIn("is_censored must be an integer", body)
         self.assertIn('value="Typed but not stored"', body)
+        self.assertIn(f'name="selected" value="{edited["_key"]}" checked', body)
         self.assertEqual(self._rows(1)[0]["title"], "Keep title")
         self.assertEqual(self._rows(1)[0]["updated_at"], "2020-01-02 03:04:05")
 
@@ -516,7 +731,7 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         other = self._insert(family_id=2, title="Secret other")
         foreign = self._rows(2)
         foreign[0]["title"] = "Stolen"
-        rejected = self._post("save", foreign, [])
+        rejected = self._post("save", foreign, [], selected=[foreign[0]["_key"]])
         self.assertEqual(rejected.status_code, 400)
         self.assertIn(f"Article {other} belongs to family 2, not 1.", rejected.get_data(as_text=True))
         self.assertEqual(self._rows(2)[0]["title"], "Secret other")
@@ -550,7 +765,9 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         new_row = ops_artHttp.build_new_row(self.columns, 1, stamp="2024-05-06 07:08:09")
         new_row["title"] = "Should not land"
         baseline = ops_artHttp.baseline_from_rows(self._rows(1), self.columns)
-        response = self._post("save", [new_row], baseline, pending=[str(article_id)])
+        response = self._post(
+            "save", [new_row], baseline, pending=[str(article_id)], selected=[new_row["_key"]],
+        )
         body = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 400)
         self.assertIn("Save Error:", body)
@@ -655,7 +872,7 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         loaded = self._rows(2)
         baseline = ops_artHttp.baseline_from_rows(loaded, self.columns)
         edited = dict(loaded[0], title="Second edited", family_id="99")
-        saved = self._post("save", [edited], baseline)
+        saved = self._post("save", [edited], baseline, selected=[edited["_key"]])
         self.assertEqual(saved.status_code, 302)
         self.assertEqual(self._rows(2)[0]["title"], "Second edited")
         self.assertEqual(self._rows(2)[0]["family_id"], "2")
@@ -665,7 +882,9 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         added = ops_artHttp.build_new_row(self.columns, 1, stamp="2024-05-06 07:08:09")
         added["title"] = "Born in family 2"
         added["family_id"] = "1"
-        created = self._post("save", [added], [], extra=[("editor_family", "2")])
+        created = self._post(
+            "save", [added], [], extra=[("editor_family", "2")], selected=[added["_key"]],
+        )
         self.assertEqual(created.status_code, 302)
         titles = [row["title"] for row in self._rows(2)]
         self.assertIn("Born in family 2", titles)
@@ -713,6 +932,7 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         foreign[0]["title"] = "Stolen"
         rejected = self._post(
             "save", foreign, [], client=client, extra=[("editor_family", "2")],
+            selected=[foreign[0]["_key"]],
         )
         self.assertEqual(rejected.status_code, 400)
         self.assertIn(f"Article {other} belongs to family 2, not 3.", rejected.get_data(as_text=True))
@@ -723,6 +943,7 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         saved = self._post(
             "save", [planted], [], client=client,
             extra=[("editor_family", "1"), ("family_id", "1")],
+            selected=[planted["_key"]],
         )
         self.assertEqual(saved.status_code, 302)
         self.assertEqual(self._rows(1)[0]["title"], "Other family")
