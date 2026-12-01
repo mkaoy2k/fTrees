@@ -208,7 +208,53 @@ def show_page():
                             else:
                                 st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['delete']} {UI_TEXTS['subscriber']} {email} {UI_TEXTS['failed']}")
     
-        # Create Family Admin/Members
+        # Manage Family Admin/Members
+        with st.container(border=True):
+            st.subheader(f"{UI_TEXTS['family']} {UI_TEXTS['admin']} {UI_TEXTS['or']} {UI_TEXTS['member']} {UI_TEXTS['management']}")
+            
+            # Buttons to view family admins and members
+            btn21, btn22, btn23 = st.columns([5,5,5])
+            info21, info22 = st.columns([18,1])
+            
+            with btn21:
+                if st.button(f"{UI_TEXTS['family']} {UI_TEXTS['admin']}", type="secondary", key="view_family_admin_btn"):
+                    users = dbm.get_users(role=dbm.User_State['f_admin'])
+                    if users:
+                        df = pd.DataFrame(users, columns=users[0].keys())
+                        df = format_timestamps(df, display_timezone())
+                        with info21:
+                            st.info(f"{UI_TEXTS['family']} {UI_TEXTS['admin']} {UI_TEXTS['count']}: {len(users)}")
+                            st.dataframe(df)
+                    else:
+                        with info21:
+                            st.info(f"{UI_TEXTS['family']} {UI_TEXTS['admin']} {UI_TEXTS['not_found']}")
+            
+            with btn22:
+                if st.button(f"{UI_TEXTS['family']} {UI_TEXTS['member']}", type="secondary", key="view_family_member_btn"):
+                    users = dbm.get_users(role=dbm.User_State['f_member'])
+                    if users:
+                        df = pd.DataFrame(users, columns=users[0].keys())
+                        df = format_timestamps(df, display_timezone())
+                        with info21:
+                            st.info(f"{UI_TEXTS['family']} {UI_TEXTS['member']} {UI_TEXTS['count']}: {len(users)}")
+                            st.dataframe(df)
+                    else:
+                        with info21:
+                            st.info(f"{UI_TEXTS['family']} {UI_TEXTS['member']} {UI_TEXTS['not_found']}")
+            
+            with btn23:
+                if st.button(f"{UI_TEXTS['all']} {UI_TEXTS['family']} {UI_TEXTS['members']}", type="secondary", key="view_all_family_users_btn"):
+                    users = dbm.get_users(role='all')
+                    if users:
+                        df = pd.DataFrame(users, columns=users[0].keys())
+                        df = format_timestamps(df, display_timezone())
+                        with info21:
+                            st.info(f"{UI_TEXTS['family']} {UI_TEXTS['members']} {UI_TEXTS['count']}: {len(users)}")
+                            st.dataframe(df)
+                    else:
+                        with info21:
+                            st.info(f"{UI_TEXTS['family']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
+        
         with st.form("create_member_form"):
             st.subheader(f"{UI_TEXTS['create']} {UI_TEXTS['family']} {UI_TEXTS['admin']} {UI_TEXTS['or']} {UI_TEXTS['member']}")
 
@@ -260,7 +306,7 @@ def show_page():
                 )
             if new_password != confirm_password:
                 st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['password_error']}")
-            submitted = st.form_submit_button(f"{UI_TEXTS['submit']}", type="primary")
+            submitted = st.form_submit_button(f"{UI_TEXTS['create']}", type="primary")
             
             if submitted:
                 if not new_email or not new_password or not confirm_password:
@@ -288,17 +334,23 @@ def show_page():
                     else:
                         st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['create']} {UI_TEXTS['family']} {UI_TEXTS['admin']} {UI_TEXTS['or']} {UI_TEXTS['member']} {UI_TEXTS['failed']}")
         
-        with st.expander(f"{UI_TEXTS['danger_zone']}", expanded=False):
-            st.warning(f"⚠️ {UI_TEXTS['cannot_be_undone']}")
-            user_id = st.number_input(f"{UI_TEXTS['user']} {UI_TEXTS['id']}",
-                                  min_value=1,
-                                  max_value=100000,
-                                  value=1)
-            if st.button(f"{UI_TEXTS['delete']} {UI_TEXTS['user']}", type="primary"):
-                if dbm.delete_user(user_id):
-                    st.success(f"✅ {UI_TEXTS['delete']} {UI_TEXTS['user']}: {user_id} {UI_TEXTS['successfully']}")
-                else:
-                    st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['delete']} {UI_TEXTS['user']}: {user_id} {UI_TEXTS['failed']}")
+        # Delete Family Admin/Member section
+        with st.container(border=True):
+            with st.expander(f"{UI_TEXTS['danger_zone']}", expanded=False):
+                st.warning(f"⚠️ {UI_TEXTS['cannot_be_undone']}")
+                col_del1, col_del2 = st.columns([2,1])
+                with col_del1:
+                    delete_user_id = st.number_input(f"{UI_TEXTS['user']} {UI_TEXTS['id']}",
+                                          min_value=1,
+                                          max_value=100000,
+                                          value=1,
+                                          key="delete_family_user_id")
+                with col_del2:
+                    if st.button(f"{UI_TEXTS['delete']} {UI_TEXTS['user']}", type="primary", key="delete_family_user_btn"):
+                        if dbm.delete_user(delete_user_id):
+                            st.success(f"✅ {UI_TEXTS['delete']} {UI_TEXTS['user']}: {delete_user_id} {UI_TEXTS['successfully']}")
+                        else:
+                            st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['delete']} {UI_TEXTS['user']}: {delete_user_id} {UI_TEXTS['failed']}")
     except Exception as err:
         fu.show_user_error(f"❌ {fu.get_function_name()} {UI_TEXTS['user_error']}", err)
     
