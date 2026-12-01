@@ -10,8 +10,10 @@ A family admin is limited to ``users.family_id``. A platform admin can open
 any family. ``--family-id`` is optional: it is the family a platform admin
 sees first. It does not widen a family admin's access.
 
-The grid still matches ``ops_artBatch.py``: add, delete, edit, save in one
-transaction, and refresh. Nothing is written until Save.
+The grid still matches ``ops_artBatch.py`` for add, delete, edit, and
+refresh. Nothing is written until Save Changes is clicked. That write is
+one transaction and includes only the checked rows, plus deletions already
+staged by Delete. Pressing Enter in a cell does not submit the editor.
 
 Launch::
 
@@ -80,6 +82,17 @@ KEY_RE = re.compile(r"^(?:id-\d+|new-[0-9a-f]{8,32})$")
 TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$")
 MISSING_TABLE = "{table} is missing. Start the app once so init_db() creates it."
 NO_SELECTION = "Please select a row to delete."
+NO_CHANGES = "No changes to save."
+NO_SELECTED_CHANGES = (
+    "Nothing was saved. Check the rows you want to write, then choose Save Changes."
+)
+ENTER_DOES_NOT_SAVE = (
+    "Nothing was saved. Pressing Enter in a cell does not write to the database. "
+    "Choose Save Changes to update the selected rows."
+)
+UNCHECKED_LEFT = "Edits on rows that were not checked were left unchanged."
+# First submit button in the editor form. Enter would activate it; it never writes.
+IMPLICIT_ACTION = "implicit"
 SNAPSHOT_ERROR = "Could not read the editor snapshot. Refresh and try again."
 LOGIN_REQUIRED = "Email and password are required."
 LOGIN_LIMITED = "Too many attempts. Try again later."
@@ -487,6 +500,40 @@ def parse_pending_delete(raw):
     return pending
 
 
+def checked_row_keys(form):
+    """Checkbox values that name a grid row. Anything else is ignored."""
+    chosen = []
+    seen = set()
+    for key in form.getlist("selected"):
+        if not KEY_RE.fullmatch(str(key)) or key in seen:
+            continue
+        chosen.append(key)
+        seen.add(key)
+    return chosen
+
+
+def rows_by_keys(rows, keys):
+    """Grid rows whose ``_key`` is in ``keys``, in grid order."""
+    chosen = set(keys)
+    return [row for row in rows if row.get("_key") in chosen]
+
+
+def posted_action(form):
+    """Editor command. An explicit button wins over the Enter sentinel.
+
+    The sentinel is the form's first submit button, so Enter cannot activate
+    Save Changes. A click sends Save, Add, Delete, or Refresh. If a browser
+    also includes the sentinel, the explicit command is the one that runs.
+    """
+    actions = [str(value) for value in form.getlist("action")]
+    for name in ("save", "add", "delete", "refresh"):
+        if name in actions:
+            return name
+    if IMPLICIT_ACTION in actions:
+        return IMPLICIT_ACTION
+    return actions[0] if actions else ""
+
+
 def drop_selected(rows, selected, pending):
     """Remove selected keys from the grid. Saved ids stay pending until Save."""
     chosen = set(selected)
@@ -564,17 +611,8 @@ def _normalize_article_id(raw):
     return int(text)
 
 
-def commit_editor(table, family_id, columns, rows, pending_delete, baseline):
-    """Write the working copy in one transaction and check the row count.
-
-    Returns the desktop editor's count warning, or None when the counts match.
-    Raises EditorError when a value is invalid or a row is outside this family.
-    The caller sees no partial insert, update, or delete.
-    """
-    baseline_by_id = index_baseline(baseline)
-    if not editor_is_dirty(rows, baseline_by_id, pending_delete):
-        return None
-
+def reject_conflicting_rows(rows, pending_delete):
+    """Refuse a grid that lists one id twice, or both keeps and deletes it."""
     seen_ids = set()
     for row in rows:
         ident = str(row.get("id", "")).strip()
@@ -587,6 +625,21 @@ def commit_editor(table, family_id, columns, rows, pending_delete, baseline):
     if overlap:
         listed = ", ".join(sorted(overlap, key=int))
         raise EditorError(f"Article {listed} is both edited and deleted. Refresh and try again.")
+
+
+def commit_editor(table, family_id, columns, rows, pending_delete, baseline):
+    """Write ``rows`` and the staged deletions in one transaction.
+
+    The save action passes only the checked rows. Unchecked rows must be
+    left out by the caller so their posted cells are not written. Staged
+    deletions are still applied. Returns the desktop editor's count warning,
+    or None when the counts match. Raises EditorError when a value is invalid
+    or a row is outside this family. The caller sees no partial write.
+    """
+    baseline_by_id = index_baseline(baseline)
+    if not editor_is_dirty(rows, baseline_by_id, pending_delete):
+        return None
+    reject_conflicting_rows(rows, pending_delete)
 
     prepared = []
     for row in rows:
@@ -891,11 +944,12 @@ def create_app(family_id=None, table_name=None):
 
     def render_editor(
         rows, baseline, pending, messages, status_code=200, columns=None,
-        baseline_raw=None, identity=None, active_family=None,
+        baseline_raw=None, identity=None, active_family=None, selected=None,
     ):
         columns = columns or []
         indexed = index_baseline(baseline)
         dirty = editor_is_dirty(rows, indexed, pending)
+        selected_keys = [] if selected is None else list(selected)
         if baseline_raw is None:
             baseline_raw = json.dumps(baseline, separators=(",", ":"))
         platform = bool(identity and identity["role"] == dbm.User_State["p_admin"])
@@ -914,6 +968,7 @@ def create_app(family_id=None, table_name=None):
             categories=category_choices(),
             states=state_legend(),
             row_count=len(rows),
+            selected_keys=selected_keys,
             platform_admin=platform,
             user_email=identity["email"] if identity else "",
             role_label=role_label(identity["role"]) if identity else "",
@@ -1075,7 +1130,7 @@ def create_app(family_id=None, table_name=None):
 
     @app.post("/")
     def edit():
-        action = request.form.get("action", "")
+        action = posted_action(request.form)
         identity, active_family, problem = scope()
         refused = choose_or_refuse(identity, active_family, problem, action)
         if refused is not None:
@@ -1112,11 +1167,21 @@ def create_app(family_id=None, table_name=None):
                 baseline_raw=raw_baseline, identity=identity, active_family=active_family,
             )
 
+        # Checked rows are the only inserts and updates Save Changes writes.
+        # Add Record checks the new row so the usual Add-then-Save path inserts
+        # it; unchecking the row leaves it on the page and out of PostgreSQL.
+        # Delete has already removed its rows from the grid and listed their
+        # ids in pending_delete, so those deletions still commit when no
+        # checkbox remains. A successful save reloads from PostgreSQL, which
+        # drops unchecked edits from the page. They are not written.
+        selected = checked_row_keys(request.form)
         messages = []
         if action == "add":
-            rows.append(build_new_row(columns, active_family))
+            new_row = build_new_row(columns, active_family)
+            rows.append(new_row)
+            if new_row["_key"] not in selected:
+                selected.append(new_row["_key"])
         elif action == "delete":
-            selected = request.form.getlist("selected")
             if not selected:
                 messages.append(("info", NO_SELECTION))
             else:
@@ -1124,38 +1189,64 @@ def create_app(family_id=None, table_name=None):
                 rows, pending = drop_selected(rows, selected, pending)
                 if (len(rows), len(pending)) == before:
                     messages.append(("info", NO_SELECTION))
+                kept = {row["_key"] for row in rows}
+                selected = [key for key in selected if key in kept]
         elif action == "save":
-            now = timestamp_now()
-            apply_stamps(rows, index_baseline(baseline), active_family, now)
-            if not editor_is_dirty(rows, index_baseline(baseline), pending):
-                messages.append(("info", "No changes to save."))
-                return render_editor(
-                    rows, baseline, pending, messages, 200, columns,
-                    identity=identity, active_family=active_family,
-                )
             try:
-                warning = commit_editor(table, active_family, columns, rows, pending, baseline)
+                reject_conflicting_rows(rows, pending)
             except EditorError as exc:
                 return render_editor(
                     rows, baseline, pending, [("error", str(exc))], 400, columns,
-                    identity=identity, active_family=active_family,
+                    identity=identity, active_family=active_family, selected=selected,
+                )
+            chosen = rows_by_keys(rows, selected)
+            indexed = index_baseline(baseline)
+            for row in rows:
+                row["family_id"] = str(int(active_family))
+            apply_stamps(chosen, indexed, active_family, timestamp_now())
+            if not editor_is_dirty(chosen, indexed, pending):
+                if editor_is_dirty(rows, indexed, []):
+                    messages.append(("info", NO_SELECTED_CHANGES))
+                else:
+                    messages.append(("info", NO_CHANGES))
+                return render_editor(
+                    rows, baseline, pending, messages, 200, columns,
+                    identity=identity, active_family=active_family, selected=selected,
+                )
+            try:
+                warning = commit_editor(
+                    table, active_family, columns, chosen, pending, baseline,
+                )
+            except EditorError as exc:
+                return render_editor(
+                    rows, baseline, pending, [("error", str(exc))], 400, columns,
+                    identity=identity, active_family=active_family, selected=selected,
                 )
             flash(f"Saved changes for family_id {active_family}.", "success")
             if warning:
                 flash(warning, "warning")
                 log.warning(warning)
+            omitted = [row for row in rows if row.get("_key") not in set(selected)]
+            if editor_is_dirty(omitted, indexed, []):
+                flash(UNCHECKED_LEFT, "info")
             return redirect(url_for("index"))
+        elif action == IMPLICIT_ACTION:
+            messages.append(("info", ENTER_DOES_NOT_SAVE))
+            return render_editor(
+                rows, baseline, pending, messages, 200, columns,
+                identity=identity, active_family=active_family, selected=selected,
+            )
         else:
             messages.append(("error", f"Unknown action: {action!r}"))
             return render_editor(
                 rows, baseline, pending, messages, 400, columns,
-                identity=identity, active_family=active_family,
+                identity=identity, active_family=active_family, selected=selected,
             )
 
         apply_stamps(rows, index_baseline(baseline), active_family, timestamp_now())
         return render_editor(
             rows, baseline, pending, messages, 200, columns,
-            identity=identity, active_family=active_family,
+            identity=identity, active_family=active_family, selected=selected,
         )
 
     @app.errorhandler(CSRFError)

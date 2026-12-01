@@ -140,9 +140,14 @@
         {% endif %}
         <p class="meta">Table <code>{{ table_name }}</code> · {{ db_target }} · {{ row_count }} row(s) on this page</p>
         <p class="help">
-            Edit the cells, then choose Save Changes. Add Record and Delete stay on this page until you save.
-            Delete asks for confirmation, then removes the selected rows here. Refresh loads the family from
-            PostgreSQL again and drops unsaved edits.
+            Edit the cells, check the rows to write, then choose Save Changes.
+            Pressing Enter in a cell does not save. Enter in <code>content</code> still starts a new line.
+            Add Record stays on this page and checks the new row, so Save Changes inserts it unless you uncheck it.
+            Delete asks for confirmation, then marks those rows to be removed when you save.
+            Staged deletions are written on Save Changes even when no row is checked.
+            Unchecked rows are not written, even if their cells were edited.
+            A successful save reloads this family from PostgreSQL, so edits you left unchecked leave this page.
+            Refresh does that reload without writing.
             {% if family_id is not none %}<code>family_id</code> stays on {{ family_id }}.{% else %}Open a family to edit its articles.{% endif %}
             Changing a cell other than <code>updated_at</code> stamps <code>updated_at</code>.
             Saving an existing row stores the database clock in <code>updated_at</code>.
@@ -176,6 +181,7 @@
             {% if platform_admin and family_id is not none %}
                 <input type="hidden" name="editor_family" value="{{ family_id }}">
             {% endif %}
+            <button type="submit" name="action" value="implicit" hidden tabindex="-1" aria-hidden="true"></button>
             <div class="toolbar">
                 <button type="submit" name="action" value="save" id="save-button" class="primary"{% if not dirty %} disabled{% endif %}>Save Changes</button>
                 <button type="submit" name="action" value="add">Add Record</button>
@@ -200,7 +206,7 @@
                         {% for row in rows %}
                             <tr>
                                 <td>
-                                    <input type="checkbox" name="selected" value="{{ row['_key'] }}" aria-label="Select row {{ row['id'] or 'new' }}">
+                                    <input type="checkbox" name="selected" value="{{ row['_key'] }}"{% if row['_key'] in selected_keys %} checked{% endif %} aria-label="Select row {{ row['id'] or 'new' }}">
                                     <input type="hidden" name="row_key" value="{{ row['_key'] }}">
                                 </td>
                                 {% for column in columns %}
@@ -232,6 +238,21 @@
             return window.confirm("Delete " + boxes.length + " selected row(s)?");
         }
 
+        function blockCellEnter(event) {
+            if (event.key !== "Enter" && event.keyCode !== 13) {
+                return;
+            }
+            var el = event.target;
+            if (!el || el.tagName !== "INPUT") {
+                return;
+            }
+            var inputType = (el.getAttribute("type") || "text").toLowerCase();
+            if (inputType === "submit" || inputType === "button" || inputType === "reset") {
+                return;
+            }
+            event.preventDefault();
+        }
+
         function splitField(name) {
             var dash = name.indexOf("-");
             if (dash < 0) {
@@ -248,6 +269,16 @@
         }
 
         var form = document.getElementById("editor-form");
+        if (form) {
+            form.addEventListener("keydown", blockCellEnter);
+            form.addEventListener("keypress", blockCellEnter);
+            form.addEventListener("submit", function (event) {
+                var submitter = event.submitter;
+                if (submitter && submitter.value === "implicit") {
+                    event.preventDefault();
+                }
+            });
+        }
         var saveButton = document.getElementById("save-button");
         if (form && saveButton) {
         form.addEventListener("input", function (event) {
