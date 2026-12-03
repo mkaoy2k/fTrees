@@ -4,6 +4,7 @@ A family admin sees and writes only their own family_id. A platform admin
 sees every family, can filter by family_id, and chooses the family_id when
 creating an article. family_id is shown on each row.
 """
+import html
 import importlib.util
 import logging
 import os
@@ -68,11 +69,57 @@ def display_article(article, info):
                 st.write(f"**{key.replace('_', ' ').title()}:** {value}")
 
 
-def _notify(publisher, subject, html, article, review_id, success_text, failure_text):
-    """Email the article's user, or the admin address when the user has none."""
-    user_email = None
-    if article.get("user_id"):
-        user_email = dbm.get_user_email(article["user_id"])
+def _positive_user_id(value):
+    """User id from a PostgreSQL row. Numeric strings count. Bools do not."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        number = int(value.strip())
+        return number if number > 0 else None
+    return None
+
+
+def _article_recipient(article):
+    """Author address for one article dict, or None when it cannot be mailed."""
+    if not isinstance(article, dict):
+        return None
+    user_id = _positive_user_id(article.get("user_id"))
+    if user_id is None:
+        return None
+    email = dbm.get_user_email(user_id)
+    if not isinstance(email, str):
+        return None
+    email = email.strip()
+    return email or None
+
+
+def review_approval_notice(texts, article, review_id, category, ops_svr):
+    """Subject, HTML, and the success and failure lines for an approval."""
+    subject = f"{texts['TICKET']}: {review_id} {texts['APPROVED']}"
+    title = html.escape(str((article or {}).get("title") or ""))
+    category_text = html.escape(str(category))
+    link = html.escape(str(ops_svr), quote=True)
+    body = (
+        f"<p>{html.escape(str(texts['ARTICLE']))} {html.escape(str(texts['APPROVED']))}:</p>"
+        f"<p><strong>{html.escape(str(texts['TITLE']))}:</strong> {title}</p>"
+        f"<p><strong>{html.escape(str(texts['CATEGORY']))}:</strong> {category_text}</p>"
+        f"<p><strong>{html.escape(str(texts['ARTICLE']))} "
+        f"{html.escape(str(texts['ID']))}:</strong> {review_id}</p>"
+        f"<p>{html.escape(str(texts['THANK_YOU']))}!</p>"
+        f"<p>Visit us at: <a href=\"{link}\">FamilyTreesOps</a></p>"
+    )
+    success = (
+        f"{texts['ARTICLE']} {texts['ID']}: {review_id} {texts['CATEGORY']}: {category}"
+    )
+    failure = f"{texts['EMAIL_SENT_FAILED']}. {texts['TICKET']} {texts['ID']}: {review_id}"
+    return subject, body, success, failure
+
+
+def _notify(publisher, subject, html_body, article, review_id, success_text, failure_text):
+    """Email the article's author from the SMTP account, not the signed-in admin."""
+    user_email = _article_recipient(article)
     if not user_email:
         msg = (
             f"{fu.get_function_name()}: {UI_TEXTS['USER']} {UI_TEXTS['EMAIL']} "
@@ -81,14 +128,14 @@ def _notify(publisher, subject, html, article, review_id, success_text, failure_
         log.error(msg)
         st.error(msg)
         return
-    admin_email = st.session_state.get("admin_email") or os.getenv("DB_ADMIN", "")
-    to_emails = [user_email] if user_email else [admin_email]
-    if publisher.publish_email(subject, f"ref: {UI_TEXTS['TICKET']} {UI_TEXTS['ID']}: {review_id}", html, to_emails):
+    plain = f"ref: {UI_TEXTS['TICKET']} {UI_TEXTS['ID']}: {review_id}"
+    if publisher.publish_email(subject, plain, html_body, [user_email]):
         log.info(success_text)
         st.success(success_text)
-    else:
-        log.error(failure_text)
-        st.error(failure_text)
+        return
+    reason = getattr(publisher, "last_error", None) or "smtp-send"
+    log.error("Review notice was not sent. ticket=%s reason=%s", review_id, reason)
+    st.error(f"{failure_text} ({reason})")
 
 
 def _query_kwargs(scope):
@@ -153,12 +200,6 @@ def main():
 
     if "article_id" not in st.session_state:
         st.session_state.article_id = 1
-    if "publisher" not in st.session_state:
-        context = st.session_state.get("app_context") or {}
-        st.session_state.publisher = eu.EmailPublisher(
-            context.get("email_user"),
-            context.get("email_pass"),
-        )
 
     with st.container():
         try:
@@ -337,24 +378,21 @@ def main():
                             category=dbm.Article_Categories[cat_key],
                             **query,
                         ):
-                            subject = f"{UI_TEXTS['TICKET']}: {review_id} {UI_TEXTS['APPROVED']}"
-                            html = (
-                                f"<p>{UI_TEXTS['ARTICLE']} {UI_TEXTS['APPROVED']}:</p>"
-                                f"<p><strong>{UI_TEXTS['TITLE']}:</strong> {article.get('title', '')}</p>"
-                                f"<p><strong>{UI_TEXTS['CATEGORY']}:</strong> {dbm.Article_Categories[cat_key]}</p>"
-                                f"<p><strong>{UI_TEXTS['ARTICLE']} {UI_TEXTS['ID']}:</strong> {review_id}</p>"
-                                f"<p>{UI_TEXTS['THANK_YOU']}!</p>"
-                                f"<p>Visit us at: <a href=\"{ops_svr}\">FamilyTreesOps</a></p>"
-                            )
-                            _notify(
-                                st.session_state.publisher,
-                                subject,
-                                html,
+                            subject, html_body, success_text, failure_text = review_approval_notice(
+                                UI_TEXTS,
                                 article,
                                 review_id,
-                                f"{UI_TEXTS['ARTICLE']} {UI_TEXTS['ID']}: {review_id} "
-                                f"{UI_TEXTS['CATEGORY']}: {dbm.Article_Categories[cat_key]}",
-                                f"{UI_TEXTS['EMAIL_SENT_FAILED']}. {UI_TEXTS['TICKET']} {UI_TEXTS['ID']}: {review_id}",
+                                dbm.Article_Categories[cat_key],
+                                ops_svr,
+                            )
+                            _notify(
+                                eu.configured_publisher(),
+                                subject,
+                                html_body,
+                                article,
+                                review_id,
+                                success_text,
+                                failure_text,
                             )
                         else:
                             st.error(f"{UI_TEXTS['APPROVE']} {UI_TEXTS['FEEDBACK']} {UI_TEXTS['FAILED']}")
@@ -403,7 +441,7 @@ def main():
                             f"<p>Visit us at: <a href=\"{ops_svr}\">FamilyTreesOps</a></p>"
                         )
                         _notify(
-                            st.session_state.publisher,
+                            eu.configured_publisher(),
                             subject,
                             html,
                             article,
@@ -428,10 +466,13 @@ def main():
             st.exception(exc)
 
 
-cu.init_session_state()
-cu.apply_ui_preferences()
-UI_TEXTS = _ops_texts()
+# Streamlit executes this file as __main__. Importing it for tests does not
+# open the database or draw the page.
+if __name__ == "__main__":
+    cu.init_session_state()
+    cu.apply_ui_preferences()
+    UI_TEXTS = _ops_texts()
 
-require_role(dbm.User_State["p_admin"], dbm.User_State["f_admin"])
-render_sidebar()
-main()
+    require_role(dbm.User_State["p_admin"], dbm.User_State["f_admin"])
+    render_sidebar()
+    main()

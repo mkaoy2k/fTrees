@@ -8,7 +8,6 @@ import html
 
 import streamlit as st
 
-import context_utils as cu
 import db_utils as dbm
 import funcUtils as fu
 
@@ -115,7 +114,6 @@ def _email_banner():
         f"{safe}</p></div>",
         unsafe_allow_html=True,
     )
-    cu.update_context({"email_user": email})
 
 
 def render_sidebar():
