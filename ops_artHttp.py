@@ -31,6 +31,7 @@ import os
 import re
 import uuid
 
+from dotenv import load_dotenv
 from flask import Flask, flash, g, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
@@ -105,6 +106,13 @@ NO_FAMILY = "This family admin account has no family_id."
 AUTH_REQUIRED = "Authentication required."
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
+# The repository .env, beside this file. A relative load_dotenv() misses it
+# when the process was not started from the application root. Existing
+# variables are left in place, matching the other servers.
+load_dotenv(os.path.join(_ROOT, ".env"))
+
+# Document title and page heading. RELEASE is appended only when it is set.
+EDITOR_TITLE = "FamilyTrees Article Editor"
 
 
 class EditorError(Exception):
@@ -129,6 +137,18 @@ def configure_logging():
 
 def _env_truthy(name):
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def article_editor_title():
+    """Document title and heading for the article editor pages.
+
+    ``RELEASE`` is appended when it is set and not blank. An unset, empty,
+    or whitespace-only value is left off so the title has no trailing space.
+    """
+    release = str(os.getenv("RELEASE", "") or "").strip()
+    if not release:
+        return EDITOR_TITLE
+    return f"{EDITOR_TITLE} {release}"
 
 
 def validate_table_name(table_name):
@@ -941,6 +961,10 @@ def create_app(family_id=None, table_name=None):
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["FAMILY_ID"] = default_family
     app.config["ARTICLE_TABLE"] = table
+
+    @app.context_processor
+    def inject_editor_title():
+        return {"editor_title": article_editor_title()}
 
     def render_editor(
         rows, baseline, pending, messages, status_code=200, columns=None,

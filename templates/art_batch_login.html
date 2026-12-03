@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
-    <title>Sign in · Article editor</title>
+    <title>{{ editor_title }}</title>
     <style>
         :root {
             color-scheme: light;
@@ -67,7 +67,7 @@
             <p class="banner {{ category }}" role="alert">{{ message }}</p>
         {% endfor %}
         <form method="post" action="{{ url_for('login') }}" autocomplete="off">
-            <h1>Article editor</h1>
+            <h1>{{ editor_title }}</h1>
             <p>Sign in with a platform admin or family admin account.</p>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label for="email">Email</label>
