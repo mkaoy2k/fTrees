@@ -232,6 +232,45 @@ class ArtHttpPureTests(unittest.TestCase):
         self.assertIsNone(opened.config["FAMILY_ID"])
         self.assertIsNone(ops_artHttp.create_app(None).config["FAMILY_ID"])
 
+    def test_article_editor_title_appends_release_when_set(self):
+        with patch.dict(os.environ, {"RELEASE": "3.0"}, clear=False):
+            self.assertEqual(
+                ops_artHttp.article_editor_title(),
+                "FamilyTrees Article Editor 3.0",
+            )
+        with patch.dict(os.environ, {"RELEASE": "v3.0"}, clear=False):
+            self.assertEqual(
+                ops_artHttp.article_editor_title(),
+                "FamilyTrees Article Editor v3.0",
+            )
+
+    def test_article_editor_title_omits_a_blank_release(self):
+        removed = {key: value for key, value in os.environ.items() if key != "RELEASE"}
+        with patch.dict(os.environ, removed, clear=True):
+            self.assertEqual(ops_artHttp.article_editor_title(), "FamilyTrees Article Editor")
+        for blank in ("", "   ", "\t"):
+            with patch.dict(os.environ, {"RELEASE": blank}, clear=False):
+                self.assertEqual(
+                    ops_artHttp.article_editor_title(),
+                    "FamilyTrees Article Editor",
+                )
+
+    def test_login_page_title_and_heading_follow_release(self):
+        app = ops_artHttp.create_app(1)
+        app.config["TESTING"] = True
+        client = app.test_client()
+        with patch.dict(os.environ, {"RELEASE": "v3.0"}, clear=False):
+            titled = client.get("/login").get_data(as_text=True)
+        self.assertIn("<title>FamilyTrees Article Editor v3.0</title>", titled)
+        self.assertIn("<h1>FamilyTrees Article Editor v3.0</h1>", titled)
+        self.assertNotIn("Article editor", titled)
+        with patch.dict(os.environ, {"RELEASE": ""}, clear=False):
+            blank = client.get("/login").get_data(as_text=True)
+        self.assertIn("<title>FamilyTrees Article Editor</title>", blank)
+        self.assertIn("<h1>FamilyTrees Article Editor</h1>", blank)
+        self.assertNotIn("FamilyTrees Article Editor ", blank)
+        self.assertNotIn("Article editor", blank)
+
     def test_docs_describe_how_to_launch_on_8502(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         sample = (ROOT / "template.env.txt").read_text(encoding="utf-8")
@@ -244,6 +283,8 @@ class ArtHttpPureTests(unittest.TestCase):
         self.assertIn("ART_HTTP_HOST=127.0.0.1", sample)
         self.assertIn("ART_HTTP_PORT=8502", sample)
         self.assertIn("OPS_SVR=http://127.0.0.1:5566", sample)
+        source = (ROOT / "ops_artHttp.py").read_text(encoding="utf-8")
+        self.assertIn('load_dotenv(os.path.join(_ROOT, ".env"))', source)
 
 
 class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
@@ -362,6 +403,19 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         self.assertIn("selected row(s)?", body)
         self.assertIn("pending=0", body)
         self.assertIn("approved=1", body)
+
+    def test_editor_page_title_and_heading_follow_release(self):
+        with patch.dict(os.environ, {"RELEASE": "3.0"}, clear=False):
+            titled = self.client.get("/").get_data(as_text=True)
+        self.assertIn("<title>FamilyTrees Article Editor 3.0</title>", titled)
+        self.assertIn("<h1>FamilyTrees Article Editor 3.0</h1>", titled)
+        self.assertIn("Articles for family_id 1", titled)
+        with patch.dict(os.environ, {"RELEASE": ""}, clear=False):
+            blank = self.client.get("/").get_data(as_text=True)
+        self.assertIn("<title>FamilyTrees Article Editor</title>", blank)
+        self.assertIn("<h1>FamilyTrees Article Editor</h1>", blank)
+        self.assertNotIn("FamilyTrees Article Editor ", blank)
+        self.assertIn("Articles for family_id 1", blank)
 
     def test_missing_table_and_missing_family_column(self):
         missing = ops_artHttp.create_app(1, "not_articles")
