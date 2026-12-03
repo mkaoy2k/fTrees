@@ -7,15 +7,21 @@ import ssl
 import time
 import logging
 from typing import List, Optional
+from email.charset import BASE64, Charset
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.policy import SMTP as SMTP_POLICY
+from email.utils import formatdate
 from email import encoders
 from dotenv import load_dotenv
 from flask import render_template, url_for
 from flask_mail import Message
 
-load_dotenv()
+# The mail account lives beside this file. A Streamlit page's working
+# directory is not always the application root, and load_dotenv() without
+# a path would miss it.
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 # Configure logging
 log = logging.getLogger(__name__)
@@ -44,6 +50,137 @@ class Config:
     APP_NAME = os.getenv('APP_NAME', 'FamilyTreesPE')
     OPS_URL = os.getenv('OPS_URL', 'http://localhost:5566')
 
+
+def _redact_secrets(text, password=None):
+    """Remove SMTP passwords from a log line. Empty secrets are left alone."""
+    redacted = str(text)
+    secrets = []
+    for raw in (password, Config.MAIL_PASSWORD, os.getenv("MAIL_PASSWORD")):
+        if isinstance(raw, str) and raw and raw not in secrets:
+            secrets.append(raw)
+    for secret in secrets:
+        redacted = redacted.replace(secret, "***")
+    return redacted
+
+
+def _sender_domain(address):
+    if not isinstance(address, str) or "@" not in address:
+        return "missing"
+    return address.rsplit("@", 1)[-1]
+
+
+def _text_part(payload, subtype):
+    """A UTF-8 body that stays 7-bit on the wire.
+
+    Importing Flask-Mail registers the utf-8 charset with no body
+    encoding. A plain ``MIMEText`` is then written as raw 8bit, and
+    ``smtplib`` raises ``UnicodeEncodeError`` for any non-ASCII body.
+    Approval mail is built from the Traditional Chinese catalog, so that
+    failure is the red banner on the review page.
+    """
+    charset = Charset("utf-8")
+    charset.body_encoding = BASE64
+    text = payload if isinstance(payload, str) else ""
+    return MIMEText(text, subtype, charset)
+
+
+def _clean_recipients(recipients):
+    """A list of stripped addresses, or None when any entry is unusable."""
+    if not recipients:
+        return None
+    cleaned = []
+    for item in recipients:
+        if not isinstance(item, str) or not item.strip():
+            return None
+        cleaned.append(item.strip())
+    return cleaned
+
+
+def _smtp_failure_code(exc):
+    """Short token for a send failure. Safe to show in the admin UI."""
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return "smtp-auth"
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return "smtp-recipients"
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return "smtp-sender"
+    if isinstance(exc, ssl.SSLError):
+        return "smtp-tls"
+    if isinstance(exc, (socket.timeout, TimeoutError)):
+        return "smtp-timeout"
+    if isinstance(exc, OSError):
+        return "smtp-connect"
+    if isinstance(exc, smtplib.SMTPException):
+        return "smtp-send"
+    return "message"
+
+
+def _smtp_security():
+    """``starttls``, ``ssl``, or ``plain``.
+
+    ``MAIL_USE_TLS`` selects STARTTLS (typically port 587). Otherwise
+    ``MAIL_USE_SSL`` selects implicit SSL (typically port 465). When both
+    are set, port 587 is STARTTLS and every other port is SSL. Both flags
+    off is a plain connection, for a local capture server.
+    """
+    use_tls = bool(Config.MAIL_USE_TLS)
+    use_ssl = bool(Config.MAIL_USE_SSL)
+    if use_tls and not use_ssl:
+        return "starttls"
+    if use_ssl and not use_tls:
+        return "ssl"
+    if use_tls and use_ssl:
+        try:
+            port = int(Config.MAIL_PORT)
+        except (TypeError, ValueError):
+            port = 465
+        return "starttls" if port == 587 else "ssl"
+    return "plain"
+
+
+def _connect_smtp():
+    """Open the configured SMTP connection. Caller closes it."""
+    try:
+        timeout = float(Config.MAIL_TIMEOUT)
+    except (TypeError, ValueError):
+        timeout = 30
+    server = Config.MAIL_SERVER or "smtp.gmail.com"
+    try:
+        port = int(Config.MAIL_PORT)
+    except (TypeError, ValueError):
+        port = 465
+    mode = _smtp_security()
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    if mode == "ssl":
+        client = smtplib.SMTP_SSL(server, port, timeout=timeout, context=context)
+        return client, mode, server, port
+    client = smtplib.SMTP(server, port, timeout=timeout)
+    try:
+        if mode == "starttls":
+            client.ehlo()
+            client.starttls(context=context)
+            client.ehlo()
+    except Exception:
+        try:
+            client.close()
+        except Exception:
+            pass
+        raise
+    return client, mode, server, port
+
+
+def configured_publisher():
+    """SMTP publisher for ``MAIL_USERNAME`` / ``MAIL_PASSWORD``.
+
+    The signed-in admin address is not this account. Article review used to
+    log in as that person, with the mail password, and the server refused it.
+    """
+    username = Config.MAIL_USERNAME if isinstance(Config.MAIL_USERNAME, str) else ""
+    password = Config.MAIL_PASSWORD if isinstance(Config.MAIL_PASSWORD, str) else ""
+    return EmailPublisher(username.strip(), password.strip())
+
+
 class EmailPublisher:
     """
     Email Publisher class to handle the creation and 
@@ -60,6 +197,8 @@ class EmailPublisher:
         """
         self.email_sender = email_sender
         self.email_password = email_password
+        # Stable token for the UI. Never a password or a server response.
+        self.last_error = None
         
     def _create_email(self, 
         subject: str, 
@@ -81,23 +220,17 @@ class EmailPublisher:
         Returns:
             MIMEMultipart: The created email message object.
         """
-        # Create the root message
-        msg = MIMEMultipart('mixed')
-        msg['From'] = self.email_sender
-        msg['To'] = ", ".join(recipients)
-        msg['Subject'] = subject
-        msg.preamble = 'This is a multi-part message in MIME format.'
+        # SMTP policy folds non-ASCII headers. The text parts force base64
+        # because Flask-Mail's charset table would otherwise leave them 8bit.
+        msg = MIMEMultipart("mixed", policy=SMTP_POLICY)
+        msg["From"] = self.email_sender
+        msg["To"] = ", ".join(recipients)
+        msg["Subject"] = subject
+        msg.preamble = "This is a multi-part message in MIME format."
 
-        # Create the alternative part for text and HTML
-        msg_alternative = MIMEMultipart('alternative')
-        
-        # Add text part
-        part1 = MIMEText(text, 'plain')
-        msg_alternative.attach(part1)
-        
-        # Add HTML part
-        part2 = MIMEText(html, 'html')
-        msg_alternative.attach(part2)
+        msg_alternative = MIMEMultipart("alternative", policy=SMTP_POLICY)
+        msg_alternative.attach(_text_part(text, "plain"))
+        msg_alternative.attach(_text_part(html, "html"))
         
         # Attach the alternative part to the root message
         msg.attach(msg_alternative)
@@ -121,47 +254,99 @@ class EmailPublisher:
         return msg
 
     def publish_email(self, subject: str, text: str, html: str,
-                      recipients: List[str] = [],
+                      recipients: Optional[List[str]] = None,
                       attached_file: Optional[str] = None):
         """
-        Send email to multiple recipients
-        
+        Send email to multiple recipients.
+
+        Login and the From address are this publisher's SMTP account
+        (``MAIL_USERNAME`` / ``MAIL_PASSWORD``). Implicit SSL is used when
+        ``MAIL_USE_SSL`` is set, and STARTTLS when ``MAIL_USE_TLS`` is set.
+        Failures return False and set ``last_error`` to a short token
+        (``missing-credentials``, ``smtp-auth``, ``smtp-tls``, ``smtp-connect``,
+        ``smtp-timeout``, ``smtp-recipients``, ``smtp-sender``, ``smtp-send``,
+        ``bad-recipient``, ``message``). The log line names that token, the
+        server, the port, and the sender's domain. Password text is removed
+        from the logged detail.
+
         Args:
             subject (str): The subject of the email.
             text (str): The plain text content of the email.
             html (str): The HTML content of the email.
             recipients (List[str]): List of recipient email addresses.
-            
+
         Returns:
             bool: True if the email was sent successfully, False otherwise.
         """
-        try:
-            # Create email message object
-            msg = self._create_email(subject, text, html, 
-                            recipients, attached_file)
-            
-            # Create secure SSL connection
-            context = ssl.create_default_context()
-            context.load_default_certs()
-            context.minimum_version = ssl.TLSVersion.TLSv1_2
-            
-            # Send email
-            with smtplib.SMTP_SSL(Config.MAIL_SERVER, Config.MAIL_PORT, context=context) as smtp:
-                try:
-                    smtp.login(self.email_sender, self.email_password)
-                    smtp.sendmail(self.email_sender, 
-                        recipients, 
-                        msg.as_string())
-                    return True
-                except smtplib.SMTPAuthenticationError as e:
-                    log.error(f'publish_email(): Login failed: {str(e)}')
-                    return False
-                except Exception as e:
-                    log.error(f'publish_email(): Error sending email: {str(e)}')
-                    return False
-        except Exception as e:
-            log.error(f'publish_email(): General error: {str(e)}')
+        self.last_error = None
+        cleaned = _clean_recipients(recipients)
+        if cleaned is None:
+            self.last_error = "bad-recipient"
+            log.error("publish_email failed reason=bad-recipient")
             return False
+        sender = self.email_sender.strip() if isinstance(self.email_sender, str) else ""
+        password = self.email_password.strip() if isinstance(self.email_password, str) else ""
+        if not sender or not password:
+            self.last_error = "missing-credentials"
+            log.error(
+                "publish_email failed reason=missing-credentials server=%s port=%s "
+                "(set MAIL_USERNAME and MAIL_PASSWORD; the signed-in admin is not the SMTP account)",
+                Config.MAIL_SERVER,
+                Config.MAIL_PORT,
+            )
+            return False
+
+        if not isinstance(subject, str):
+            subject = "" if subject is None else str(subject)
+        subject = subject.replace("\r", " ").replace("\n", " ")
+        if not isinstance(text, str):
+            text = "" if text is None else str(text)
+        if not isinstance(html, str):
+            html = "" if html is None else str(html)
+
+        client = None
+        mode = "unknown"
+        server = Config.MAIL_SERVER
+        port = Config.MAIL_PORT
+        try:
+            msg = self._create_email(subject, text, html, cleaned, attached_file)
+            if "Date" not in msg:
+                msg["Date"] = formatdate(localtime=True)
+            try:
+                payload = msg.as_bytes()
+                payload.decode("ascii")
+            except UnicodeError as exc:
+                self.last_error = "message"
+                log.error(
+                    "publish_email failed reason=message detail=%s",
+                    _redact_secrets(f"{type(exc).__name__}: {exc}", password),
+                )
+                return False
+            client, mode, server, port = _connect_smtp()
+            client.login(sender, password)
+            client.sendmail(sender, cleaned, payload)
+            return True
+        except Exception as exc:
+            self.last_error = _smtp_failure_code(exc)
+            log.error(
+                "publish_email failed reason=%s mode=%s server=%s port=%s sender_domain=%s detail=%s",
+                self.last_error,
+                mode,
+                server,
+                port,
+                _sender_domain(sender),
+                _redact_secrets(f"{type(exc).__name__}: {exc}", password),
+            )
+            return False
+        finally:
+            if client is not None:
+                try:
+                    client.quit()
+                except Exception:
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
 
 def validate_email(email):
     """

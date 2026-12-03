@@ -127,7 +127,7 @@ def birthday_of_the_month_page():
             stored = st.session_state.get("birthday_query") or {}
             everyone = stored.get("members") or []
             label = stored.get("label") or selected_label
-            publisher = eu.EmailPublisher(eu.Config.MAIL_USERNAME, eu.Config.MAIL_PASSWORD)
+            publisher = eu.configured_publisher()
             recipients = [m.get('email') for m in everyone if m.get('email')]
             if not recipients:
                 st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['email']} {UI_TEXTS['not_found']}")
@@ -144,14 +144,22 @@ def birthday_of_the_month_page():
             html_content = open(card_file, 'r').read()
             # st.iframe always shows a scrollbar when the card is taller than the frame.
             st.iframe(html_content, width="stretch", height=500, alt="Birthday card")
-            publisher.publish_email(
+            sent = publisher.publish_email(
                 subject=f"🎉 Happy Birthday Celebrations - {label} {datetime.now().year}",
                 text=text_content,
                 html=html_content,
                 attached_file=card_file,
                 recipients=recipients
             )
-            st.success(f"✅ {UI_TEXTS['birthday']} {UI_TEXTS['list']} {UI_TEXTS['published']}  {UI_TEXTS['count']}: {len(recipients)}")
+            if sent:
+                st.success(
+                    f"✅ {UI_TEXTS['birthday']} {UI_TEXTS['list']} {UI_TEXTS['published']}  "
+                    f"{UI_TEXTS['count']}: {len(recipients)}"
+                )
+            else:
+                reason = getattr(publisher, "last_error", None) or "smtp-send"
+                log.error("Birthday mail was not sent. reason=%s", reason)
+                st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['email']} {UI_TEXTS['failed']} ({reason})")
 
         def on_download():
             try:

@@ -115,12 +115,12 @@ def _send_reset_if_registered(email):
             <p>Regards,<br>{app_name} Team</p>
         </div>
         """
-        publisher = eu.EmailPublisher(
-            email_sender=eu.Config.MAIL_USERNAME,
-            email_password=eu.Config.MAIL_PASSWORD,
-        )
+        publisher = eu.configured_publisher()
         if not publisher.publish_email(subject, text, html_body, [email]):
-            log.error("Password reset email was not sent")
+            log.error(
+                "Password reset email was not sent (%s)",
+                getattr(publisher, "last_error", None) or "smtp-send",
+            )
     except Exception:
         log.error("Password reset request failed", exc_info=True)
 
