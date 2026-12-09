@@ -987,12 +987,21 @@ def update_member_page() -> None:
     # Initialize member in session state if not exists
     if 'current_member' not in st.session_state:
         st.session_state.current_member = None
+    if 'searched_member_id' not in st.session_state:
+        st.session_state.searched_member_id = None
+
+    # Clear session state if member_id in input field changed from the searched member
+    if (st.session_state.searched_member_id is not None and
+        member_id != st.session_state.searched_member_id):
+        st.session_state.current_member = None
+        st.session_state.searched_member_id = None
     
     # Handle Get Member button click
     if st.button(f"{UI_TEXTS['search']} {UI_TEXTS['member']}", type="primary"):
         if member_id:
             # Get member data and store in session state
             st.session_state.current_member = dbm.get_member(member_id)
+            st.session_state.searched_member_id = member_id
             if not st.session_state.current_member:
                 st.session_state.update_message = f"⚠️ {fu.get_function_name()} {UI_TEXTS['member']} {UI_TEXTS['id']} {UI_TEXTS['not_found']}: {member_id}"
                 st.rerun()
@@ -1003,7 +1012,9 @@ def update_member_page() -> None:
     # Display the form if we have member data
     if st.session_state.current_member:
         member = st.session_state.current_member
-        with st.form(f"update_form_{member_id}"):
+        # Use the actual member ID from the data, not the input field
+        actual_member_id = member.get('id')
+        with st.form(f"update_form_{actual_member_id}"):
             st.subheader(f"{UI_TEXTS['update']} {UI_TEXTS['member']} {UI_TEXTS['form']}")
             
             # Three-column layout for better organization
@@ -1015,13 +1026,13 @@ def update_member_page() -> None:
                 name = st.text_input(
                     f"{UI_TEXTS['name']}*",
                     member.get('name', ''),
-                    key=f"update_name_{member_id}_2"
+                    key=f"update_name_{actual_member_id}_2"
                 )
-                
+
                 alias = st.text_input(
                     f"{UI_TEXTS['alias']}",
                     member.get('alias', ''),
-                    key=f"update_alias_{member_id}_2"
+                    key=f"update_alias_{actual_member_id}_2"
                 )
                 
                 # Gender selection with proper value mapping
@@ -1039,7 +1050,8 @@ def update_member_page() -> None:
                 sex = st.selectbox(
                     f"{UI_TEXTS['sex']}*",
                     gender_options,
-                    index=current_index
+                    index=current_index,
+                    key=f"update_sex_{actual_member_id}"
                 )
                 
                 # Get the corresponding value from our values list
@@ -1059,19 +1071,19 @@ def update_member_page() -> None:
                     f"{UI_TEXTS['born']} (YYYY, YYYY-MM, or YYYY-MM-DD)",
                     value=dbm.form_date_value(member.get("born"), member.get("born_date_precision")),
                     help="Leave blank when the birth date is unknown",
-                    key=f"update_born_{member_id}"
+                    key=f"update_born_{actual_member_id}"
                 )
                 born_precision = st.selectbox(
                     f"{UI_TEXTS['born']} {UI_TEXTS['date_precision']}",
                     born_precision_options,
                     index=born_precision_index,
                     format_func=lambda code: UI_TEXTS.get(f"precision_{code}", code),
-                    key=f"update_born_precision_{member_id}",
+                    key=f"update_born_precision_{actual_member_id}",
                 )
                 is_deceased = st.checkbox(
                     UI_TEXTS['died'],
                     value=bool(member.get("is_deceased")),
-                    key=f"update_deceased_{member_id}",
+                    key=f"update_deceased_{actual_member_id}",
                 )
                 death_precision_options = list(dbm.DATE_PRECISIONS)
                 death_precision_value = member.get("death_date_precision") or "unknown"
@@ -1084,14 +1096,14 @@ def update_member_page() -> None:
                     f"{UI_TEXTS['died']} (YYYY, YYYY-MM, or YYYY-MM-DD)",
                     value=dbm.form_date_value(member.get("death_date"), member.get("death_date_precision")),
                     help="Leave blank when deceased but the date is unknown",
-                    key=f"update_died_{member_id}"
+                    key=f"update_died_{actual_member_id}"
                 )
                 death_precision = st.selectbox(
                     f"{UI_TEXTS['died']} {UI_TEXTS['date_precision']}",
                     death_precision_options,
                     index=death_precision_index,
                     format_func=lambda code: UI_TEXTS.get(f"precision_{code}", code),
-                    key=f"update_death_precision_{member_id}",
+                    key=f"update_death_precision_{actual_member_id}",
                 )
                 
                 family_id = st.number_input(
@@ -1121,7 +1133,8 @@ def update_member_page() -> None:
                 st.subheader(f"{UI_TEXTS['contact']} & {UI_TEXTS['relation']}")
                 email = st.text_input(
                     "Email",
-                    member.get('email', '')
+                    member.get('email', ''),
+                    key=f"update_email_{actual_member_id}"
                 )
                 
                 may_edit_links = can_manage_member_links(
@@ -1138,7 +1151,7 @@ def update_member_page() -> None:
                             "media_invalid_url",
                             "Enter a full http or https address, or leave the field blank.",
                         ),
-                        key=f"update_url_{member_id}",
+                        key=f"update_url_{actual_member_id}",
                     )
                 else:
                     url = None
