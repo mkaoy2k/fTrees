@@ -31,6 +31,20 @@ def _csv_fk(value):
         return nullable_fk(value.strip())
     return nullable_fk(value)
 
+
+def _imported_member_url(url):
+    """Keep a real imported link. A bad or placeholder value becomes no link.
+
+    The member is still imported. ``insert_member`` stores the primary link
+    and a matching media row.
+    """
+    from media_urls import InvalidMemberURL, normalize_member_url
+    try:
+        return normalize_member_url(url)
+    except InvalidMemberURL:
+        log.warning("Imported member URL is not http(s); storing no link")
+        return None
+
 def _apply_imported_member_links(conn, member_id, dad_id, mom_id, family_id, errors, index, name):
     """Point a just-imported member at parents and a family, when those rows exist."""
     table = quote_ident(db_tables["members"])
@@ -215,7 +229,7 @@ def import_members(members: List[Dict[str, Any]]) -> Dict[str, Any]:
                     'gen_order': int(member['gen_order']) if member['gen_order'] and str(member['gen_order']).strip() else 0,
                     'alias': member.get('alias'),
                     'email': member.get('email'),
-                    'url': member.get('url'),
+                    'url': _imported_member_url(member.get('url')),
                     'died': member.get('died'),
                     'dad_id': None,
                     'mom_id': None,

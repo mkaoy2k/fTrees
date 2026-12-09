@@ -99,6 +99,13 @@ from db_members import (
     get_children,
     get_parents,
 )
+from db_media import (
+    add_member_media,
+    delete_member_media,
+    list_member_media,
+    load_media_grid,
+    move_member_media,
+)
 from db_relations import (
     add_related_member,
     update_related_member,
@@ -217,6 +224,11 @@ __all__ = [
     "get_members_when_alive",
     "get_children",
     "get_parents",
+    "add_member_media",
+    "delete_member_media",
+    "list_member_media",
+    "load_media_grid",
+    "move_member_media",
     "add_related_member",
     "update_related_member",
     "get_relations_by_id",

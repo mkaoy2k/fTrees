@@ -10,7 +10,10 @@ import context_utils as cu
 import auth_utils as au
 import streamlit as st
 import db_utils as dbm
+import member_links_ui as links_ui
 from fTrees import search_members_page
+from media_grid import can_manage_member_links
+from media_urls import InvalidMemberURL
 from nav import render_sidebar, require_role
 import pandas as pd
 from datetime import date
@@ -899,8 +902,13 @@ def add_member_page() -> None:
                 st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['password_error']}") 
                 return
             url = st.text_input(
-                f"{UI_TEXTS['add']} {UI_TEXTS['url']}", 
-                "", 
+                f"{UI_TEXTS['add']} {UI_TEXTS['url']}",
+                "",
+                placeholder="https://example.com",
+                help=UI_TEXTS.get(
+                    "media_invalid_url",
+                    "Enter a full http or https address, or leave the field blank.",
+                ),
                 key="add_url_2")
         
         submitted = st.form_submit_button(UI_TEXTS["submit"], type="primary")
@@ -909,6 +917,14 @@ def add_member_page() -> None:
             # Validate required fields
             if not name or not gen_order:
                 st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['field']} {UI_TEXTS['required']}")
+                return
+            try:
+                clean_url = links_ui.clean_member_url(url)
+            except InvalidMemberURL:
+                st.error(UI_TEXTS.get(
+                    "media_invalid_url",
+                    "Enter a full http or https address, or leave the field blank.",
+                ))
                 return
                 
             try:
@@ -921,7 +937,7 @@ def add_member_page() -> None:
                     'family_id': int(family_id) if int(family_id) >= 0 else 0,
                     'alias': alias if alias else None,
                     'email': email if email else None,
-                    'url': url if url else 'https://',
+                    'url': clean_url,
                     'gen_order': int(gen_order) if int(gen_order) > 0 else 0,
                 }
                 
@@ -1108,10 +1124,28 @@ def update_member_page() -> None:
                     member.get('email', '')
                 )
                 
-                url = st.text_input(
-                    "Personal Website",
-                    member.get('url', 'https://')
+                may_edit_links = can_manage_member_links(
+                    st.session_state.get("user_state"),
+                    (st.session_state.get("app_context") or {}).get("family_id"),
+                    member.get("family_id"),
                 )
+                if may_edit_links:
+                    url = st.text_input(
+                        UI_TEXTS.get("media_primary", "Primary link"),
+                        links_ui.stored_url_text(member.get("url")),
+                        placeholder="https://example.com",
+                        help=UI_TEXTS.get(
+                            "media_invalid_url",
+                            "Enter a full http or https address, or leave the field blank.",
+                        ),
+                        key=f"update_url_{member_id}",
+                    )
+                else:
+                    url = None
+                    st.warning(UI_TEXTS.get(
+                        "media_other_family",
+                        "That member is in another family.",
+                    ))
                 
                 dad_id = st.number_input(
                     "Father ID",
@@ -1137,6 +1171,16 @@ def update_member_page() -> None:
                     message = f"❌ {fu.get_function_name()} {UI_TEXTS['field']} {UI_TEXTS['required']}"
                     st.session_state.update_message = message
                     return
+                clean_url = None
+                if may_edit_links:
+                    try:
+                        clean_url = links_ui.clean_member_url(url)
+                    except InvalidMemberURL:
+                        st.session_state.update_message = UI_TEXTS.get(
+                            "media_invalid_url",
+                            "Enter a full http or https address, or leave the field blank.",
+                        )
+                        st.rerun()
                 
                 update_data = {
                     'name': name,
@@ -1147,12 +1191,13 @@ def update_member_page() -> None:
                     'family_id': int(family_id) if int(family_id) >= 0 else 0,
                     'alias': alias if alias else None,
                     'email': email if email else None,
-                    'url': url if url else None,
                     'gen_order': gen_order if gen_order > 0 else 0,
                     'dad_id': int(dad_id) if int(dad_id) >= 0 else 0,
                     'mom_id': int(mom_id) if int(mom_id) >= 0 else 0
                 }
                 
+                if may_edit_links:
+                    update_data["url"] = clean_url
                 # Remove unchanged fields
                 for key in list(update_data.keys()):
                     if key in member and update_data[key] == member[key]:
@@ -1176,6 +1221,8 @@ def update_member_page() -> None:
                 else:
                     st.session_state.update_message = f"⚠️ {UI_TEXTS['update']} {UI_TEXTS['not_changed']}"
                     st.rerun()
+        if member:
+            links_ui.render_member_link_editor(member, UI_TEXTS)
 
 def delete_member_page() -> None:
     """Display the interface for deleting a member."""

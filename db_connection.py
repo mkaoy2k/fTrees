@@ -93,6 +93,8 @@ db_tables = {
     "families": os.getenv("TBL_FAMILIES", "families"),
     "mirrors": os.getenv("TBL_MIRRORS", "mirrors"),
     "articles": os.getenv("TBL_ARTICLES", "articles"),
+    "member_media": os.getenv("TBL_MEMBER_MEDIA", "member_media"),
+    "link_previews": os.getenv("TBL_LINK_PREVIEWS", "link_preview_cache"),
 }
 
 Subscriber_State = {
