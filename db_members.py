@@ -51,6 +51,8 @@ def insert_member(member_data: Dict[str, Any]) -> int:
             raise ValueError(error_msg)
 
         member_data = normalize_member_payload(member_data)
+        from media_urls import normalize_member_url
+        url_value = normalize_member_url(member_data.get("url"))
         with get_db_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(f"""
@@ -69,7 +71,7 @@ def insert_member(member_data: Dict[str, Any]) -> int:
                 member_data['gen_order'],
                 member_data.get('alias'),
                 member_data.get('email'),
-                member_data.get('url'),
+                url_value,
                 member_data.get('death_date'),
                 bool(member_data.get('is_deceased')),
                 member_data.get('death_date_precision', 'unknown'),
@@ -77,9 +79,13 @@ def insert_member(member_data: Dict[str, Any]) -> int:
                 nullable_fk(member_data.get('mom_id')),
                 member_data.get('created_at')
             ))
+            inserted = cursor.rowcount > 0
             from db_schema import sync_id_sequence
             sync_id_sequence(conn, db_tables['members'])
-            if cursor.rowcount > 0:
+            if url_value:
+                from db_media import apply_primary_url
+                apply_primary_url(conn, member_data['id'], url_value)
+            if inserted:
                 log.debug(f"Successfully inserted member: {member_data['name']} (ID: {member_data['id']})")
                 conn.commit()
                 return member_data['id']
@@ -131,6 +137,10 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
     if missing_fields:
         raise ValueError(f"Missing required fields: {', '.join(missing_fields)}")
     member_data = normalize_member_payload(member_data)
+    url_in_payload = "url" in member_data
+    if url_in_payload:
+        from media_urls import normalize_member_url
+        member_data["url"] = normalize_member_url(member_data.get("url"))
 
     try:
         with get_db_connection() as conn:
@@ -151,12 +161,15 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
                 params = []
                 
                 # Only real member columns are written. password and id are ignored.
+                allow_null = set(NULLABLE_DATE_COLUMNS)
+                if url_in_payload:
+                    allow_null.add("url")
                 assignments, assigned = column_assignments(
                     member_data,
                     MEMBER_COLUMNS,
                     fk_fields=MEMBER_FK_COLUMNS,
                     ignore={"id", "password", "created_at", "updated_at", "generation"},
-                    allow_null=NULLABLE_DATE_COLUMNS,
+                    allow_null=allow_null,
                 )
                 update_fields.extend(assignments)
                 params.extend(assigned)
@@ -176,6 +189,9 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
                 """
                 
                 cursor.execute(update_sql, params)
+                if url_in_payload:
+                    from db_media import apply_primary_url
+                    apply_primary_url(conn, member_id, member_data.get("url"))
                 conn.commit()
                 
                 log.debug(f"Updated existing member ID {member_id}: {member_data.get('name')}")
@@ -218,6 +234,9 @@ def add_or_update_member(member_data: Dict[str, Any], update: bool = False) -> i
             
             cursor.execute(insert_sql + " RETURNING id", values)
             member_id = cursor.fetchone()["id"]
+            if url_in_payload and member_data.get("url"):
+                from db_media import apply_primary_url
+                apply_primary_url(conn, member_id, member_data.get("url"))
             conn.commit()
             
             log.debug(f"Added new member: {member_data.get('name')} (ID: {member_id})")
@@ -461,8 +480,15 @@ def update_member(member_id: int, update_data: Dict[str, Any]) -> bool:
     
     # None clears a date or parent. Empty strings are not written.
     update_data = normalize_member_payload(update_data)
+    url_in_payload = "url" in update_data
+    if url_in_payload:
+        from media_urls import normalize_member_url
+        update_data["url"] = normalize_member_url(update_data.get("url"))
     filtered_updates = {}
     for key, value in update_data.items():
+        if key == "url" and url_in_payload:
+            filtered_updates[key] = value
+            continue
         if value is None and key not in NULLABLE_DATE_COLUMNS:
             continue
         if value == "":
@@ -471,11 +497,14 @@ def update_member(member_id: int, update_data: Dict[str, Any]) -> bool:
     if not filtered_updates:
         log.warning("No valid fields to update after filtering out None/empty values")
         return False
+    allow_null = set(NULLABLE_DATE_COLUMNS)
+    if url_in_payload:
+        allow_null.add("url")
     assignments, values = column_assignments(
         filtered_updates,
         MEMBER_COLUMNS,
         fk_fields=MEMBER_FK_COLUMNS,
-        allow_null=NULLABLE_DATE_COLUMNS,
+        allow_null=allow_null,
     )
     if not assignments:
         log.warning("No valid fields to update after filtering out None/empty values")
@@ -495,6 +524,9 @@ def update_member(member_id: int, update_data: Dict[str, Any]) -> bool:
             cursor = conn.cursor()
             cursor.execute(sql, values)
             rows_affected = cursor.rowcount
+            if url_in_payload and rows_affected:
+                from db_media import apply_primary_url
+                apply_primary_url(conn, member_id, filtered_updates.get("url"))
             conn.commit()
             
             if rows_affected > 0:
@@ -710,6 +742,8 @@ def search_members(
     alive: bool = False,
     limit: int = None,
     offset: int = 0,
+    *,
+    has_link: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Search for members based on various filter criteria.
@@ -738,6 +772,8 @@ def search_members(
         alive: Boolean flag to filter for living members only
         limit: Maximum rows to return. Omit it to return every match.
         offset: Number of matching rows to skip when limit is set.
+        has_link: When True, keep members who have a real link. Blank and
+            ``https://`` do not count. Pass it by keyword.
     Returns:
         List[Dict[str, Any]]: A list of member dictionaries 
         matching the search criteria. Each dictionary contains 
@@ -828,6 +864,21 @@ def search_members(
 
     if alive:
         conditions.append(ALIVE_SQL)
+
+    if has_link:
+        media_table = quote_ident(db_tables["member_media"])
+        members_table_name = quote_ident(db_tables["members"])
+        conditions.append(f"""(
+            EXISTS (
+                SELECT 1 FROM {media_table} AS member_media_rows
+                WHERE member_media_rows.member_id = {members_table_name}.id
+            )
+            OR (
+                url IS NOT NULL
+                AND btrim(url) ~* '^https?://[^/[:space:]]'
+                AND lower(btrim(url)) NOT IN ('http://', 'https://', 'http:///', 'https:///')
+            )
+        )""")
 
     limit_sql, limit_params = _limit_clause(limit, offset)
     

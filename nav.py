@@ -34,6 +34,7 @@ _LINKS = (
     ("pages/9_birthday.py", ("birthday",), "Birthday", "🎂", _ADMINS),
     ("pages/6_show_3G.py", ("3GEN", "visualization"), "Show 3 Generations", "👥", _ALL),
     ("pages/7_show_related.py", ("relation", "visualization"), "Relation", "👨‍👩‍👧‍👦", _ALL),
+    ("pages/11_family_media.py", ("family_media",), "Family Media", "🎬", _ALL),
     ("pages/3_csv_editor.py", ("csv_editor",), "CSV", "🔧", _ALL),
     ("pages/4_json_editor.py", ("json_editor",), "JSON", "🪛", _ALL),
 )

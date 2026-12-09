@@ -31,6 +31,7 @@ import family_accounts as fa
 import funcUtils as fu
 import nav
 import pandas as pd
+from media_urls import display_url
 
 # Import database operations
 from ops_dbMgmt import (
@@ -720,6 +721,8 @@ def search_members_page() -> None:
         for col in date_columns:
             if col in df.columns and not df[col].empty:
                 df[col] = df[col].astype(str)
+        if "url" in df.columns:
+            df["url"] = df["url"].map(display_url)
         st.dataframe(
             df[all_fields],
             column_config={
@@ -728,7 +731,7 @@ def search_members_page() -> None:
                 'family_id': 'Family ID',
                 'alias': 'Alias',
                 'email': 'Email',
-                'url': 'Website',
+                'url': st.column_config.LinkColumn("Website"),
                 'born': 'Birth Date',
                 'death_date': 'Death Date',
                 'is_deceased': 'Deceased',

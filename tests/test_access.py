@@ -83,6 +83,7 @@ class RoleGateTests(unittest.TestCase):
             "pages/9_birthday.py",
             "pages/5_artMgmt.py",
             "pages/10_newsletter.py",
+            "pages/11_family_media.py",
         ):
             source = (ROOT / name).read_text(encoding="utf-8")
             self.assertIn("require_role", source, name)
