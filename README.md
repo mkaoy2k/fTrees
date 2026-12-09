@@ -127,6 +127,8 @@ Open `http://127.0.0.1:8502` and sign in. Only a platform admin or a family admi
 
 2. _Languages_: the catalogs in `L10N.json` are 繁中, 简中, 日本語, 한국어, Danish, German, French, Lithuanian, Polish, Spanish, and US. To add another language, add a catalog file and a line in `L10N.json`. Questions can go to [Michael Kao](mailto:mkaoy2k@gmail.com).
 
+3. _Family Media_: a signed-in platform admin, family admin, or family member opens one family's links as a generation grid. A member can have several links in `member_media`. The first link remains `members.url`.
+
 The application is licensed under the MIT License. See `LICENSE`.
 
 ### System Requirements
@@ -192,7 +194,7 @@ The application is licensed under the MIT License. See `LICENSE`.
    python genesis.py
    ```
 
-   `genesis.py` calls `init_db()`, which creates the tables in the configured PostgreSQL database.
+   `genesis.py` calls `init_db()`, which creates the tables in the configured PostgreSQL database. That includes `member_media` and `link_preview_cache`. A real `members.url` is copied into `member_media`. `members.url` is left unchanged.
 
 ### Moving an existing SQLite database
 
@@ -204,6 +206,8 @@ python tools/migrate_sqlite_to_pg.py data/family.db
 ```
 
 `family_template.db` is the empty-tree sample (articles only) and loads the same way. The script prints a sqlite and postgres row count for each table. A table that already has rows is skipped. `init_db()` on PostgreSQL adds foreign keys, turns references that do not point at a real row into NULL, removes orphaned password-reset tokens, and hashes leftover plaintext reset tokens. If an older article table has no `family_id` column, the migration adds `family_id INTEGER DEFAULT 1` and backfills existing article rows with 1.
+
+`init_db()` also creates `member_media` and `link_preview_cache`, and copies a real `members.url` into `member_media` without changing `members.url`. The copy skips a blank value, `https://`, `http://`, and any value that is not an `http` or `https` address. A URL already stored in `member_media` is left alone.
 
 Death dates are no longer the sentinels `0000-00-00` (alive, date unknown) and `0000-01-01` (deceased, date unknown). They are `death_date`, `is_deceased`, and `death_date_precision` (`exact`, `month`, `year`, or `unknown`). A month is stored as the first day of that month and shown as `YYYY-MM`. A year is stored as January 1 and shown as `YYYY`. `mirrors.Died` uses the same mapping, including `0000-01-01` as deceased with an unknown date.
 
@@ -236,6 +240,7 @@ fTrees/
 ├── db_dates.py           # Death-date and sentinel mapping
 ├── db_exchange.py        # Data import/export
 ├── db_families.py        # Family database operations
+├── db_media.py           # Member links and the Family Media query
 ├── db_members.py         # Member database operations
 ├── db_relations.py      # Relationship database operations
 ├── db_schema.py          # Database schema definitions
@@ -267,6 +272,10 @@ fTrees/
 ├── L10N_TW.json          # Traditional Chinese catalog
 ├── L10N_US.json          # US English catalog
 ├── LICENSE               # MIT License
+├── link_preview.py       # Open Graph fetch and preview cache
+├── media_grid.py         # Generation grid and cursor moves
+├── media_urls.py         # URL checks and link types
+├── member_links_ui.py    # Link editor on the member update form
 ├── nav.py                # Shared sidebar and role gate
 ├── newsletter_publish.py # Newsletter snapshot and subscriber updates
 ├── ops_artBatch.py       # Optional PyQt article editor (one family)
@@ -311,6 +320,7 @@ fTrees/
 │   ├── 4_json_editor.py  # JSON editor
 │   ├── 5_artMgmt.py      # Article management (family and platform admin)
 │   ├── 10_newsletter.py  # Newsletter (family and platform admin)
+│   ├── 11_family_media.py # Family Media grid (signed-in users)
 │   ├── 6_show_3G.py      # Three-generation graph
 │   ├── 7_show_related.py # Relationship graph
 │   ├── 8_caseMgmt.py     # Case management
@@ -331,6 +341,7 @@ fTrees/
 │   ├── test_editor_paths.py # Editor path tests
 │   ├── test_family_accounts.py # Family account tests
 │   ├── test_l10n.py      # Localization tests
+│   ├── test_media.py     # Family Media links, grid, and previews
 │   ├── test_packaging.py # Packaging tests
 │   ├── test_password_auth.py # Password authentication tests
 │   ├── test_family_subscribe_smoke.py # Subscribe gate and article family scope
@@ -422,5 +433,21 @@ Publication previews the operations-server home page (`templates/home.html`) for
 The three-generation page and the relationship page draw interactive HTML in the page using `st.iframe` with pyvis graphs. Names in the hover text are escaped. The three-generation graph and the relationship graph each place a generation on its own row, smaller generation numbers above larger ones. There is no PNG or SVG download. Relationship edges stay gray and are labeled with the relation type.
 
 The retired personal-edition sample and CSV template are in `archive/personal-edition/`. A `data/me.csv` left on a machine is not read by this app and is not committed.
+
+### Family Media
+
+`pages/11_family_media.py` is for a signed-in platform admin (`users.is_admin` = 2), a family admin (`users.is_admin` = 1), or a family member (`users.is_admin` = 0). A visitor who is not signed in is sent back to the login page. A family admin or a family member sees only the `family_id` stored on that user. A platform admin picks a family. The grid loads members of that family. Links for living members are included once someone is logged in.
+
+The page searches for a focus member. The search can be limited to members who have a link. Generations are the distance from the focus along `dad_id` and `mom_id`. Parents and grandparents are above the focus. Children are below. People in one generation are grouped by their parents, and a current spouse sits beside their partner. A relative with no link stays as a dimmed cell so the tree shape holds. Show only members with links drops those cells. The depth control includes 1 to 4 generations above and below the focus. The default is 2.
+
+One cell is highlighted. Left and right move one cell in the same generation. Up and down move one generation and prefer a blood relative, a person whose id is the other's `dad_id` or `mom_id`. When that generation has no blood relative, the highlight stays in the same column. The on-screen Left, Right, Up, and Down buttons do the same move. The buttons use the Streamlit shortcuts `Left`, `Right`, `Up`, and `Down`. Those shortcuts stay quiet while a text field is focused, so the name search keeps the arrow keys. A key pressed while the page is still rerunning can be dropped. The next press after the page settles moves the highlight.
+
+The highlighted cell shows that member's links. A YouTube address is an embedded player at `https://www.youtube-nocookie.com/embed/{id}`, and the player loads after Click to play. An image address is shown with `st.image`. A video file is shown with `st.video`. The browser fetches the image or the video. A social address (Facebook, Instagram, Threads, X, LinkedIn, or TikTok) is an icon, a caption, and an Open link. Any other address is a link card. Load preview reads the Open Graph title, description, and image when you ask for it, and stores the result in `link_preview_cache` (30 days for a successful read, 1 day for an error). The fetch allows `http` and `https` only, refuses a private, loopback, or link-local address, and checks redirects. It does not run while the page is rendering.
+
+Each member can have more than one link. The rows are in `member_media`: `member_id`, `url`, `media_type` (`youtube`, `image`, `social`, `website`, `video`, or `other`), an optional `title`, and `sort_order`. The row with the lowest `sort_order` is the primary link and is stored on the member as `members.url`. Clearing that field removes the row. A blank value, `https://`, or `http://` is no link. Any other value must be `http` or `https`, with a host and no userinfo. The home search table shows `members.url` as a link. On the member update form in `pages/2_famMgmt.py`, a family admin edits links for their own family, and a platform admin edits links for any member. A family member can open Family Media. The link editor is on the member update form, which family admins and platform admins use.
+
+`init_db()` creates `member_media` and `link_preview_cache`. It copies an existing `members.url` into `member_media` when the value is a real address. Placeholders and invalid URLs are skipped. `members.url` is not rewritten. The copy runs again safely: a URL that is already stored is left alone. `genesis.py` calls `init_db()` at setup, and the app calls it on startup. `TBL_MEMBER_MEDIA` names the link table (default `member_media`). `TBL_LINK_PREVIEWS` names the preview cache (default `link_preview_cache`).
+
+CSV and JSON export of the members table write `members.url` and do not write the other rows in `member_media`. A valid URL on import is stored as `members.url` and as the first media row.
 
 Created by [Michael Kao](https://github.com/mkaoy2k/fTrees).
