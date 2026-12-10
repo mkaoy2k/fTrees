@@ -37,19 +37,25 @@ _ID_TABLES = (
 def init_db() -> None:
     """Create any missing tables and migrate an older PostgreSQL database in place."""
     with get_db_connection() as conn:
-        _create_schema(conn)
-        _migrate_sentinel_dates(conn)
-        _migrate_referential_integrity(conn)
-        migrate_plaintext_reset_tokens(conn)
-        for table in _ID_TABLES:
-            if _table_exists(conn, table):
-                _ensure_identity(conn, table)
-                sync_id_sequence(conn, table)
-        # Dropping a legacy text date column also drops indexes on it.
-        _ensure_indexes(conn)
-        from db_media import copy_legacy_member_urls
-        copy_legacy_member_urls(conn)
-        conn.commit()
+        # Use advisory lock to prevent concurrent schema initialization
+        # This prevents deadlocks when multiple Streamlit processes start simultaneously
+        conn.execute("SELECT pg_advisory_lock(1234567890)")
+        try:
+            _create_schema(conn)
+            _migrate_sentinel_dates(conn)
+            _migrate_referential_integrity(conn)
+            migrate_plaintext_reset_tokens(conn)
+            for table in _ID_TABLES:
+                if _table_exists(conn, table):
+                    _ensure_identity(conn, table)
+                    sync_id_sequence(conn, table)
+            # Dropping a legacy text date column also drops indexes on it.
+            _ensure_indexes(conn)
+            from db_media import copy_legacy_member_urls
+            copy_legacy_member_urls(conn)
+            conn.commit()
+        finally:
+            conn.execute("SELECT pg_advisory_unlock(1234567890)")
 
 
 def migrate_plaintext_reset_tokens(conn) -> int:
