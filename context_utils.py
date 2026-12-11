@@ -6,6 +6,7 @@ This module provides utility functions for managing application context and sett
 import os
 from typing import Dict, Any
 from dotenv import load_dotenv
+from public_urls import portal_url
 import streamlit as st
 import db_utils as dbm
 import funcUtils as fu
@@ -43,7 +44,7 @@ PASSWORD_RESET_TIMEOUT = 24  # hours
 MAX_LOGIN_ATTEMPTS = 5
 
 # Server Settings
-FT_SVR=os.getenv("FT_SVR", "")
+FT_SVR = portal_url()
 
 # File System Settings
 FILE_SYSTEM_SETTINGS = {

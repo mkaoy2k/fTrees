@@ -446,7 +446,10 @@ class NewsletterFlowTests(IsolatedSchema, unittest.TestCase):
             self.assertEqual(nl.default_base_url(), "http://localhost:5566")
         sample = (ROOT / "template.env.txt").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("OPS_SVR=http://127.0.0.1:5566", sample)
+        self.assertIn("OPS_SVR=https://owon.ftrees.app", sample)
+        self.assertIn("OPS_SVR_HOST=127.0.0.1", sample)
+        self.assertIn("OPS_SVR_PORT=5566", sample)
+        self.assertNotIn("OPS_SVR=http://127.0.0.1:5566", sample)
         self.assertNotIn("OPS_SVR=http://localhost:5566", sample)
         self.assertIn("http://127.0.0.1:5566", readme)
         with patch.dict(
