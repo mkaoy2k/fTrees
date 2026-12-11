@@ -242,6 +242,8 @@ fTrees/
 │   └── workflows/
 ├── .streamlit/           # Streamlit configuration
 │   └── config.toml       # Streamlit settings
+├── .gitignore            # Git ignore patterns
+├── .dockerignore         # Docker ignore patterns
 ├── archive/              # Archived files
 ├── auth_utils.py         # Authentication utilities
 ├── bday.html             # Birthday email template
@@ -256,19 +258,19 @@ fTrees/
 ├── db_families.py        # Family database operations
 ├── db_media.py           # Member links and the Family Media query
 ├── db_members.py         # Member database operations
-├── db_relations.py      # Relationship database operations
+├── db_relations.py       # Relationship database operations
 ├── db_schema.py          # Database schema definitions
 ├── db_users.py           # User database operations
 ├── db_utils.py           # Database facade
 ├── docker-compose.yml    # PostgreSQL and the fTrees app
 ├── Dockerfile            # Container image
-├── .dockerignore         # Docker ignore patterns
 ├── editor_paths.py       # CSV/JSON editor path checks
 ├── email_utils.py        # Email functionality
 ├── environment.yaml      # Conda env (uses the lockfile)
 ├── family_accounts.py    # Family account operations
-├── family_template.db   # Empty-tree sample (articles only)
+├── family_template.db    # Empty-tree sample (articles only)
 ├── fTrees.py             # Main Streamlit app
+├── forms.py              # Feedback and contact forms
 ├── funcUtils.py          # Utility functions
 ├── genesis.py            # Create the admin account
 ├── graph_layout.py       # Graph layout utilities
@@ -311,15 +313,25 @@ fTrees/
 ├── ops_menu.json         # Operations-server menu
 ├── page_category.json    # Which article categories fill each public page
 ├── prod_push.sh          # Production deployment script
-├── forms.py              # Feedback and contact forms
+├── public_urls.py        # Public URL utilities
+├── pyproject.toml        # Direct dependencies
+├── requirements.txt      # Locked dependencies
+├── ruff.toml             # Ruff linting configuration
+├── scripts/              # Migration scripts
+│   └── migrate_ngrok_to_ftrees_app.sql
 ├── static/               # Operations-server CSS
 │   └── main.css
+├── template.env.txt      # Environment template
 ├── templates/            # Operations-server pages and email bodies
 │   ├── about.html
 │   ├── art_batch.html
 │   ├── art_batch_login.html
 │   ├── contact.html
 │   ├── email/            # Email templates
+│   │   ├── newsletter.html
+│   │   ├── password_reset.html
+│   │   ├── register_first.html
+│   │   └── verification.html
 │   ├── faq.html
 │   ├── feedback.html
 │   ├── home.html
@@ -327,24 +339,6 @@ fTrees/
 │   ├── privacy.html
 │   ├── reset_password.html
 │   └── terms.html
-├── pages/                # Multipage screens for fTrees.py
-│   ├── 1_usrMgmt.py      # User management
-│   ├── 2_famMgmt.py      # Family management
-│   ├── 3_csv_editor.py   # CSV editor
-│   ├── 4_json_editor.py  # JSON editor
-│   ├── 5_artMgmt.py      # Article management (family and platform admin)
-│   ├── 10_newsletter.py  # Newsletter (family and platform admin)
-│   ├── 11_family_media.py # Family Media grid (signed-in users)
-│   ├── 6_show_3G.py      # Three-generation graph
-│   ├── 7_show_related.py # Relationship graph
-│   ├── 8_caseMgmt.py     # Case management
-│   └── 9_birthday.py     # Birthday notifications
-├── pyproject.toml        # Direct dependencies
-├── requirements.txt      # Locked dependencies
-├── ruff.toml             # Ruff linting configuration
-├── template.env.txt      # Environment template
-├── tools/
-│   └── migrate_sqlite_to_pg.py  # Load a SQLite family.db into PostgreSQL
 ├── tests/                # Unit tests
 │   ├── __init__.py
 │   ├── db_harness.py     # Test database setup
@@ -354,13 +348,30 @@ fTrees/
 │   ├── test_db_layer.py  # Database layer tests
 │   ├── test_editor_paths.py # Editor path tests
 │   ├── test_family_accounts.py # Family account tests
+│   ├── test_family_subscribe_smoke.py # Subscribe gate and article family scope
 │   ├── test_l10n.py      # Localization tests
 │   ├── test_media.py     # Family Media links, grid, and previews
+│   ├── test_newsletter.py # Newsletter role, subscribers, and snapshot
 │   ├── test_packaging.py # Packaging tests
 │   ├── test_password_auth.py # Password authentication tests
-│   ├── test_family_subscribe_smoke.py # Subscribe gate and article family scope
-│   ├── test_newsletter.py # Newsletter role, subscribers, and snapshot
-│   └── test_regressions.py # Regression tests
+│   ├── test_public_navbar.py # Public navbar tests
+│   ├── test_public_urls.py # Public URL tests
+│   ├── test_regressions.py # Regression tests
+│   └── test_review_email.py # Review email tests
+├── tools/                # Database tools
+│   └── migrate_sqlite_to_pg.py  # Load a SQLite family.db into PostgreSQL
+├── pages/                # Multipage screens for fTrees.py
+│   ├── 1_usrMgmt.py      # User management
+│   ├── 2_famMgmt.py      # Family management
+│   ├── 3_csv_editor.py   # CSV editor
+│   ├── 4_json_editor.py  # JSON editor
+│   ├── 5_artMgmt.py      # Article management (family and platform admin)
+│   ├── 6_show_3G.py      # Three-generation graph
+│   ├── 7_show_related.py # Relationship graph
+│   ├── 8_caseMgmt.py     # Case management
+│   ├── 9_birthday.py     # Birthday notifications
+│   ├── 10_newsletter.py  # Newsletter (family and platform admin)
+│   └── 11_family_media.py # Family Media grid (signed-in users)
 └── uv.lock               # Lockfile
 ```
 
