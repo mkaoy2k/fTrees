@@ -12,6 +12,8 @@ The "FamilyTrees Platform" is a service platform that provides a variety of serv
 
 3. The backend DB server (self-hosted PostgreSQL) runs on port: `5432`
 
+FamilyTrees, FamilyTreesOps, and the article editor are published with a Cloudflare Tunnel. Deployment / public access lists the hostnames. PostgreSQL stays on the home server.
+
 ### Quick start
 
 The virtualenv (including Windows), conda, and `uv lock` / `uv export` steps are under Installation. `uv sync --extra qt` installs only the optional desktop editor.
@@ -118,6 +120,18 @@ python ops_artHttp.py --family-id 1
 ```
 
 Open `http://127.0.0.1:8502` and sign in. Only a platform admin or a family admin can sign in. A family admin sees only `users.family_id`. A platform admin can open any family. `--family-id` is optional. When it is an integer, it is the family a platform admin sees first. A family admin is still limited to their own family. `--port` overrides `ART_HTTP_PORT` (default `8502`). `--host` overrides `ART_HTTP_HOST` (default `127.0.0.1`). `--table` selects the article table (default `TBL_ARTICLES`). `--db` is accepted and ignored. `--dev`, or `ART_HTTP_DEV=1`, runs Flask's debugger instead of waitress. Keep the default bind address unless the network is trusted.
+
+## Deployment / public access
+
+Production publishes the three web services through a Cloudflare Tunnel on the owner's domain. `cloudflared` runs on the home server, and the firewall stays closed. Each subdomain is a Public Hostname mapped to an HTTP origin on that machine. Checked live on 2026-12-10: HTTPS returned 200, and the Streamlit WebSocket upgrade returned 101.
+
+1. `https://www.ftrees.app` is the FamilyTrees portal (Streamlit). The origin is `http://localhost:8501`.
+2. `https://owon.ftrees.app` is the FamilyTreesOps public journal for `family_id` 1 ("The Owon Kaos Journal"). The origin is `http://localhost:5566`.
+3. `https://db.ftrees.app` is the FamilyTrees Article Editor. The origin is `http://localhost:8502`. The site redirects to `/login`.
+
+Point each Public Hostname at an `http://` origin. These local servers speak HTTP. An `https://` origin fails with `tls: first record does not look like a TLS handshake`, and the tunnel returns 502.
+
+PostgreSQL on port `5432` stays on the home server. Launch the three processes as in Quick start. The sample `OPS_SVR` in `template.env.txt` remains `http://127.0.0.1:5566`, the listener address.
 
 ## How It Works
 
