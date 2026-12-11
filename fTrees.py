@@ -42,6 +42,7 @@ from ops_dbMgmt import (
     remove_column_if_exists,
 )
 import context_utils as cu
+from public_urls import password_reset_base_url
 
 # Load environment variables
 load_dotenv()
@@ -78,10 +79,9 @@ def _send_reset_if_registered(email):
         if not token:
             log.error("Password reset token was not created")
             return
-        # Get base URL and convert HTTPS to HTTP for ngrok URLs to avoid Safari SSL issues
-        base_url = os.getenv('FT_SVR', 'http://localhost:8501')
-        if base_url.startswith('https://') and 'ngrok' in base_url:
-            base_url = base_url.replace('https://', 'http://')
+        # https ngrok hosts become http so Safari can open the reset link.
+        # https://*.ftrees.app stays https; Cloudflare presents a normal certificate.
+        base_url = password_reset_base_url()
         reset_link = f"{base_url}/?token={token}"
         app_name = os.getenv("APP_NAME", "FamilyTrees")
         subject = "Password Reset Request"

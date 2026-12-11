@@ -94,6 +94,7 @@ from funcUtils import (
 )
 import logging
 from dotenv import load_dotenv
+from public_urls import portal_url
 
 # Shared catalogs and process config. These are not the active request
 # language. A request copies one language onto flask.g in bind_request_locale.
@@ -377,7 +378,7 @@ def init_globals():
     new_backend = os.getenv("DB_SVR", "postgres")
     log.debug(f"DB_SVR import: {new_backend}")
 
-    new_ft_svr = os.getenv("FT_SVR", "https://crappie-on-kingfish.ngrok-free.app")
+    new_ft_svr = portal_url()
     log.debug(f"FamilyTreesPE Server: {new_ft_svr}")
     new_git_ftpe = os.getenv("GIT_FTPE", "https://github.com/mkaoy2k/ftpe.git")
     log.debug(f"ftpe GitHub Server: {new_git_ftpe}")

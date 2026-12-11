@@ -22,6 +22,8 @@ Launch::
 
 Then open ``http://127.0.0.1:8502``. The listen port defaults to 8502
 (``--port`` or ``ART_HTTP_PORT``). The host defaults to ``127.0.0.1``.
+``ART_HTTP_URL`` is the public hostname in front of that listener
+(default ``https://db.ftrees.app``). The process still binds locally.
 """
 import argparse
 import datetime
@@ -36,6 +38,7 @@ from flask import Flask, flash, g, redirect, render_template, request, session, 
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 import auth_utils as au
+from public_urls import editor_public_url
 import db_utils as dbm
 from db_connection import (
     Article_Categories,
@@ -1299,18 +1302,19 @@ def serve_http(app, host, port, threads, dev):
     """Serve ``app``. ``--dev`` uses Flask; the default is waitress."""
     family = app.config["FAMILY_ID"]
     scope_text = "no default family" if family is None else f"default family_id={family}"
+    public = editor_public_url()
     if dev:
         log.warning(
             "Starting article batch editor (Flask debugger) on http://%s:%s "
-            "(%s). Not for production.",
-            host, port, scope_text,
+            "(%s, public %s). Not for production.",
+            host, port, scope_text, public,
         )
         app.run(host=host, port=port, debug=True)
         return
     log.info(
         "Starting article batch editor (waitress) on http://%s:%s "
-        "(%s, threads=%s)",
-        host, port, scope_text, threads,
+        "(%s, threads=%s, public %s)",
+        host, port, scope_text, threads, public,
     )
     try:
         from waitress import serve

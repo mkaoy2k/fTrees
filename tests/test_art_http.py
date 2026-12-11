@@ -282,7 +282,10 @@ class ArtHttpPureTests(unittest.TestCase):
         self.assertIn("ART_HTTP_PORT", readme)
         self.assertIn("ART_HTTP_HOST=127.0.0.1", sample)
         self.assertIn("ART_HTTP_PORT=8502", sample)
-        self.assertIn("OPS_SVR=http://127.0.0.1:5566", sample)
+        self.assertIn("ART_HTTP_URL=https://db.ftrees.app", sample)
+        self.assertIn("FT_SVR=https://www.ftrees.app", sample)
+        self.assertIn("OPS_SVR=https://owon.ftrees.app", sample)
+        self.assertIn("OPS_SVR_HOST=127.0.0.1", sample)
         source = (ROOT / "ops_artHttp.py").read_text(encoding="utf-8")
         self.assertIn('load_dotenv(os.path.join(_ROOT, ".env"))', source)
 

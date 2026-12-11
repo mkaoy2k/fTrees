@@ -15,6 +15,7 @@ from email.policy import SMTP as SMTP_POLICY
 from email.utils import formatdate
 from email import encoders
 from dotenv import load_dotenv
+from public_urls import ops_public_url
 from flask import render_template, url_for
 from flask_mail import Message
 
@@ -48,7 +49,7 @@ class Config:
     
     # Application configuration
     APP_NAME = os.getenv('APP_NAME', 'FamilyTreesPE')
-    OPS_URL = os.getenv('OPS_URL', 'http://localhost:5566')
+    OPS_URL = ops_public_url()
 
 
 def _redact_secrets(text, password=None):
