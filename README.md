@@ -260,7 +260,6 @@ fTrees/
 ├── .dockerignore         # Docker ignore patterns
 ├── archive/              # Archived files
 ├── auth_utils.py         # Authentication utilities
-├── bday.html             # Birthday email template
 ├── case_helpers.py       # Case-form helpers
 ├── context_utils.py      # Context management
 ├── data/                 # Local data (mostly untracked)
@@ -340,6 +339,7 @@ fTrees/
 │   ├── about.html
 │   ├── art_batch.html
 │   ├── art_batch_login.html
+│   ├── bday.html         # Birthday email template
 │   ├── contact.html
 │   ├── email/            # Email templates
 │   │   ├── newsletter.html
@@ -358,6 +358,7 @@ fTrees/
 │   ├── db_harness.py     # Test database setup
 │   ├── test_access.py    # Access control tests
 │   ├── test_art_http.py  # Article HTTP editor tests
+│   ├── test_birthday_card.py # Birthday card template path
 │   ├── test_dates.py     # Date handling tests
 │   ├── test_db_layer.py  # Database layer tests
 │   ├── test_editor_paths.py # Editor path tests

@@ -137,11 +137,11 @@ def birthday_of_the_month_page():
 
             Best regards,
             Your Family Team"""
-            card_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), "bday.html")
+            card_file = eu.birthday_card_path()
             if not os.path.exists(card_file):
                 st.error(f"❌ {fu.get_function_name()} {card_file} {UI_TEXTS['not_found']}")
                 return
-            html_content = open(card_file, 'r').read()
+            html_content = eu.load_birthday_card()
             # st.iframe always shows a scrollbar when the card is taller than the frame.
             st.iframe(html_content, width="stretch", height=500, alt="Birthday card")
             sent = publisher.publish_email(
