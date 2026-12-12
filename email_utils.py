@@ -24,6 +24,29 @@ from flask_mail import Message
 # a path would miss it.
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
+
+def _app_root():
+    """Directory of this module, which is the application root."""
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def birthday_card_path():
+    """Absolute path of the birthday email card, ``templates/bday.html``.
+
+    The card is a static HTML file, not a Jinja template. The birthday
+    page reads it as the message body and attaches the same file. The
+    path is built from this module so a different working directory
+    still finds it.
+    """
+    return os.path.join(_app_root(), "templates", "bday.html")
+
+
+def load_birthday_card():
+    """UTF-8 HTML of the birthday card. Does not use the working directory."""
+    with open(birthday_card_path(), encoding="utf-8") as handle:
+        return handle.read()
+
+
 # Configure logging
 log = logging.getLogger(__name__)
 # Set log level from environment variable or default to WARNING
