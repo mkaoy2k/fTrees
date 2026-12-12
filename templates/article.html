@@ -1,0 +1,15 @@
+{% extends "layout.html" %} {% block content %}
+<article>
+  <h1 class="mb-3">{{ header }}</h1>
+  {% if article.author %}
+  <p class="author">{{ author_label }} {{ article.author }}</p>
+  {% endif %}
+  <div class="content-block">{{ article.content|defer_embeds(play_video)|safe }}</div>
+  {% if article.image_url %}
+  <img src="{{ article.image_url }}" alt="" style="max-width: 100%; height: auto; margin: 10px 0;">
+  {% endif %}
+  {% if article.src_url %}
+  <p>{{ source_label }} <a href="{{ article.src_url }}" target="_blank" rel="noopener noreferrer">{{ article.source or article.src_url }}</a></p>
+  {% endif %}
+</article>
+{% endblock %}

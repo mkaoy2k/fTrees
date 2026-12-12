@@ -356,5 +356,17 @@
     "VERIFY_UNSUB_PROMPT": "購読解除を確定するには、下のボタンを押してください。",
     "VERIFY_UNSUB_SUBJECT": "{app} の購読解除を確認してください",
     "VERIFY_UNSUB_TITLE": "購読解除の確認",
-    "YOUR_LANGUAGE": "表示言語"
+    "YOUR_LANGUAGE": "表示言語",
+    "EDITOR_FORGOT": "パスワードをお忘れですか？",
+    "EDITOR_LOGIN_DESC": "FamilyTrees 記事エディタにサインインします。",
+    "EDITOR_LOGIN_TITLE": "サインイン",
+    "META_DESC_ABOUT": "この家族ジャーナルの紹介と、プロジェクトの場所。",
+    "META_DESC_ARTICLE": "{title}",
+    "META_DESC_CONTACT": "家族ジャーナルへの連絡方法。",
+    "META_DESC_FAQ": "家族ジャーナルに関するよくある質問。",
+    "META_DESC_FEEDBACK": "家族ジャーナルへ物語やメモを送ります。",
+    "META_DESC_HOME": "家族ジャーナルのニュース、物語、イベント。",
+    "META_DESC_PRIVACY": "この家族ジャーナルが個人情報を収集、利用、保護する方法。",
+    "META_DESC_TERMS": "この家族ジャーナルを利用する際の条件。",
+    "PLAY_VIDEO": "動画を再生"
 }

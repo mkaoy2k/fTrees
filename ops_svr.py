@@ -62,7 +62,7 @@ swapped as a whole. `OPS_SVR_THREADS` may be raised above 1 without mixing
 languages across overlapping requests. The default remains 1.
 """
 
-from flask import Flask, has_request_context, request, redirect, render_template, flash, url_for, session, jsonify, g
+from flask import Flask, abort, has_request_context, request, redirect, render_template, flash, url_for, session, jsonify, g, send_from_directory
 from flask_wtf.csrf import CSRFProtect, generate_csrf, CSRFError
 from flask_mail import Mail
 import argparse
@@ -95,6 +95,7 @@ from funcUtils import (
 import logging
 from dotenv import load_dotenv
 from public_urls import portal_url
+import seo
 
 # Shared catalogs and process config. These are not the active request
 # language. A request copies one language onto flask.g in bind_request_locale.
@@ -188,6 +189,34 @@ csrf = CSRFProtect(app)
 def inject_csrf_token():
     return dict(csrf_token=generate_csrf)
 
+
+@app.context_processor
+def inject_public_seo():
+    """Description, canonical URL, and JSON-LD for the page being rendered."""
+    loc = getattr(g, "loc", None) or {}
+    loc_key = getattr(g, "loc_key", None)
+    try:
+        path = request.path or "/"
+        endpoint = request.endpoint
+    except RuntimeError:
+        path = "/"
+        endpoint = None
+    return seo.public_meta(
+        loc,
+        ops_html_lang(loc_key),
+        endpoint,
+        path,
+        getattr(g, "public_article", None),
+    )
+
+
+@app.template_filter("defer_embeds")
+def defer_embeds_filter(value, play_label="Play video"):
+    """Click-to-play for YouTube on the public site. Mail keeps the iframe."""
+    if getattr(g, "email_snapshot", False):
+        return "" if value is None else value
+    return seo.defer_embeds(value, play_label)
+
 # Configure Flask-Mail with SSL on port 465
 app.config.update(
     # Keep existing mail configuration unchanged
@@ -270,6 +299,8 @@ def locale_chrome(loc, loc_key):
         "html_lang": ops_html_lang(loc_key),
         "page_titles": titles,
         "email_placeholder": _catalog_text(loc, "EMAIL_PLACEHOLDER", "Enter your email"),
+        "email_label": _catalog_text(loc, "EMAIL", "Email"),
+        "play_video": _catalog_text(loc, "PLAY_VIDEO", "Play video"),
         "all_rights_reserved": _catalog_text(loc, "ALL_RIGHTS_RESERVED", "All Rights Reserved."),
         "footer_rights": _catalog_text(loc, "FOOTER_RIGHTS", ""),
         "privacy_link": _catalog_text(loc, "PRIVACY_LINK", "Privacy Policy"),
@@ -515,6 +546,12 @@ def persist_language_cookie(response):
     return response
 
 
+@app.after_request
+def add_security_headers(response):
+    """Public-site headers. Does not send X-Robots-Tag."""
+    return seo.apply_public_security_headers(response, request)
+
+
 def _published_on():
     """Calendar date in the configured timezone, shared by the page and the email."""
     from datetime import datetime
@@ -621,7 +658,17 @@ def _render_home_html(family_id, lang, base_url):
         'ft_url': ft_svr,
     })
     context.update(home_article_context(loc, home_page, ft_svr))
-    return render_template('home.html', **context)
+    previous_loc = getattr(g, "loc", None)
+    previous_key = getattr(g, "loc_key", None)
+    g.loc = loc
+    g.loc_key = chosen
+    g.email_snapshot = True
+    try:
+        return render_template('home.html', **context)
+    finally:
+        g.email_snapshot = False
+        g.loc = previous_loc
+        g.loc_key = previous_key
 
 
 def public_base_url():
@@ -672,6 +719,56 @@ def _publish_family_id(admin):
         return dbm.parse_family_id(chosen)
     except ValueError:
         return None
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    """Allow crawling and point at the sitemap this app serves."""
+    body = seo.robots_txt(seo.canonical_url("/sitemap.xml"))
+    response = app.response_class(body, mimetype="text/plain; charset=utf-8")
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return response
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    """Public pages and this family's approved articles."""
+    family_id = active_family_id()
+    articles = dbm.list_published_articles(family_id) if family_id is not None else []
+    body = seo.sitemap_xml(seo.public_sitemap_entries(articles))
+    response = app.response_class(body, mimetype="application/xml; charset=utf-8")
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return response
+
+
+@app.route("/favicon.ico")
+def favicon():
+    response = send_from_directory(app.static_folder, "favicon.ico", mimetype="image/x-icon")
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
+@app.route("/article/<int:article_id>")
+def article(article_id):
+    """One approved public article. Contact and feedback stay private."""
+    row = dbm.get_article_byId(article_id, family_id=active_family_id())
+    if not row or row.get("is_censored") != dbm.Article_State["approved"]:
+        abort(404)
+    if row.get("category") not in dbm.PUBLIC_ARTICLE_CATEGORIES:
+        abort(404)
+    g.public_article = row
+    context = get_template_context()
+    titles = dict(context.get("page_titles") or {})
+    titles["article"] = row.get("title") or ""
+    context["page_titles"] = titles
+    context.update({
+        "title": "article",
+        "header": row.get("title") or "",
+        "article": row,
+        "author_label": g.loc.get("HTML_AUTHOR_LABEL", "Author:"),
+        "source_label": g.loc.get("HTML_SOURCE_LABEL", "Source:"),
+    })
+    return render_template("article.html", **context)
 
 
 @app.route("/")

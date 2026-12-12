@@ -356,5 +356,17 @@
     "VERIFY_UNSUB_PROMPT": "Atsisakymui patvirtinti paspauskite toliau esantį mygtuką:",
     "VERIFY_UNSUB_SUBJECT": "Patvirtinkite, kad norite atsisakyti {app} prenumeratos",
     "VERIFY_UNSUB_TITLE": "Patvirtinti atsisakymą",
-    "YOUR_LANGUAGE": "Jūsų kalba"
+    "YOUR_LANGUAGE": "Jūsų kalba",
+    "EDITOR_FORGOT": "Pamiršote slaptažodį?",
+    "EDITOR_LOGIN_DESC": "Prisijunkite prie FamilyTrees straipsnių redaktoriaus.",
+    "EDITOR_LOGIN_TITLE": "Prisijungti",
+    "META_DESC_ABOUT": "Kas yra šis šeimos žurnalas ir kur yra projektas.",
+    "META_DESC_ARTICLE": "{title}",
+    "META_DESC_CONTACT": "Kaip susisiekti su šeimos žurnalu.",
+    "META_DESC_FAQ": "Atsakymai į dažnus klausimus apie šeimos žurnalą.",
+    "META_DESC_FEEDBACK": "Siųskite istoriją ar pastabą šeimos žurnalui.",
+    "META_DESC_HOME": "Šeimos žurnalo naujienos, istorijos ir renginiai.",
+    "META_DESC_PRIVACY": "Kaip šis šeimos žurnalas renka, naudoja ir saugo asmens duomenis.",
+    "META_DESC_TERMS": "Šio šeimos žurnalo naudojimo sąlygos.",
+    "PLAY_VIDEO": "Leisti vaizdo įrašą"
 }

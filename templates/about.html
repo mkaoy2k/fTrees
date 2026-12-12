@@ -5,10 +5,10 @@
 <br>
 <!-- introduction -->
 <h3 class="article-note">{{ introduction }}</h3>
-<div class="content-block">{{ body[0]|safe }}</div><br>
+<div class="content-block">{{ body[0]|defer_embeds(play_video)|safe }}</div><br>
 
 <!-- source codeis in GitHub -->
 <h3 class="article-note">{{ repository }}</h3>
-<div class="content-block">{{ body[1]|safe }}</div><br>
+<div class="content-block">{{ body[1]|defer_embeds(play_video)|safe }}</div><br>
 
 {% endblock content %}

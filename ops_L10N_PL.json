@@ -356,5 +356,17 @@
     "VERIFY_UNSUB_PROMPT": "Kliknij przycisk poniżej, aby potwierdzić wypisanie:",
     "VERIFY_UNSUB_SUBJECT": "Potwierdź, że chcesz wypisać się z {app}",
     "VERIFY_UNSUB_TITLE": "Potwierdź wypisanie",
-    "YOUR_LANGUAGE": "Twój język"
+    "YOUR_LANGUAGE": "Twój język",
+    "EDITOR_FORGOT": "Nie pamiętasz hasła?",
+    "EDITOR_LOGIN_DESC": "Zaloguj się do edytora artykułów FamilyTrees.",
+    "EDITOR_LOGIN_TITLE": "Zaloguj się",
+    "META_DESC_ABOUT": "Czym jest ten dziennik rodziny i gdzie jest projekt.",
+    "META_DESC_ARTICLE": "{title}",
+    "META_DESC_CONTACT": "Jak skontaktować się z dziennikiem rodziny.",
+    "META_DESC_FAQ": "Odpowiedzi na częste pytania o dziennik rodziny.",
+    "META_DESC_FEEDBACK": "Wyślij opowieść lub notatkę do dziennika rodziny.",
+    "META_DESC_HOME": "Aktualności, opowieści i wydarzenia z dziennika rodziny.",
+    "META_DESC_PRIVACY": "Jak ten dziennik rodziny zbiera, wykorzystuje i chroni dane osobowe.",
+    "META_DESC_TERMS": "Warunki korzystania z tego dziennika rodziny.",
+    "PLAY_VIDEO": "Odtwórz film"
 }

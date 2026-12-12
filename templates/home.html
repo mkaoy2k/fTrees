@@ -7,7 +7,7 @@
 {% for article in t1_articles %}
     <h4 style="color: blue;">{{ article['title'] }}</h4>
     <div class="content-block">
-        {{ article['content']|safe }}
+        {{ article['content']|defer_embeds(play_video)|safe }}
         {% if article['image_url'] %}
         <img src="{{ article['image_url'] }}" alt="{{ article.get('image_alt', '') }}" style="max-width: 100%; height: auto; margin: 10px 0;"><br>
         {% endif %}
@@ -25,7 +25,7 @@
 <h2 style="color: red;">{{ t2 }}</h2>
 <h4 style="color: blue;">{{ t2_title }}</h4>
 <div class="content-block">
-    {{ t2_content|safe }}
+    {{ t2_content|defer_embeds(play_video)|safe }}
 {% if t2_image %}
     <img src="{{ t2_image }}" alt="{{ t2_image_alt }}" style="max-width: 100%; height: auto; margin: 10px 0;"><br>
 {% endif %}
@@ -43,7 +43,7 @@
 {% for article in t3_article %}
     <h4 style="color: blue;">{{ article['title'] }}</h4>
     <div class="content-block">
-        {{ article['content']|safe }}
+        {{ article['content']|defer_embeds(play_video)|safe }}
         {% if article['image_url'] %}
         <img src="{{ article['image_url'] }}" alt="{{ article.get('image_alt', '') }}" style="max-width: 100%; height: auto; margin: 10px 0;"><br>
         {% endif %}

@@ -261,12 +261,12 @@ class ArtHttpPureTests(unittest.TestCase):
         client = app.test_client()
         with patch.dict(os.environ, {"RELEASE": "v3.0"}, clear=False):
             titled = client.get("/login").get_data(as_text=True)
-        self.assertIn("<title>FamilyTrees Article Editor v3.0</title>", titled)
+        self.assertIn("<title>Sign in — FamilyTrees Article Editor v3.0</title>", titled)
         self.assertIn("<h1>FamilyTrees Article Editor v3.0</h1>", titled)
         self.assertNotIn("Article editor", titled)
         with patch.dict(os.environ, {"RELEASE": ""}, clear=False):
             blank = client.get("/login").get_data(as_text=True)
-        self.assertIn("<title>FamilyTrees Article Editor</title>", blank)
+        self.assertIn("<title>Sign in — FamilyTrees Article Editor</title>", blank)
         self.assertIn("<h1>FamilyTrees Article Editor</h1>", blank)
         self.assertNotIn("FamilyTrees Article Editor ", blank)
         self.assertNotIn("Article editor", blank)

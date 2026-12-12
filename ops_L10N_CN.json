@@ -356,5 +356,17 @@
     "VERIFY_UNSUB_PROMPT": "请点击下面的按钮确认取消订阅：",
     "VERIFY_UNSUB_SUBJECT": "请确认您要取消订阅 {app}",
     "VERIFY_UNSUB_TITLE": "确认取消订阅",
-    "YOUR_LANGUAGE": "您的语言"
+    "YOUR_LANGUAGE": "您的语言",
+    "EDITOR_FORGOT": "忘记密码？",
+    "EDITOR_LOGIN_DESC": "登录 FamilyTrees 文章编辑器。",
+    "EDITOR_LOGIN_TITLE": "登录",
+    "META_DESC_ABOUT": "这份家族期刊的介绍，以及项目所在的位置。",
+    "META_DESC_ARTICLE": "{title}",
+    "META_DESC_CONTACT": "如何联系家族期刊。",
+    "META_DESC_FAQ": "家族期刊的常见问题。",
+    "META_DESC_FEEDBACK": "向家族期刊投稿故事或留言。",
+    "META_DESC_HOME": "家族期刊的新闻、故事与活动。",
+    "META_DESC_PRIVACY": "本家族期刊如何收集、使用并保护个人信息。",
+    "META_DESC_TERMS": "使用本家族期刊的条款。",
+    "PLAY_VIDEO": "播放视频"
 }

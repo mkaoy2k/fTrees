@@ -15,6 +15,7 @@ TOGGLER = (
 # templates are separate documents and do not use this navbar.
 PUBLIC_PAGES = [
     "about.html",
+    "article.html",
     "contact.html",
     "faq.html",
     "feedback.html",

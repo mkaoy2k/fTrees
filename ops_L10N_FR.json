@@ -356,5 +356,17 @@
     "VERIFY_UNSUB_PROMPT": "Cliquez sur le bouton ci-dessous pour confirmer votre désabonnement :",
     "VERIFY_UNSUB_SUBJECT": "Confirmez que vous souhaitez vous désabonner de {app}",
     "VERIFY_UNSUB_TITLE": "Confirmer le désabonnement",
-    "YOUR_LANGUAGE": "Votre langue"
+    "YOUR_LANGUAGE": "Votre langue",
+    "EDITOR_FORGOT": "Mot de passe oublié ?",
+    "EDITOR_LOGIN_DESC": "Connectez-vous à l'éditeur d'articles FamilyTrees.",
+    "EDITOR_LOGIN_TITLE": "Connexion",
+    "META_DESC_ABOUT": "Ce qu'est ce journal familial et où se trouve le projet.",
+    "META_DESC_ARTICLE": "{title}",
+    "META_DESC_CONTACT": "Comment joindre le journal familial.",
+    "META_DESC_FAQ": "Réponses aux questions courantes sur le journal familial.",
+    "META_DESC_FEEDBACK": "Envoyer un récit ou une note au journal familial.",
+    "META_DESC_HOME": "Nouvelles, récits et événements du journal familial.",
+    "META_DESC_PRIVACY": "Comment ce journal familial collecte, utilise et protège les données personnelles.",
+    "META_DESC_TERMS": "Les conditions d'utilisation de ce journal familial.",
+    "PLAY_VIDEO": "Lire la vidéo"
 }
