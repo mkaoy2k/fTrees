@@ -126,6 +126,56 @@ def _send_reset_if_registered(email):
         log.error("Password reset request failed", exc_info=True)
 
 
+_RESET_PASSWORD_SUCCESS = (
+    "Password has been reset successfully. You can now login with your new password."
+)
+_RESET_TOKEN_INVALID = (
+    "Invalid or expired token. Please request a new password reset."
+)
+
+
+def _ui_text(key, fallback):
+    """One catalog string, or the English sentence when the key is absent."""
+    texts = UI_TEXTS if isinstance(UI_TEXTS, dict) else {}
+    value = texts.get(key)
+    if value:
+        return value
+    return fallback
+
+
+def _query_reset_token():
+    """Raw reset token from the page URL, if the link still carries one."""
+    token_param = st.query_params.get("token")
+    if isinstance(token_param, list):
+        token_param = token_param[0] if token_param else None
+    if token_param is None:
+        return None
+    token_param = str(token_param).strip()
+    return token_param or None
+
+
+def _clear_reset_query_token():
+    """Drop the reset token from the URL so a rerun cannot validate it again."""
+    if "token" in st.query_params:
+        del st.query_params["token"]
+
+
+def _abandon_reset_page():
+    """Return to login and forget this reset attempt.
+
+    ``show_login_page`` opens the reset screen whenever ``token`` is still
+    in the query string. Clearing it is what makes Back to Login leave.
+    """
+    st.session_state.show_forgot_password = False
+    st.session_state.reset_completed = False
+    st.session_state.reset_success = None
+    st.session_state.reset_error = None
+    st.session_state.reset_token = None
+    st.session_state.reset_email = None
+    _clear_reset_query_token()
+    st.rerun()
+
+
 def show_reset_password_page():
     """Display the password reset page"""
     st.header("Reset Password")
@@ -139,16 +189,20 @@ def show_reset_password_page():
         st.session_state.reset_error = None
     if 'reset_success' not in st.session_state:
         st.session_state.reset_success = None
+    if 'reset_completed' not in st.session_state:
+        st.session_state.reset_completed = False
     
-    # Always check for token in URL parameters first
-    token_param = st.query_params.get("token")
-    if token_param:
-        if isinstance(token_param, list):
-            token_param = token_param[0] if token_param else None
-        if token_param and token_param != st.session_state.get('reset_token'):
-            st.session_state.reset_token = token_param
-            st.session_state.reset_email = None  # Reset email to force reload from token
-            st.rerun()  # Rerun to ensure state is updated
+    # A different link is a new attempt. The token we just consumed is not:
+    # it is still in the URL on the post-submit rerun, and adopting it again
+    # would clear the success state and validate a token that was just deleted.
+    token_param = _query_reset_token()
+    if token_param and token_param != st.session_state.get('reset_token'):
+        st.session_state.reset_token = token_param
+        st.session_state.reset_email = None  # Reset email to force reload from token
+        st.session_state.reset_error = None
+        st.session_state.reset_success = None
+        st.session_state.reset_completed = False
+        st.rerun()  # Rerun to ensure state is updated
     
     # Center the form
     col1, col2, col3 = st.columns([1, 2, 1])
@@ -156,10 +210,18 @@ def show_reset_password_page():
     with col2:
         # Show back to login link
         if st.button(f"← {UI_TEXTS['back_to_login']}"):
-            st.session_state.show_forgot_password = False
-            st.rerun()
+            _abandon_reset_page()
             
         st.markdown("<h2 style='text-align: center;'>Reset Password</h2>", unsafe_allow_html=True)
+
+        # The reset already deleted the token. Painting this screen must not
+        # validate that token again: the check fails and draws the expired-token
+        # error under the success message, and it must not show the form.
+        if st.session_state.get("reset_completed"):
+            _clear_reset_query_token()
+            if st.session_state.get("reset_success"):
+                st.success(st.session_state.reset_success)
+            return
         
         # Display error message if exists
         if st.session_state.reset_error:
@@ -170,9 +232,7 @@ def show_reset_password_page():
             st.success(st.session_state.reset_success)
         
         # Get token from URL parameters first (if coming from email link)
-        token_param = st.query_params.get('token')
-        if token_param and isinstance(token_param, list):
-            token_param = token_param[0]  # Get the first token if multiple
+        token_param = _query_reset_token()
             
         # Use token from URL if available, otherwise use session token
         token = token_param or st.session_state.get('reset_token')
@@ -192,7 +252,7 @@ def show_reset_password_page():
                         email = found_email
                         st.session_state.reset_email = email
                     else:
-                        error_msg = "Invalid or expired token. Please request a new password reset."
+                        error_msg = _ui_text("reset_token_invalid", _RESET_TOKEN_INVALID)
                         st.error(error_msg)
                         return
                 except Exception as e:
@@ -247,13 +307,19 @@ def show_reset_password_page():
 
                                 st.session_state.pop('new_password', None)
                                 st.session_state.pop('confirm_password', None)
-                                st.session_state.reset_success = "Password has been reset successfully. You can now login with your new password."
+                                st.session_state.reset_success = _ui_text(
+                                    "reset_password_success", _RESET_PASSWORD_SUCCESS)
                                 st.session_state.reset_error = None
-                                st.session_state.reset_token = None
+                                # Keep reset_token. The link is still in the URL on
+                                # the rerun; clearing it here makes that same token
+                                # look like a new attempt.
+                                st.session_state.reset_completed = True
                                 st.session_state.reset_email = None
+                                _clear_reset_query_token()
                                 st.rerun()
                             else:
-                                st.session_state.reset_error = "Invalid or expired token. Please request a new password reset."
+                                st.session_state.reset_error = _ui_text(
+                                    "reset_token_invalid", _RESET_TOKEN_INVALID)
                                 st.session_state.reset_token = None
                                 st.session_state.reset_email = None
                                 st.rerun()
