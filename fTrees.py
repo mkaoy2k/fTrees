@@ -43,16 +43,19 @@ from ops_dbMgmt import (
 )
 import context_utils as cu
 from public_urls import password_reset_base_url
+from portal_meta import forgot_password_requested, portal_page_title, portal_sidebar_state
 
 # Load environment variables
 load_dotenv()
 
-# Set initial page config (will be updated after login)
+# First paint is the login form. A blank APP_NAME used to leave the tab
+# titled "Streamlit". The sidebar starts collapsed so it does not cover
+# that form on a phone. Streamlit applies initial_sidebar_state once.
 st.set_page_config(
-    page_title= os.getenv("APP_NAME", "") + " " + os.getenv("RELEASE", ""),
+    page_title=portal_page_title(),
     page_icon="🔒",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state=portal_sidebar_state(False),
     menu_items=None  # This will be updated after login
 )
 
@@ -426,7 +429,10 @@ def reset_password_page():
 def show_login_page():
     """Display the login page"""
     global UI_TEXTS
-    
+
+    # The file list under pages/ is not a public menu.
+    nav.hide_default_navigation()
+
     # Clear any existing content
     st.empty()
     
@@ -443,6 +449,15 @@ def show_login_page():
             st.session_state.show_forgot_password = True
             st.session_state.reset_token = token
             st.rerun()
+
+    # The article editor links here. Same reset form as Forgot password.
+    if (
+        not _query_reset_token()
+        and forgot_password_requested(st.query_params.get("forgot"))
+        and not st.session_state.show_forgot_password
+    ):
+        st.session_state.show_forgot_password = True
+        st.rerun()
     
     # Forgot Password page
     if st.session_state.show_forgot_password:

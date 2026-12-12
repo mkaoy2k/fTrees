@@ -356,5 +356,17 @@
     "VERIFY_UNSUB_PROMPT": "Please click the button below to confirm your unsubscription:",
     "VERIFY_UNSUB_SUBJECT": "Please confirm that you want to unsubscribe to {app}",
     "VERIFY_UNSUB_TITLE": "Confirm Unsubscription",
-    "YOUR_LANGUAGE": "Your Language"
+    "YOUR_LANGUAGE": "Your Language",
+    "EDITOR_FORGOT": "Forgot password?",
+    "EDITOR_LOGIN_DESC": "Sign in to the FamilyTrees article editor.",
+    "EDITOR_LOGIN_TITLE": "Sign in",
+    "META_DESC_ABOUT": "What this family journal is and where the project lives.",
+    "META_DESC_ARTICLE": "{title}",
+    "META_DESC_CONTACT": "How to reach the family journal.",
+    "META_DESC_FAQ": "Answers to common questions about the family journal.",
+    "META_DESC_FEEDBACK": "Send a story or a note to the family journal.",
+    "META_DESC_HOME": "News, stories, and events from the family journal.",
+    "META_DESC_PRIVACY": "How this family journal collects, uses, and protects personal information.",
+    "META_DESC_TERMS": "The terms for using this family journal.",
+    "PLAY_VIDEO": "Play video"
 }

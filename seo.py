@@ -1,0 +1,354 @@
+"""Public SEO and response headers for the journal and the article editor.
+
+Hostnames come from ``public_urls``. Nothing here names a production host.
+"""
+import html
+import json
+import re
+from xml.sax.saxutils import escape
+
+from public_urls import journal_public_url
+
+# Pages a crawler should read. Token and admin endpoints stay out.
+PUBLIC_PATHS = (
+    "/",
+    "/faq",
+    "/about",
+    "/privacy",
+    "/terms",
+    "/contact",
+    "/feedback",
+)
+
+# Still reachable. Listed so a crawler does not treat them as content.
+ROBOTS_DISALLOW = (
+    "/pub",
+    "/verify-email",
+    "/reset-password",
+    "/setL10N",
+    "/subscribe",
+)
+
+_DESC_FIELDS = {
+    "home": "META_DESC_HOME",
+    "faq": "META_DESC_FAQ",
+    "about": "META_DESC_ABOUT",
+    "privacy": "META_DESC_PRIVACY",
+    "terms": "META_DESC_TERMS",
+    "contact": "META_DESC_CONTACT",
+    "feedback": "META_DESC_FEEDBACK",
+    "article": "META_DESC_ARTICLE",
+}
+
+_ENDPOINTS = {
+    "home": "home",
+    "faq": "faq",
+    "about": "about",
+    "privacy": "privacy",
+    "terms": "terms",
+    "contact": "contact",
+    "feedback": "feedback",
+    "article": "article",
+}
+
+_OG_LOCALE = {
+    "en": "en_US",
+    "zh-Hant": "zh_TW",
+    "zh-CN": "zh_CN",
+    "ja": "ja_JP",
+    "ko": "ko_KR",
+    "da": "da_DK",
+    "de": "de_DE",
+    "fr": "fr_FR",
+    "lt": "lt_LT",
+    "pl": "pl_PL",
+    "es": "es_ES",
+}
+
+_IFRAME = re.compile(
+    r"<iframe\b([^>]*?)(?:/>|>)(?:\s*</iframe>)?",
+    re.IGNORECASE,
+)
+_SRC = re.compile(r"""\bsrc\s*=\s*(['"])(.*?)\1""", re.IGNORECASE)
+_LOADING = re.compile(r"""\bloading\s*=\s*(['"]).*?\1""", re.IGNORECASE)
+_TAGS = re.compile(r"<[^>]+>")
+_SPACE = re.compile(r"\s+")
+_PROTO_HTTPS = re.compile(r"(?i)(?:^|[;,])\s*proto\s*=\s*https\b")
+
+HSTS_VALUE = "max-age=31536000"
+
+
+def request_is_https(req):
+    """True when the client used HTTPS or a proxy forwarded that scheme.
+
+    The journal and the editor listen on HTTP. Cloudflare Tunnel terminates
+    TLS and should send ``X-Forwarded-Proto: https`` (or ``Forwarded``).
+    """
+    if getattr(req, "is_secure", False):
+        return True
+    headers = getattr(req, "headers", None)
+    if headers is None:
+        return False
+    forwarded = headers.get("X-Forwarded-Proto", "")
+    if isinstance(forwarded, str) and forwarded.split(",")[0].strip().lower() == "https":
+        return True
+    standard = headers.get("Forwarded", "")
+    if isinstance(standard, str) and _PROTO_HTTPS.search(standard):
+        return True
+    return False
+
+
+def apply_public_security_headers(response, req):
+    """Headers for a public site. Does not set ``X-Robots-Tag``."""
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    if request_is_https(req):
+        response.headers["Strict-Transport-Security"] = HSTS_VALUE
+    return response
+
+
+def canonical_url(path="/"):
+    """Absolute public URL for one path on the journal."""
+    origin = journal_public_url()
+    text = path if isinstance(path, str) and path.startswith("/") else "/" + str(path or "")
+    if text != "/" and text.endswith("/"):
+        text = text.rstrip("/")
+    return origin + text
+
+
+def site_image_url():
+    return canonical_url("/static/og-cover.png")
+
+
+def _catalog(loc, key, fallback):
+    value = loc.get(key) if isinstance(loc, dict) else None
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return fallback
+
+
+def plain_text(value, limit=160):
+    """Visible text for a meta description, shortened to one snippet."""
+    text = _TAGS.sub(" ", "" if value is None else str(value))
+    text = html.unescape(text)
+    text = _SPACE.sub(" ", text).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0].strip()
+    if len(cut) < limit // 2:
+        cut = text[:limit].rstrip()
+    return cut.rstrip(".,;:") + "..."
+
+
+def _absolute_media(url):
+    text = str(url or "").strip()
+    if not text:
+        return site_image_url()
+    if text.startswith(("http://", "https://")):
+        return text
+    if "://" in text or text.lower().startswith("javascript:"):
+        return site_image_url()
+    return canonical_url(text if text.startswith("/") else "/" + text)
+
+
+def _lastmod(value):
+    if value is None:
+        return None
+    if hasattr(value, "strftime"):
+        try:
+            return value.strftime("%Y-%m-%d")
+        except (TypeError, ValueError):
+            return None
+    text = str(value).strip()
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+        return text[:10]
+    return None
+
+
+def robots_txt(sitemap_url):
+    lines = ["User-agent: *", "Allow: /"]
+    for path in ROBOTS_DISALLOW:
+        lines.append(f"Disallow: {path}")
+    lines.append("")
+    lines.append(f"Sitemap: {sitemap_url}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def sitemap_xml(entries):
+    """Sitemap document. ``entries`` are ``{"loc", "lastmod"}`` dicts."""
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ]
+    for entry in entries:
+        loc = escape(str(entry.get("loc") or ""), {'"': "&quot;"})
+        lines.append("  <url>")
+        lines.append(f"    <loc>{loc}</loc>")
+        lastmod = entry.get("lastmod")
+        if lastmod:
+            lines.append(f"    <lastmod>{escape(str(lastmod))}</lastmod>")
+        lines.append("  </url>")
+    lines.append("</urlset>")
+    return "\n".join(lines) + "\n"
+
+
+def dump_json_ld(payload):
+    """JSON-LD safe to place in a script tag."""
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return (
+        raw.replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+    )
+
+
+def _website_node(site_name, description, page_url, html_lang, image):
+    return {
+        "@type": "WebSite",
+        "name": site_name,
+        "url": canonical_url("/"),
+        "description": description,
+        "inLanguage": html_lang or "en",
+        "image": image,
+        "publisher": {
+            "@type": "Organization",
+            "name": site_name,
+            "url": canonical_url("/"),
+        },
+    }
+
+
+def _article_node(article, description, page_url, html_lang, image, site_name):
+    headline = str(article.get("title") or "").strip() or "Article"
+    node = {
+        "@type": "BlogPosting",
+        "headline": headline,
+        "description": description,
+        "mainEntityOfPage": page_url,
+        "url": page_url,
+        "image": image,
+        "inLanguage": html_lang or "en",
+        "publisher": {
+            "@type": "Organization",
+            "name": site_name,
+            "url": canonical_url("/"),
+        },
+    }
+    author = str(article.get("author") or "").strip()
+    if author:
+        node["author"] = {"@type": "Person", "name": author}
+    lastmod = _lastmod(article.get("updated_at"))
+    if lastmod:
+        node["dateModified"] = lastmod
+    return node
+
+
+def public_meta(loc, html_lang, endpoint, path, article=None):
+    """Template values for description, canonical URL, social tags, and JSON-LD."""
+    site_name = _catalog(loc, "HOME_HTML_H1", "FamilyTrees")
+    page = "article" if article else _ENDPOINTS.get(endpoint or "", "")
+    if not page and path in ("", "/"):
+        page = "home"
+    field = _DESC_FIELDS.get(page, "META_DESC_HOME")
+    fallback = _catalog(loc, field, site_name)
+    if article:
+        headline = str(article.get("title") or "").strip() or site_name
+        body = plain_text(article.get("content"))
+        description = body or fallback.replace("{title}", headline)
+        page_path = f"/article/{int(article['id'])}"
+        image = _absolute_media(article.get("image_url"))
+        og_type = "article"
+    else:
+        description = fallback
+        page_path = path or "/"
+        image = site_image_url()
+        og_type = "website"
+        headline = site_name
+    page_url = canonical_url(page_path)
+    if article:
+        graph = [
+            _website_node(site_name, _catalog(loc, "META_DESC_HOME", site_name), canonical_url("/"), html_lang, site_image_url()),
+            _article_node(article, description, page_url, html_lang, image, site_name),
+        ]
+    else:
+        graph = [_website_node(site_name, description, page_url, html_lang, image)]
+    # The home page is the site. Other pages still name the organization.
+    if not article and page == "home":
+        graph[0]["@type"] = ["WebSite", "Organization"]
+    return {
+        "meta_description": description,
+        "canonical_url": page_url,
+        "og_image": image,
+        "og_type": og_type,
+        "og_locale": _OG_LOCALE.get(html_lang or "", "en_US"),
+        "og_site_name": site_name,
+        "structured_data": dump_json_ld({
+            "@context": "https://schema.org",
+            "@graph": graph,
+        }),
+        "seo_headline": headline,
+    }
+
+
+def public_sitemap_entries(articles):
+    """Public pages plus one URL per published article row."""
+    entries = [{"loc": canonical_url(path)} for path in PUBLIC_PATHS]
+    for article in articles or []:
+        try:
+            number = int(article.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if number <= 0:
+            continue
+        entries.append({
+            "loc": canonical_url(f"/article/{number}"),
+            "lastmod": _lastmod(article.get("updated_at")),
+        })
+    return entries
+
+
+def _youtube_id(url):
+    try:
+        from media_urls import youtube_id
+    except Exception:
+        return None
+    return youtube_id(url)
+
+
+def defer_embeds(value, play_label="Play video"):
+    """Replace a YouTube iframe with a click-to-play control.
+
+    Any other iframe gets ``loading="lazy"``. Article HTML is otherwise
+    left as the editor stored it.
+    """
+    if value is None:
+        return ""
+    text = str(value)
+    if "<iframe" not in text.lower():
+        return text
+    label = html.escape(play_label or "Play video", quote=False)
+
+    def replacer(match):
+        raw_attrs = match.group(1).strip()
+        if raw_attrs.endswith("/"):
+            raw_attrs = raw_attrs[:-1].rstrip()
+        src_match = _SRC.search(raw_attrs)
+        src = src_match.group(2).strip() if src_match else ""
+        video = _youtube_id(src) if src else None
+        if video or (src and ("youtube.com" in src or "youtube-nocookie.com" in src or "youtu.be" in src)):
+            safe_src = html.escape(src, quote=True)
+            poster = ""
+            if video:
+                poster_url = html.escape(f"https://i.ytimg.com/vi/{video}/hqdefault.jpg", quote=True)
+                poster = f'<img src="{poster_url}" alt="" loading="lazy">'
+            return (
+                f'<button type="button" class="yt-facade" data-src="{safe_src}">'
+                f"{poster}<span class=\"yt-facade-label\">{label}</span></button>"
+            )
+        if _LOADING.search(raw_attrs):
+            return match.group(0)
+        return f"<iframe loading=\"lazy\" {raw_attrs}></iframe>"
+
+    return _IFRAME.sub(replacer, text)

@@ -356,5 +356,17 @@
     "VERIFY_UNSUB_PROMPT": "Klicken Sie auf die Schaltfläche unten, um die Abbestellung zu bestätigen:",
     "VERIFY_UNSUB_SUBJECT": "Bitte bestätigen Sie, dass Sie {app} abbestellen möchten",
     "VERIFY_UNSUB_TITLE": "Abbestellung bestätigen",
-    "YOUR_LANGUAGE": "Ihre Sprache"
+    "YOUR_LANGUAGE": "Ihre Sprache",
+    "EDITOR_FORGOT": "Passwort vergessen?",
+    "EDITOR_LOGIN_DESC": "Beim FamilyTrees-Artikel-Editor anmelden.",
+    "EDITOR_LOGIN_TITLE": "Anmelden",
+    "META_DESC_ABOUT": "Worum es in diesem Familienjournal geht und wo das Projekt liegt.",
+    "META_DESC_ARTICLE": "{title}",
+    "META_DESC_CONTACT": "So erreichen Sie das Familienjournal.",
+    "META_DESC_FAQ": "Antworten auf häufige Fragen zum Familienjournal.",
+    "META_DESC_FEEDBACK": "Eine Geschichte oder eine Notiz an das Familienjournal senden.",
+    "META_DESC_HOME": "Nachrichten, Geschichten und Termine aus dem Familienjournal.",
+    "META_DESC_PRIVACY": "Wie dieses Familienjournal personenbezogene Daten erhebt, nutzt und schützt.",
+    "META_DESC_TERMS": "Die Bedingungen für die Nutzung dieses Familienjournals.",
+    "PLAY_VIDEO": "Video abspielen"
 }

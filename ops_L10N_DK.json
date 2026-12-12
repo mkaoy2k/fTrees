@@ -356,5 +356,17 @@
     "VERIFY_UNSUB_PROMPT": "Tryk på knappen nedenfor for at bekræfte afmeldingen:",
     "VERIFY_UNSUB_SUBJECT": "Bekræft, at du vil afmelde {app}",
     "VERIFY_UNSUB_TITLE": "Bekræft afmelding",
-    "YOUR_LANGUAGE": "Dit sprog"
+    "YOUR_LANGUAGE": "Dit sprog",
+    "EDITOR_FORGOT": "Glemt adgangskode?",
+    "EDITOR_LOGIN_DESC": "Log ind i FamilyTrees-artikelredigeringen.",
+    "EDITOR_LOGIN_TITLE": "Log ind",
+    "META_DESC_ABOUT": "Hvad dette familieblad er, og hvor projektet ligger.",
+    "META_DESC_ARTICLE": "{title}",
+    "META_DESC_CONTACT": "Sådan kontakter du familiebladet.",
+    "META_DESC_FAQ": "Svar på almindelige spørgsmål om familiebladet.",
+    "META_DESC_FEEDBACK": "Send en historie eller en note til familiebladet.",
+    "META_DESC_HOME": "Nyheder, historier og begivenheder fra familiebladet.",
+    "META_DESC_PRIVACY": "Hvordan dette familieblad indsamler, bruger og beskytter personoplysninger.",
+    "META_DESC_TERMS": "Vilkårene for at bruge dette familieblad.",
+    "PLAY_VIDEO": "Afspil video"
 }

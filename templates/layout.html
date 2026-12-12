@@ -133,9 +133,35 @@
     <!-- FamilyTreesOps 1.0 NOTE: version noted below-->
     {% set page_title = page_titles[title] if page_titles is mapping and title in page_titles else title %}
     {% if page_title %}
-        <title>FamilyTreesOps {{ release }} - {{ page_title }}</title>
+        {% set document_title = "FamilyTreesOps " ~ release ~ " - " ~ page_title %}
     {% else %}
-        <title>FamilyTreesOps {{ release }}</title>
+        {% set document_title = "FamilyTreesOps " ~ release %}
+    {% endif %}
+    <title>{{ document_title }}</title>
+    <meta name="description" content="{{ meta_description or document_title }}">
+    {% if canonical_url %}
+    <link rel="canonical" href="{{ canonical_url }}">
+    {% endif %}
+    <meta property="og:type" content="{{ og_type or 'website' }}">
+    <meta property="og:title" content="{{ document_title }}">
+    <meta property="og:description" content="{{ meta_description or document_title }}">
+    {% if og_image %}
+    <meta property="og:image" content="{{ og_image }}">
+    {% endif %}
+    {% if canonical_url %}
+    <meta property="og:url" content="{{ canonical_url }}">
+    {% endif %}
+    <meta property="og:site_name" content="{{ og_site_name or document_title }}">
+    <meta property="og:locale" content="{{ og_locale or 'en_US' }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ document_title }}">
+    <meta name="twitter:description" content="{{ meta_description or document_title }}">
+    {% if og_image %}
+    <meta name="twitter:image" content="{{ og_image }}">
+    {% endif %}
+    <link rel="icon" href="{{ url_for('favicon') }}" type="image/x-icon">
+    {% if structured_data %}
+    <script type="application/ld+json">{{ structured_data|safe }}</script>
     {% endif %}
 </head>
 <body>
@@ -172,11 +198,11 @@
             {% endif %}
         {% endwith %}
         <div class="row">
-          <div class="col-md-8">
+          <!-- Narrow screens show the sidebar first so subscribe is near the top. -->
+          <div class="col-md-8 order-2 order-md-1">
             {% block content %}{% endblock %}
           </div>
-          <!-- Right Column from here -->
-          <div class="col-md-4 sticky-sidebar">
+          <div class="col-md-4 order-1 order-md-2 sticky-sidebar">
             <!-- Settings from here -->
             <div class="content-section">
               <h2> {{ settings }}</h2>
@@ -198,10 +224,11 @@
                   <form action="{{ url_for('subscribe') }}" method="post">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="form-group mb-2">
-                      <input type="email" name="email" class="form-control mb-2" placeholder="{{ email_placeholder or 'Enter your email' }}" required>
+                      <label for="ops-subscribe-email">{{ email_label or 'Email' }}</label>
+                      <input id="ops-subscribe-email" type="email" name="email" class="form-control mb-2" placeholder="{{ email_placeholder or 'Enter your email' }}" autocomplete="email" required>
                       <div class="ops-sub-actions">
                         <button type="submit" name="action" value="subscribe" class="btn btn-primary">{{ subscribe }}</button>
-                        <button type="submit" name="action" value="unsubscribe" class="btn btn-outline-secondary">{{ unsubscribe }}</button>
+                        <button type="submit" name="action" value="unsubscribe" class="ops-unsub">{{ unsubscribe }}</button>
                       </div>
                     </div>
                   </form>
@@ -239,6 +266,22 @@
         // Set current year in footer
         document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('current-year').textContent = new Date().getFullYear();
+        });
+        // YouTube stays a poster until the reader asks for it.
+        document.addEventListener('click', function (event) {
+            var button = event.target.closest ? event.target.closest('.yt-facade') : null;
+            if (!button) return;
+            var src = button.getAttribute('data-src');
+            if (!src) return;
+            var frame = document.createElement('iframe');
+            frame.src = src;
+            frame.setAttribute('loading', 'lazy');
+            frame.setAttribute('allowfullscreen', '');
+            frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            frame.allow = 'accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture';
+            frame.title = button.querySelector('.yt-facade-label') ? button.querySelector('.yt-facade-label').textContent : 'YouTube';
+            frame.style.cssText = 'width:100%;aspect-ratio:16/9;border:0;';
+            button.replaceWith(frame);
         });
     </script>
     <!-- Optional JavaScript for Bootstrap -->

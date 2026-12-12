@@ -15,7 +15,7 @@
   {% endif %}
   <div class="media-body">
     <h3 class="article-title">{{ questions[i] }}</h3>
-    <p class="article-content">{{ answers[i]|safe }}</p>
+    <p class="article-content">{{ answers[i]|defer_embeds(play_video)|safe }}</p>
     {% if images[i] %}
     <img 
       src="{{ images[i] }}" 

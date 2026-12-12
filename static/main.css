@@ -79,14 +79,62 @@ h6 {
 
 .ops-sub-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
 }
 
 .ops-sub-actions .btn {
-  flex: 1 1 7.5rem;
+  flex: none;
   white-space: normal;
   line-height: 1.2;
+}
+
+.ops-unsub {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #52606d;
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.ops-unsub:hover {
+  color: #1f2933;
+}
+
+.yt-facade {
+  display: block;
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+  background: #111111;
+  cursor: pointer;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.yt-facade img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.yt-facade-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(0, 0, 0, 0.72);
+  color: #ffffff;
+  padding: 0.45rem 0.8rem;
+  border-radius: 4px;
+  font-size: 0.95rem;
 }
 
 @media (max-width: 991.98px) {

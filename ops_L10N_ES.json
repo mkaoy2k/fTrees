@@ -356,5 +356,17 @@
     "VERIFY_UNSUB_PROMPT": "Pulse el botón de abajo para confirmar la baja:",
     "VERIFY_UNSUB_SUBJECT": "Confirme que desea darse de baja de {app}",
     "VERIFY_UNSUB_TITLE": "Confirmar la baja",
-    "YOUR_LANGUAGE": "Su idioma"
+    "YOUR_LANGUAGE": "Su idioma",
+    "EDITOR_FORGOT": "¿Olvidaste la contraseña?",
+    "EDITOR_LOGIN_DESC": "Inicia sesión en el editor de artículos de FamilyTrees.",
+    "EDITOR_LOGIN_TITLE": "Iniciar sesión",
+    "META_DESC_ABOUT": "Qué es este diario familiar y dónde está el proyecto.",
+    "META_DESC_ARTICLE": "{title}",
+    "META_DESC_CONTACT": "Cómo contactar con el diario familiar.",
+    "META_DESC_FAQ": "Respuestas a preguntas frecuentes sobre el diario familiar.",
+    "META_DESC_FEEDBACK": "Envía un relato o una nota al diario familiar.",
+    "META_DESC_HOME": "Noticias, relatos y eventos del diario familiar.",
+    "META_DESC_PRIVACY": "Cómo este diario familiar recoge, usa y protege los datos personales.",
+    "META_DESC_TERMS": "Las condiciones de uso de este diario familiar.",
+    "PLAY_VIDEO": "Reproducir vídeo"
 }

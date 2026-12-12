@@ -6,6 +6,9 @@ enableXsrfProtection = true
 # "none" hides exception types, messages, and tracebacks in the browser.
 # False is the legacy value and still shows a stack trace.
 showErrorDetails = "none"
+# The pages/ directory is not a public menu. nav.py draws role links
+# after sign-in. Anonymous visitors otherwise see internal page names.
+showSidebarNavigation = false
 
 [runner]
 fastReruns = true

@@ -38,7 +38,8 @@ from flask import Flask, flash, g, redirect, render_template, request, session, 
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 import auth_utils as au
-from public_urls import editor_public_url
+from public_urls import editor_public_url, portal_url
+import seo
 import db_utils as dbm
 from db_connection import (
     Article_Categories,
@@ -140,6 +141,48 @@ def configure_logging():
 
 def _env_truthy(name):
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+_OPS_CATALOGS = None
+
+
+def _ops_catalogs():
+    global _OPS_CATALOGS
+    if _OPS_CATALOGS is None:
+        try:
+            from funcUtils import load_ops_L10N
+            _OPS_CATALOGS = load_ops_L10N()
+        except (OSError, ValueError):
+            _OPS_CATALOGS = {}
+    return _OPS_CATALOGS
+
+
+def editor_login_copy(accept_language=None):
+    """Localized title, description, and the portal's existing reset link.
+
+    The editor form itself stays in English. The new title, description,
+    and forgot-password link use the operations catalogs. The link opens
+    ``FT_SVR/?forgot=1``, which is the portal's reset request. The password
+    is the same ``users`` row.
+    """
+    from funcUtils import match_accept_language, ops_html_lang
+
+    catalogs = _ops_catalogs()
+    options = list(catalogs)
+    lang = match_accept_language(accept_language, options) if options else None
+    if lang not in catalogs:
+        lang = "US" if "US" in catalogs else (options[0] if options else None)
+    loc = catalogs.get(lang) or {}
+    sign_in = loc.get("EDITOR_LOGIN_TITLE") or "Sign in"
+    product = article_editor_title()
+    base = portal_url().rstrip("/")
+    return {
+        "title": f"{sign_in} — {product}",
+        "description": loc.get("EDITOR_LOGIN_DESC") or "Sign in to the FamilyTrees article editor.",
+        "forgot": loc.get("EDITOR_FORGOT") or "Forgot password?",
+        "forgot_url": f"{base}/?forgot=1",
+        "html_lang": ops_html_lang(lang) if lang else "en",
+    }
 
 
 def article_editor_title():
@@ -967,7 +1010,26 @@ def create_app(family_id=None, table_name=None):
 
     @app.context_processor
     def inject_editor_title():
-        return {"editor_title": article_editor_title()}
+        try:
+            accept = request.headers.get("Accept-Language")
+            path = request.path or "/login"
+        except RuntimeError:
+            accept = None
+            path = "/login"
+        copy = editor_login_copy(accept)
+        return {
+            "editor_title": article_editor_title(),
+            "login_title": copy["title"],
+            "login_description": copy["description"],
+            "forgot_label": copy["forgot"],
+            "forgot_url": copy["forgot_url"],
+            "login_lang": copy["html_lang"],
+            "editor_canonical": editor_public_url().rstrip("/") + path,
+        }
+
+    @app.after_request
+    def add_security_headers(response):
+        return seo.apply_public_security_headers(response, request)
 
     def render_editor(
         rows, baseline, pending, messages, status_code=200, columns=None,

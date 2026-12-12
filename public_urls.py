@@ -82,6 +82,22 @@ def ops_public_url(raw=None):
     return _from_raw(raw, LOCAL_OPS_URL)
 
 
+def journal_public_url(raw=None):
+    """Origin written into the journal's canonical URL, sitemap, and social tags.
+
+    ``OPS_SVR`` is the address readers open (newsletter links use it).
+    When it is unset, ``OPS_URL`` from :func:`ops_public_url` is used.
+    ``raw`` skips the environment, the same way the other helpers do.
+    """
+    if raw is not None:
+        return _from_raw(raw, ops_public_url())
+    configured = os.getenv("OPS_SVR", "")
+    text = configured.strip() if isinstance(configured, str) else ""
+    if text:
+        return text.rstrip("/")
+    return ops_public_url()
+
+
 def editor_public_url(raw=None):
     """Public article-editor URL (``ART_HTTP_URL``).
 

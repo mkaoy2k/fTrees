@@ -117,9 +117,18 @@ def _email_banner():
     )
 
 
+def hide_default_navigation():
+    """Hide Streamlit's file-based page list.
+
+    Signed-in users get role links from this module. Anonymous visitors
+    should not see internal page names in the sidebar.
+    """
+    st.markdown(_HIDE_DEFAULT_NAV, unsafe_allow_html=True)
+
+
 def render_sidebar():
     """Draw the shared sidebar: hidden default nav, role links, logout."""
-    st.markdown(_HIDE_DEFAULT_NAV, unsafe_allow_html=True)
+    hide_default_navigation()
     texts = _ui_texts()
     role = st.session_state.get("user_state")
     with st.sidebar:
@@ -149,6 +158,7 @@ def require_role(*allowed):
     with the wrong role sees the permission error and the page does not
     read its data.
     """
+    hide_default_navigation()
     decision = role_is_allowed(
         bool(st.session_state.get("authenticated", False)),
         st.session_state.get("user_state"),

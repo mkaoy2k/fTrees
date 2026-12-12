@@ -1,10 +1,17 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ login_lang or 'en' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="robots" content="noindex">
-    <title>{{ editor_title }}</title>
+    <title>{{ login_title or editor_title }}</title>
+    <meta name="description" content="{{ login_description or 'Sign in to the FamilyTrees article editor.' }}">
+    {% if editor_canonical %}
+    <link rel="canonical" href="{{ editor_canonical }}">
+    <meta property="og:title" content="{{ login_title or editor_title }}">
+    <meta property="og:description" content="{{ login_description or 'Sign in to the FamilyTrees article editor.' }}">
+    <meta property="og:url" content="{{ editor_canonical }}">
+    <meta property="og:type" content="website">
+    {% endif %}
     <style>
         :root {
             color-scheme: light;
@@ -59,6 +66,8 @@
             background: #fff5f5;
             color: var(--danger);
         }
+        .reset { margin: 0.85rem 0 0; font-size: 0.95rem; }
+        .reset a { color: var(--accent); }
     </style>
 </head>
 <body>
@@ -75,6 +84,9 @@
             <label for="password">Password</label>
             <input id="password" name="password" type="password" autocomplete="current-password" required>
             <button type="submit">Sign in</button>
+            {% if forgot_url %}
+            <p class="reset"><a href="{{ forgot_url }}">{{ forgot_label or 'Forgot password?' }}</a></p>
+            {% endif %}
         </form>
     </main>
 </body>

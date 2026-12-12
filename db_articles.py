@@ -176,6 +176,44 @@ def get_article_categories(family_id=None, all_families=False):
         return []
 
 
+# Shown on the public journal. Contact and feedback can hold private notes.
+PUBLIC_ARTICLE_CATEGORIES = (
+    Article_Categories["news"],
+    Article_Categories["story"],
+    Article_Categories["events"],
+    Article_Categories["faq"],
+    Article_Categories["about"],
+)
+
+
+def list_published_articles(family_id):
+    """Approved public articles for one family, newest first.
+
+    A missing family id matches nothing. Contact and feedback rows are
+    omitted. A database error returns an empty list so a sitemap request
+    can still list the fixed pages.
+    """
+    family_sql, family_params = _family_clause(family_id)
+    marks = ", ".join(["%s"] * len(PUBLIC_ARTICLE_CATEGORIES))
+    sql = f"""
+        SELECT id, title, content, category, author, source, src_url,
+               image_url, l10n, updated_at
+        FROM {_article_table()}
+        WHERE is_censored = %s
+          AND category IN ({marks})
+          AND {family_sql}
+        ORDER BY updated_at DESC, id DESC
+    """
+    params = (Article_State["approved"], *PUBLIC_ARTICLE_CATEGORIES, *family_params)
+    try:
+        with get_db_connection() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+    except DatabaseError as exc:
+        log.error("Error listing published articles: %s", exc)
+        return []
+
+
 def get_article_byId(article_id, family_id=None, all_families=False):
     """One article, only when it belongs to ``family_id``."""
     if not isinstance(article_id, int) or article_id <= 0:
