@@ -11,6 +11,15 @@
     <meta property="og:description" content="{{ login_description or 'Sign in to the FamilyTrees article editor.' }}">
     <meta property="og:url" content="{{ editor_canonical }}">
     <meta property="og:type" content="website">
+    {% if editor_og_image %}
+    <meta property="og:image" content="{{ editor_og_image }}">
+    {% endif %}
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ login_title or editor_title }}">
+    <meta name="twitter:description" content="{{ login_description or 'Sign in to the FamilyTrees article editor.' }}">
+    {% if editor_og_image %}
+    <meta name="twitter:image" content="{{ editor_og_image }}">
+    {% endif %}
     {% endif %}
     <style>
         :root {

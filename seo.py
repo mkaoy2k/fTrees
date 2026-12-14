@@ -78,11 +78,26 @@ _PROTO_HTTPS = re.compile(r"(?i)(?:^|[;,])\s*proto\s*=\s*https\b")
 HSTS_VALUE = "max-age=31536000"
 
 
+def _cf_visitor_https(value):
+    """True when Cloudflare's ``CF-Visitor`` header says the scheme is https."""
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        payload = json.loads(value)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    scheme = payload.get("scheme")
+    return isinstance(scheme, str) and scheme.strip().lower() == "https"
+
+
 def request_is_https(req):
     """True when the client used HTTPS or a proxy forwarded that scheme.
 
     The journal and the editor listen on HTTP. Cloudflare Tunnel terminates
-    TLS and should send ``X-Forwarded-Proto: https`` (or ``Forwarded``).
+    TLS and should send ``X-Forwarded-Proto: https``, ``Forwarded``, or
+    ``CF-Visitor``.
     """
     if getattr(req, "is_secure", False):
         return True
@@ -94,6 +109,8 @@ def request_is_https(req):
         return True
     standard = headers.get("Forwarded", "")
     if isinstance(standard, str) and _PROTO_HTTPS.search(standard):
+        return True
+    if _cf_visitor_https(headers.get("CF-Visitor", "")):
         return True
     return False
 
@@ -174,6 +191,15 @@ def robots_txt(sitemap_url):
     lines.append(f"Sitemap: {sitemap_url}")
     lines.append("")
     return "\n".join(lines)
+
+
+def editor_robots_txt():
+    """Crawlers may read the editor login page and nothing else.
+
+    :func:`robots_txt` is the journal file (the site is allowed, and it
+    names a sitemap). The editor is an admin tool, so that file does not fit.
+    """
+    return "User-agent: *\nAllow: /login\nDisallow: /\n"
 
 
 def sitemap_xml(entries):
