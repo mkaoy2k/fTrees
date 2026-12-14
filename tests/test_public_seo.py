@@ -1,5 +1,6 @@
 """Public SEO for the journal, the article editor, and the Streamlit portal."""
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -42,7 +43,8 @@ class SeoPureTests(unittest.TestCase):
 
     def test_security_headers_skip_hsts_on_plain_http(self):
         class Response:
-            headers = {}
+            def __init__(self):
+                self.headers = {}
 
         http = seo.apply_public_security_headers(Response(), _Request())
         self.assertEqual(http.headers["X-Content-Type-Options"], "nosniff")
@@ -62,6 +64,21 @@ class SeoPureTests(unittest.TestCase):
             _Request(headers={"Forwarded": "for=1.2.3.4;proto=https"}),
         )
         self.assertIn("Strict-Transport-Security", standard.headers)
+        visitor = seo.apply_public_security_headers(
+            Response(),
+            _Request(headers={"CF-Visitor": '{"scheme":"https"}'}),
+        )
+        self.assertIn("Strict-Transport-Security", visitor.headers)
+        visitor_http = seo.apply_public_security_headers(
+            Response(),
+            _Request(headers={"CF-Visitor": '{"scheme":"http"}'}),
+        )
+        self.assertNotIn("Strict-Transport-Security", visitor_http.headers)
+        visitor_bad = seo.apply_public_security_headers(
+            Response(),
+            _Request(headers={"CF-Visitor": "not-json"}),
+        )
+        self.assertNotIn("Strict-Transport-Security", visitor_bad.headers)
 
     def test_robots_and_sitemap_builders(self):
         with patch.dict(os.environ, {"OPS_SVR": JOURNAL}, clear=False):
@@ -70,6 +87,10 @@ class SeoPureTests(unittest.TestCase):
             self.assertIn("Allow: /", robots)
             self.assertIn("Disallow: /pub", robots)
             self.assertIn(f"Sitemap: {JOURNAL}/sitemap.xml", robots)
+            self.assertEqual(
+                seo.editor_robots_txt(),
+                "User-agent: *\nAllow: /login\nDisallow: /\n",
+            )
             body = seo.sitemap_xml(seo.public_sitemap_entries([
                 {"id": 4, "updated_at": "2026-12-01 10:00:00", "title": "Picnic"},
                 {"id": "nope"},
@@ -304,6 +325,10 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         self.assertIn("<title>Sign in — FamilyTrees Article Editor</title>", body)
         self.assertIn("Sign in to the FamilyTrees article editor.", body)
         self.assertIn('rel="canonical" href="https://editor.test/login"', body)
+        self.assertIn('property="og:image" content="https://editor.test/static/og-cover.png"', body)
+        self.assertIn('name="twitter:card" content="summary_large_image"', body)
+        self.assertIn('name="twitter:title"', body)
+        self.assertIn('name="twitter:image" content="https://editor.test/static/og-cover.png"', body)
         self.assertIn('href="https://portal.test/?forgot=1"', body)
         self.assertIn("Forgot password?", body)
         self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
@@ -316,3 +341,116 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         self.assertIn('lang="fr"', french_body)
         grid = (ROOT / "templates" / "art_batch.html").read_text(encoding="utf-8")
         self.assertIn('content="noindex"', grid)
+
+
+def _session_cookie_secure(response):
+    headers = response.headers.getlist("Set-Cookie")
+    matched = [header for header in headers if header.startswith("session=")]
+    if not matched:
+        raise AssertionError(f"missing session cookie in {headers!r}")
+    parts = [part.strip().lower() for part in matched[0].split(";")]
+    return "secure" in parts[1:]
+
+
+class EditorPublicSurfaceTests(unittest.TestCase):
+    """robots.txt, favicon, real 404s, and the session cookie Secure flag.
+
+    The CSRF token lives in the session cookie. Secure=True on local HTTP
+    drops that cookie and login fails. These cases are the two decisions.
+    """
+
+    def setUp(self):
+        self.app = ops_artHttp.create_app(1)
+        self.app.config["TESTING"] = True
+        self.client = self.app.test_client()
+
+    def test_robots_favicon_and_unknown_paths_are_public(self):
+        robots = self.client.get("/robots.txt")
+        self.assertEqual(robots.status_code, 200)
+        self.assertIn("text/plain", robots.content_type)
+        self.assertEqual(robots.get_data(as_text=True), seo.editor_robots_txt())
+        self.assertEqual(robots.headers["Cache-Control"], "public, max-age=300")
+
+        icon = self.client.get("/favicon.ico")
+        self.assertEqual(icon.status_code, 200)
+        self.assertIn("image/x-icon", icon.content_type)
+        self.assertTrue(icon.data.startswith(b"\x00\x00\x01\x00"))
+        icon.close()
+
+        cover = self.client.get("/static/og-cover.png")
+        self.assertEqual(cover.status_code, 200)
+        self.assertTrue(cover.data.startswith(b"\x89PNG"))
+        cover.close()
+
+        missing = self.client.get("/this-page-does-not-exist")
+        self.assertEqual(missing.status_code, 404)
+        self.assertNotIn("login", missing.headers.get("Location", ""))
+        posted = self.client.post("/this-page-does-not-exist")
+        self.assertEqual(posted.status_code, 404)
+
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 302)
+        self.assertIn("/login", home.headers["Location"])
+        denied = self.client.post("/", data={"action": "save"})
+        self.assertEqual(denied.status_code, 401)
+
+    def test_local_http_session_cookie_is_not_secure_and_the_form_posts(self):
+        env = {"ART_HTTP_URL": "https://db.ftrees.app"}
+        with patch.dict(os.environ, env, clear=False):
+            page = self.client.get("/login", base_url="http://127.0.0.1:8502")
+            self.assertFalse(_session_cookie_secure(page))
+            token = re.search(
+                r'name="csrf_token" value="([^"]+)"',
+                page.get_data(as_text=True),
+            ).group(1)
+            posted = self.client.post(
+                "/login",
+                base_url="http://127.0.0.1:8502",
+                data={"email": "", "password": "", "csrf_token": token},
+            )
+        self.assertEqual(posted.status_code, 200)
+        self.assertIn(ops_artHttp.LOGIN_REQUIRED, posted.get_data(as_text=True))
+        self.assertNotIn("form expired", posted.get_data(as_text=True).lower())
+
+        localhost = self.app.test_client()
+        with patch.dict(os.environ, env, clear=False):
+            page = localhost.get("/login", base_url="http://localhost:8502")
+        self.assertFalse(_session_cookie_secure(page))
+
+    def test_https_request_and_public_host_set_a_secure_session_cookie(self):
+        https_env = {"ART_HTTP_URL": "https://db.ftrees.app"}
+        cases = (
+            ("http://127.0.0.1:8502", {"X-Forwarded-Proto": "https"}, https_env),
+            ("http://127.0.0.1:8502", {"Forwarded": "for=1.2.3.4;proto=https"}, https_env),
+            ("http://127.0.0.1:8502", {"CF-Visitor": '{"scheme":"https"}'}, https_env),
+            ("https://127.0.0.1:8502", {}, https_env),
+            ("http://db.ftrees.app", {}, https_env),
+        )
+        for base_url, headers, env in cases:
+            with self.subTest(base_url=base_url, headers=sorted(headers)):
+                client = self.app.test_client()
+                with patch.dict(os.environ, env, clear=False):
+                    page = client.get("/login", base_url=base_url, headers=headers)
+                self.assertTrue(_session_cookie_secure(page))
+
+        plain = self.app.test_client()
+        with patch.dict(os.environ, {"ART_HTTP_URL": "http://127.0.0.1:8502"}, clear=False):
+            page = plain.get("/login", base_url="http://db.ftrees.app")
+        self.assertFalse(_session_cookie_secure(page))
+
+        client = self.app.test_client()
+        with patch.dict(os.environ, https_env, clear=False):
+            page = client.get("/login", base_url="https://db.ftrees.app")
+            self.assertTrue(_session_cookie_secure(page))
+            token = re.search(
+                r'name="csrf_token" value="([^"]+)"',
+                page.get_data(as_text=True),
+            ).group(1)
+            posted = client.post(
+                "/login",
+                base_url="https://db.ftrees.app",
+                headers={"Referer": "https://db.ftrees.app/login"},
+                data={"email": "", "password": "", "csrf_token": token},
+            )
+        self.assertEqual(posted.status_code, 200)
+        self.assertIn(ops_artHttp.LOGIN_REQUIRED, posted.get_data(as_text=True))

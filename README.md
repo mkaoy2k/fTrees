@@ -127,7 +127,7 @@ Production publishes the three web services through a Cloudflare Tunnel on the o
 
 1. `https://www.ftrees.app` is the FamilyTrees portal (Streamlit). The origin is `http://localhost:8501`.
 2. `https://owon.ftrees.app` is the FamilyTreesOps public journal for `family_id` 1 ("The Owon Kaos Journal"). The origin is `http://localhost:5566`.
-3. `https://db.ftrees.app` is the FamilyTrees Article Editor. The origin is `http://localhost:8502`. The site redirects to `/login`.
+3. `https://db.ftrees.app` is the FamilyTrees Article Editor. The origin is `http://localhost:8502`. Opening `/` redirects to `/login`.
 
 Point each Public Hostname at an `http://` origin. These local servers speak HTTP. An `https://` origin fails with `tls: first record does not look like a TLS handshake`, and the tunnel returns 502.
 
@@ -137,15 +137,17 @@ The three sites are public and should be indexed. Canonical URLs, the sitemap, a
 
 FamilyTreesOps serves `/robots.txt` (crawl allowed, with a `Sitemap:` line) and `/sitemap.xml`. The sitemap lists the public pages and this family's approved News, Story, Events, FAQ, and About articles. Each of those articles has a page at `/article/<id>`. Contact and feedback rows stay out of the sitemap. Pages include a description, Open Graph and Twitter tags, a canonical link, JSON-LD, and `html lang` for the language of the request. `/favicon.ico` is served by the app. A YouTube iframe in article HTML is a click-to-play control, so the player is not part of the first paint. On a narrow screen the sidebar, including the subscribe form, is the first column. The email field has a label. Unsubscribe is a text button under Subscribe and still posts to `/subscribe`.
 
-FamilyTreesOps and the article editor send `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `X-Frame-Options: SAMEORIGIN`. `Strict-Transport-Security` is set only when the request is HTTPS or the proxy forwards the scheme (`X-Forwarded-Proto` or `Forwarded`). The tunnel's origin request is HTTP, so that forwarded scheme is what turns HSTS on. These responses do not send `X-Robots-Tag: noindex`.
+FamilyTreesOps and the article editor send `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `X-Frame-Options: SAMEORIGIN`. `Strict-Transport-Security` is set only when the request is HTTPS or the proxy forwards the scheme (`X-Forwarded-Proto`, `Forwarded`, or `CF-Visitor`). The tunnel's origin request is HTTP, so that forwarded scheme is what turns HSTS on. These responses do not send `X-Robots-Tag: noindex`.
 
 The article editor's `/login` page is indexable. Its title and description come from the operations catalogs. Forgot password links to `{FT_SVR}/?forgot=1`, which opens the portal's existing reset request. The password is the same `users` row. The signed-in editor grid still has a `noindex` meta tag. That screen is an admin tool.
+
+The editor serves `/robots.txt` (`User-agent: *`, `Allow: /login`, `Disallow: /`) and `/favicon.ico`. `/login`, `/logout`, `/static/`, `/robots.txt`, and `/favicon.ico` do not require a session. A path with no route is HTTP 404. The session cookie stays unmarked on `http://127.0.0.1` and `http://localhost`, because the CSRF token lives in that cookie and a `Secure` cookie would be dropped. The cookie is `Secure` when the request is HTTPS (`X-Forwarded-Proto`, `Forwarded`, or `CF-Visitor`), and also when `ART_HTTP_URL` is https and the host is not local. `Secure` on a real HTTP response breaks login.
 
 The Streamlit portal sets `page_title` from `APP_NAME` and the catalog's `family_tree` phrase, and starts with the sidebar collapsed so it does not cover the login form on a phone. `[client] showSidebarNavigation` is false, so the file names under `pages/` are not a menu. After sign-in, `nav.py` still draws the links for that role, and each page still calls `require_role`.
 
 Streamlit answers every path, including `/robots.txt` and `/sitemap.xml`, with the app shell (HTTP 200). `enableStaticServing` only publishes files under `/app/static/`, which is not the `/robots.txt` a crawler requests. This repo does not add a portal `robots.txt` or sitemap for that reason.
 
-After deploying, restart the three processes. If Cloudflare still serves a managed `robots.txt` for the journal host, turn that off so crawlers receive the app's file. In Google Search Console, submit the journal sitemap (`OPS_SVR` + `/sitemap.xml`, for example `https://owon.ftrees.app/sitemap.xml` when that variable has the production value). The portal and the editor do not publish a sitemap.
+After deploying, restart the three processes. If Cloudflare still serves a managed `robots.txt` for the journal host or the editor host, turn that off so crawlers receive the app's file. In Google Search Console, submit the journal sitemap (`OPS_SVR` + `/sitemap.xml`, for example `https://owon.ftrees.app/sitemap.xml` when that variable has the production value). The portal and the editor do not publish a sitemap.
 
 ## How It Works
 

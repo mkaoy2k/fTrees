@@ -34,7 +34,8 @@ import re
 import uuid
 
 from dotenv import load_dotenv
-from flask import Flask, flash, g, redirect, render_template, request, session, url_for
+from flask import Flask, flash, g, redirect, render_template, request, send_from_directory, session, url_for
+from flask.sessions import SecureCookieSessionInterface
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 import auth_utils as au
@@ -108,6 +109,18 @@ FAMILY_INTEGER = "Family id must be an integer."
 CHOOSE_FAMILY = "Choose a family_id to open."
 NO_FAMILY = "This family admin account has no family_id."
 AUTH_REQUIRED = "Authentication required."
+# before_request leaves these open. An unmatched path has endpoint None
+# and is also left open, so Flask returns 404 instead of redirecting to /login.
+OPEN_ENDPOINTS = frozenset({
+    "login",
+    "logout",
+    "static",
+    "robots_txt",
+    "favicon",
+})
+# Plain HTTP on these hosts must not set a Secure session cookie. The CSRF
+# token lives in that cookie; a browser drops a Secure cookie on http://127.0.0.1.
+_LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1"})
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 # The repository .env, beside this file. A relative load_dotenv() misses it
@@ -981,6 +994,44 @@ def known_family_ids(table):
     return sorted(found)
 
 
+def _request_host(req):
+    """Hostname without a port. ``request.host`` keeps a non-standard port."""
+    raw = str(getattr(req, "host", "") or "").strip().lower()
+    if raw.startswith("["):
+        end = raw.find("]")
+        if end > 1:
+            return raw[1:end]
+    return raw.split(":", 1)[0]
+
+
+def editor_cookie_secure(req):
+    """Whether this response's session cookie must be marked Secure.
+
+    True when the request itself is HTTPS (``X-Forwarded-Proto``,
+    ``Forwarded``, or ``CF-Visitor``), or when ``ART_HTTP_URL`` is https
+    and the host is not localhost or 127.0.0.1. Local HTTP stays False.
+    A Secure cookie on ``http://127.0.0.1`` is dropped, and the CSRF token
+    lives in that cookie, so login fails.
+    """
+    if seo.request_is_https(req):
+        return True
+    public = editor_public_url()
+    if not isinstance(public, str) or not public.lower().startswith("https://"):
+        return False
+    return _request_host(req) not in _LOCAL_HTTP_HOSTS
+
+
+class EditorSessionInterface(SecureCookieSessionInterface):
+    """Per-request Secure flag for the article editor session cookie.
+
+    ``SESSION_COOKIE_SECURE`` stays False. This override is what production
+    HTTPS uses. Forcing the config to True breaks login on local HTTP.
+    """
+
+    def get_cookie_secure(self, app):
+        return editor_cookie_secure(request)
+
+
 def create_app(family_id=None, table_name=None):
     """Flask app for the article editor.
 
@@ -997,12 +1048,20 @@ def create_app(family_id=None, table_name=None):
             raise ValueError(f"ops_artHttp requires a numeric family id. {exc}") from exc
     table = validate_table_name(table_name or dbm.db_tables["articles"])
 
-    app = Flask("ops_artHttp", template_folder=os.path.join(_ROOT, "templates"))
+    app = Flask(
+        "ops_artHttp",
+        template_folder=os.path.join(_ROOT, "templates"),
+        static_folder=os.path.join(_ROOT, "static"),
+    )
     app.config["SECRET_KEY"] = os.getenv("FLASK_SECRET_KEY") or os.urandom(24).hex()
     app.config["WTF_CSRF_TIME_LIMIT"] = None
-    # The default listener is http://127.0.0.1. A Secure session cookie would
-    # be dropped, and the CSRF token lives in that cookie.
+    # Leave this False. EditorSessionInterface.get_cookie_secure decides.
+    # The CSRF token lives in the session cookie. Secure=True on a real
+    # HTTP response (local http://127.0.0.1, or a tunnel request the check
+    # misreads) makes the browser drop the cookie and login fails.
+    # Do not "simplify" this back to True.
     app.config["SESSION_COOKIE_SECURE"] = False
+    app.session_interface = EditorSessionInterface()
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["FAMILY_ID"] = default_family
@@ -1017,6 +1076,8 @@ def create_app(family_id=None, table_name=None):
             accept = None
             path = "/login"
         copy = editor_login_copy(accept)
+        origin = editor_public_url().rstrip("/")
+        cover = os.path.join(_ROOT, "static", "og-cover.png")
         return {
             "editor_title": article_editor_title(),
             "login_title": copy["title"],
@@ -1024,7 +1085,8 @@ def create_app(family_id=None, table_name=None):
             "forgot_label": copy["forgot"],
             "forgot_url": copy["forgot_url"],
             "login_lang": copy["html_lang"],
-            "editor_canonical": editor_public_url().rstrip("/") + path,
+            "editor_canonical": origin + path,
+            "editor_og_image": origin + "/static/og-cover.png" if os.path.isfile(cover) else "",
         }
 
     @app.after_request
@@ -1166,7 +1228,10 @@ def create_app(family_id=None, table_name=None):
     def require_login():
         # Registered before CSRFProtect so a missing session is 401, not a
         # CSRF 400. Login and logout stay open; logout still needs the token.
-        if request.endpoint in ("login", "logout", "static"):
+        # robots.txt, favicon, and static files are public. An unmatched
+        # path has no endpoint: let it through so the client gets 404, not
+        # a redirect to /login. CSRF skips a missing endpoint on its own.
+        if request.endpoint is None or request.endpoint in OPEN_ENDPOINTS:
             return None
         if current_identity() is None:
             if request.method == "GET":
@@ -1175,6 +1240,21 @@ def create_app(family_id=None, table_name=None):
         return None
 
     CSRFProtect(app)
+
+    @app.get("/robots.txt")
+    def robots_txt():
+        body = seo.editor_robots_txt()
+        response = app.response_class(body, mimetype="text/plain; charset=utf-8")
+        response.headers["Cache-Control"] = "public, max-age=300"
+        return response
+
+    @app.get("/favicon.ico")
+    def favicon():
+        response = send_from_directory(
+            app.static_folder, "favicon.ico", mimetype="image/x-icon",
+        )
+        response.headers["Cache-Control"] = "public, max-age=86400"
+        return response
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
