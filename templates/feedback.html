@@ -52,7 +52,6 @@
                 {% else %}
                     {{ form.content(class="form-control form-control-lg", rows=8) }}
                 {% endif %}
-                <small class="text-muted">You can use HTML tags for formatting</small>
             </div>
             
             <div class="form-row">
@@ -89,7 +88,16 @@
             
             <div class="form-group">
                 {{ form.image_url.label(class="form-control-label") }}
-                {{ form.image_url(class="form-control form-control-lg") }}
+                {% if form.image_url.errors %}
+                    {{ form.image_url(class="form-control form-control-lg is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.image_url.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.image_url(class="form-control form-control-lg") }}
+                {% endif %}
                 <small class="text-muted">URL of an image to include with the article (optional)</small>
             </div>
             

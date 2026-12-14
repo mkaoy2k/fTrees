@@ -67,6 +67,7 @@ from flask import Flask, abort, has_request_context, request, redirect, render_t
 from flask_wtf.csrf import CSRFProtect, generate_csrf, CSRFError
 from flask_mail import Mail
 import argparse
+import html
 import os
 import sys
 import threading
@@ -1161,12 +1162,31 @@ def contact():
         flash(g.loc.get('CONTACT_FAIL', 'Failed to process contact request. Please try again later.'), 'danger')
         return redirect(url_for('home'))
 
+def _feedback_escape(value):
+    """Escape one feedback value for HTML. None becomes an empty string."""
+    if value is None:
+        return ""
+    return html.escape(str(value), quote=True)
+
+
+def _feedback_plain(value):
+    """Escape feedback text, then keep line breaks as <br>.
+
+    Approved feedback is rendered with |safe. Escaping first stores a typed
+    tag as text. The <br> is added after that, so it is the only markup this
+    function introduces and a typed "<br>" stays visible text. CRLF and CR
+    are normalized before the replacement so each submitted line breaks once.
+    """
+    escaped = _feedback_escape(value)
+    return escaped.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>\n")
+
+
 @app.route("/feedback", methods=['GET', 'POST'])
 def feedback():
     """
     Feedback page for article submission
     """
-    from forms import ArticleForm
+    from forms import ArticleForm, normalize_http_url
     from werkzeug.datastructures import MultiDict
     
     context = get_template_context()
@@ -1197,18 +1217,28 @@ def feedback():
             log.debug("Form validation passed")
             log.debug(f"Form data after validation: {form.data}")
             
-            # Process the form data
+            # Process the form data.
+            # Content is stored escaped because public pages render it with
+            # |safe after an admin changes the category. Title, author, and
+            # source stay plain text: those templates autoescape, and escaping
+            # them here would show "&amp;" on the page. The admin mail below
+            # escapes every interpolated field, including those three.
             title = form.title.data
-            content = form.content.data
+            content = _feedback_plain(form.content.data)
             l10n = form.l10n.data
             author = form.author.data
             source = form.source.data
-            src_url = form.source_url.data or None
-            image_url = form.image_url.data or None
+            # Check the submitted value, not a rewritten field, so a non-http
+            # scheme cannot be stored by prefixing "http://".
+            src_url = normalize_http_url(submitted.get("source_url"))
+            image_url = normalize_http_url(submitted.get("image_url"))
             email = dbm.normalize_subscriber_email(form.email.data)
             
             # Validate email format. Membership uses the same lowered address.
-            if not email or not eu.validate_email(email):
+            if src_url is False or image_url is False:
+                log.warning("Rejected feedback URL that is not http or https")
+                flash("Only http and https URLs are allowed", "danger")
+            elif not email or not eu.validate_email(email):
                 log.warning(f"Invalid email address: {form.email.data}")
                 flash(f'{g.loc.get("EMAIL_INVALID", "Invalid email address")}', 'danger')
             elif not dbm.is_family_member(email, active_family_id()):
@@ -1255,20 +1285,22 @@ def feedback():
                         if article_id:
                             log.debug(f"Successfully created article with ID: {article_id}")
                             
-                            # Send email to admin
+                            # Send email to admin. Content is already escaped
+                            # plain text with <br>. Escape every other field
+                            # the same way so the HTML mail cannot run tags.
                             to_emails = [context.get('admin_email')]
                             subject = f"New Feedback Article: {article_id}"
-                            html = f"""
-                            <p>Subject: {title}</p>
-                            <p>Content: {content}</p>
-                            <p>Author: {author}</p>
-                            <p>Source: {source}</p>
-                            <p>Source URL: {src_url}</p>
-                            <p>Image URL: {image_url}</p>
-                            """
+                            html_body = (
+                                f"<p>Subject: {_feedback_escape(title)}</p>"
+                                f"<p>Content: {content}</p>"
+                                f"<p>Author: {_feedback_escape(author)}</p>"
+                                f"<p>Source: {_feedback_escape(source)}</p>"
+                                f"<p>Source URL: {_feedback_escape(src_url)}</p>"
+                                f"<p>Image URL: {_feedback_escape(image_url)}</p>"
+                            )
                             if eu.send_email(g_fmail, 
                                 to_emails, 
-                                subject, html):
+                                subject, html_body):
                                 log.info(f"Successfully sent feedback email to {to_emails}")
                             else:
                                 log.error(f"Failed to send feedback email to {to_emails}")
