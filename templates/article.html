@@ -1,5 +1,5 @@
 {% extends "layout.html" %} {% block content %}
-<article>
+<article{% if article_lang %} lang="{{ article_lang }}"{% endif %}>
   <h1 class="mb-3">{{ header }}</h1>
   {% if article.author %}
   <p class="author">{{ author_label }} {{ article.author }}</p>

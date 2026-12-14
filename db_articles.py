@@ -193,6 +193,60 @@ _PUBLISHED_COLUMNS = """
 """
 
 
+def _optional_group_id(group_id):
+    """Integer translation group, or None when the value is unset."""
+    if group_id is None or isinstance(group_id, bool):
+        return None
+    if isinstance(group_id, str):
+        text = group_id.strip()
+        if not text:
+            return None
+        group_id = text
+    try:
+        return int(group_id)
+    except (TypeError, ValueError):
+        return None
+
+
+def list_translation_group(family_id, group_id):
+    """Published public articles in one family that share ``group_id``.
+
+    Returns an empty list when ``translation_group`` is not a column yet,
+    ``group_id`` is unset, or the query fails. A missing column does not
+    raise, so the journal can run before that migration.
+    """
+    number = _optional_group_id(group_id)
+    if number is None:
+        return []
+    family_sql, family_params = _family_clause(family_id)
+    marks = ", ".join(["%s"] * len(PUBLIC_ARTICLE_CATEGORIES))
+    group_col = quote_ident("translation_group")
+    sql = f"""
+        SELECT id, l10n
+        FROM {_article_table()}
+        WHERE is_censored = %s
+          AND category IN ({marks})
+          AND {group_col} = %s
+          AND {family_sql}
+        ORDER BY id ASC
+    """
+    params = (Article_State["approved"], *PUBLIC_ARTICLE_CATEGORIES, number, *family_params)
+    try:
+        columns = get_table_columns(db_tables["articles"])
+    except DatabaseError as exc:
+        log.error("Error reading article columns: %s", exc)
+        return []
+    if "translation_group" not in columns:
+        return []
+    try:
+        with get_db_connection() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+    except DatabaseError as exc:
+        log.error("Error listing translation group %s: %s", number, exc)
+        return []
+
+
 def _published_where(family_id, lang=None, category=None):
     """SQL predicate for approved public articles in one family.
 

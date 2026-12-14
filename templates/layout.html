@@ -142,6 +142,9 @@
     {% if canonical_url %}
     <link rel="canonical" href="{{ canonical_url }}">
     {% endif %}
+    {% for alternate in hreflang_links or [] %}
+    <link rel="alternate" hreflang="{{ alternate.hreflang }}" href="{{ alternate.href }}">
+    {% endfor %}
     <meta property="og:type" content="{{ og_type or 'website' }}">
     <meta property="og:title" content="{{ document_title }}">
     <meta property="og:description" content="{{ meta_description or document_title }}">
@@ -236,8 +239,10 @@
             </div> 
             <!-- Motto from here -->
             <div class="text-center mb-3">
+                {% if ft_url %}
                 <a href="{{ ft_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer"
                 >{{ motto_btn }}</a>
+                {% endif %}
                 <div class="content-block">
                     {{ motto|safe }}
                 </div>
