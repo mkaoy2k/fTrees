@@ -95,7 +95,9 @@ class SeoPureTests(unittest.TestCase):
                 {"id": 4, "updated_at": "2026-12-01 10:00:00", "title": "Picnic"},
                 {"id": "nope"},
             ]))
+        self.assertIn("/articles", seo.PUBLIC_PATHS)
         self.assertIn(f"<loc>{JOURNAL}/</loc>", body)
+        self.assertIn(f"<loc>{JOURNAL}/articles</loc>", body)
         self.assertIn(f"<loc>{JOURNAL}/faq</loc>", body)
         self.assertIn(f"<loc>{JOURNAL}/article/4</loc>", body)
         self.assertIn("<lastmod>2026-12-01</lastmod>", body)
@@ -252,6 +254,11 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         self.assertIn('for="ops-subscribe-email"', page)
         self.assertIn('class="ops-unsub"', page)
         self.assertIn("Watch the picnic", page)
+        self.assertIn(f'href="/article/{film_id}"', page)
+        self.assertIn(">Picnic film</a>", page)
+        self.assertIn(">Read Picnic film</a>", page)
+        self.assertNotIn(">here</a>", page)
+        self.assertNotIn('href="/article/None"', page)
         self.assertIn('class="yt-facade"', page)
         self.assertNotIn("<iframe", page)
         self.assertIn("order-1 order-md-2", page)
@@ -269,6 +276,7 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         self.assertIn("Disallow: /pub", robots_body)
 
         sitemap = client.get("/sitemap.xml").get_data(as_text=True)
+        self.assertIn(f"<loc>{JOURNAL}/articles</loc>", sitemap)
         self.assertIn(f"<loc>{JOURNAL}/faq</loc>", sitemap)
         self.assertIn(f"<loc>{JOURNAL}/article/{film_id}</loc>", sitemap)
         self.assertIn(f"<loc>{JOURNAL}/article/{sharp_id}</loc>", sitemap)
@@ -306,6 +314,168 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         self.assertIn("<iframe", mailed)
         self.assertNotIn('class="yt-facade"', mailed)
         self.assertIn("Watch the picnic", mailed)
+        self.assertIn(f"http://127.0.0.1:5566/article/{film_id}", mailed)
+
+    def test_article_index_is_paged_linked_and_canonical(self):
+        from datetime import datetime, timedelta
+
+        now = datetime.now().replace(microsecond=0)
+
+        def stamp(hours):
+            return (now - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+
+        def add(title, content, category, l10n, hours, family_id=1, state="approved"):
+            return dbm.add_or_update_article({
+                "title": title,
+                "content": content,
+                "category": category,
+                "author": "Ada",
+                "source": "Letter",
+                "l10n": l10n,
+                "updated_at": stamp(hours),
+                "is_censored": dbm.Article_State[state],
+            }, family_id=family_id)
+
+        zh_id = add("繁中標題", "傳統中文摘要", "News", "繁中", 0)
+        newest_id = add("Newest picnic", "<p>Hello <b>family</b> picnic</p>", "News", "US", 1)
+        middle_id = add("Middle bulletin", "A middle bulletin", "News", "US", 2)
+        story_id = add("River story", "A middle story about the river", "Story", "US", 3)
+        older_id = add("Older news", "Older news body", "News", "US", 4)
+        event_id = add("Town gathering", "The oldest gathering", "Events", "US", 5)
+        contact_id = add("Secret note", "Please call me", "Contact", "US", 0)
+        draft_id = add("Draft story", "Not ready", "Story", "US", 0, state="pending")
+        other_id = add("Other house", "Hidden", "News", "US", 0, family_id=2)
+        ops_svr.init_globals()
+        saved_page_size = ops_svr.ARTICLES_PER_PAGE
+        ops_svr.ARTICLES_PER_PAGE = 2
+        try:
+            client = ops_svr.app.test_client()
+            with client.session_transaction() as sess:
+                sess["current_lang"] = "US"
+
+            home = client.get("/").get_data(as_text=True)
+            for article_id, title in (
+                (newest_id, "Newest picnic"),
+                (middle_id, "Middle bulletin"),
+                (older_id, "Older news"),
+                (story_id, "River story"),
+                (event_id, "Town gathering"),
+            ):
+                self.assertIn(f'href="/article/{article_id}"', home)
+                self.assertIn(f">{title}</a>", home)
+                self.assertIn(f">Read {title}</a>", home)
+            self.assertNotIn("繁中標題", home)
+            self.assertNotIn(">here</a>", home)
+            self.assertNotIn("Secret note", home)
+            button = home.index("navbar-toggler")
+            collapse = home.index('id="navbarToggle"')
+            menu_link = home.index('href="/articles"')
+            nav_end = home.index("</nav>")
+            self.assertLess(button, collapse)
+            self.assertLess(collapse, menu_link)
+            self.assertLess(menu_link, nav_end)
+            self.assertIn(">Articles</a>", home)
+            self.assertGreater(home.index('href="/articles"', menu_link + 1), nav_end)
+
+            listing = client.get("/articles")
+            page = listing.get_data(as_text=True)
+            self.assertEqual(listing.status_code, 200)
+            self.assertIn(f'rel="canonical" href="{JOURNAL}/articles"', page)
+            self.assertNotIn("?page=1", page)
+            self.assertIn(f'href="/article/{zh_id}"', page)
+            self.assertIn(">繁中標題</a>", page)
+            self.assertIn(f'href="/article/{newest_id}"', page)
+            self.assertIn("Hello family picnic", page)
+            self.assertNotIn("<b>", page)
+            self.assertIn(f'datetime="{stamp(1)[:10]}"', page)
+            self.assertNotIn("River story", page)
+            self.assertNotIn("Secret note", page)
+            self.assertNotIn("Draft story", page)
+            self.assertNotIn("Other house", page)
+            self.assertIn('href="/articles?page=2"', page)
+            self.assertIn("Published articles from the family journal, newest first.", page)
+            self.assertIn("Page 1 of 3", page)
+
+            second = client.get("/articles?page=2").get_data(as_text=True)
+            self.assertIn(f'rel="canonical" href="{JOURNAL}/articles?page=2"', second)
+            self.assertIn(f'href="/article/{middle_id}"', second)
+            self.assertIn(f'href="/article/{story_id}"', second)
+            self.assertNotIn(f'href="/article/{newest_id}"', second)
+            self.assertIn('rel="prev"', second)
+            self.assertIn('href="/articles?page=3"', second)
+
+            clamped = client.get("/articles?page=9").get_data(as_text=True)
+            self.assertIn(f'rel="canonical" href="{JOURNAL}/articles?page=3"', clamped)
+            self.assertIn(f'href="/article/{older_id}"', clamped)
+            self.assertIn(f'href="/article/{event_id}"', clamped)
+
+            stories = client.get("/articles?category=Story").get_data(as_text=True)
+            self.assertIn(f'rel="canonical" href="{JOURNAL}/articles?category=Story"', stories)
+            self.assertIn(f'href="/article/{story_id}"', stories)
+            self.assertNotIn("Newest picnic", stories)
+            self.assertNotIn("articles-pager", stories)
+
+            english = client.get("/articles?lang=us").get_data(as_text=True)
+            self.assertIn(f'rel="canonical" href="{JOURNAL}/articles?lang=US"', english)
+            self.assertIn("Newest picnic", english)
+            self.assertIn("Middle bulletin", english)
+            self.assertNotIn("繁中標題", english)
+
+            news_page = client.get("/articles?lang=US&category=news&page=2").get_data(as_text=True)
+            self.assertIn(
+                f'rel="canonical" href="{JOURNAL}/articles?lang=US&amp;category=News&amp;page=2"',
+                news_page,
+            )
+            self.assertIn(f'href="/article/{older_id}"', news_page)
+            self.assertNotIn("River story", news_page)
+            self.assertNotIn("繁中標題", news_page)
+
+            ignored = client.get("/articles?category=Contact&page=abc").get_data(as_text=True)
+            self.assertIn(f'rel="canonical" href="{JOURNAL}/articles"', ignored)
+            self.assertIn("繁中標題", ignored)
+            self.assertNotIn("Secret note", ignored)
+
+            newest = client.get(f"/article/{newest_id}").get_data(as_text=True)
+            self.assertIn('href="/articles"', newest)
+            self.assertIn(">All articles</a>", newest)
+            self.assertIn(f'href="/article/{zh_id}"', newest)
+            self.assertIn("Previous article: 繁中標題", newest)
+            self.assertIn(f'href="/article/{middle_id}"', newest)
+            self.assertIn("Next article: Middle bulletin", newest)
+            self.assertIn(f'rel="canonical" href="{JOURNAL}/article/{newest_id}"', newest)
+
+            first = client.get(f"/article/{zh_id}").get_data(as_text=True)
+            self.assertNotIn("Previous article", first)
+            self.assertIn("Next article: Newest picnic", first)
+
+            last = client.get(f"/article/{event_id}").get_data(as_text=True)
+            self.assertIn("Previous article: Older news", last)
+            self.assertNotIn("Next article", last)
+            self.assertEqual(client.get(f"/article/{contact_id}").status_code, 404)
+            self.assertEqual(client.get(f"/article/{draft_id}").status_code, 404)
+            self.assertEqual(client.get(f"/article/{other_id}").status_code, 404)
+
+            sitemap = client.get("/sitemap.xml").get_data(as_text=True)
+            self.assertIn(f"<loc>{JOURNAL}/articles</loc>", sitemap)
+            for article_id in (zh_id, newest_id, middle_id, story_id, older_id, event_id):
+                self.assertIn(f"<loc>{JOURNAL}/article/{article_id}</loc>", sitemap)
+            for article_id in (contact_id, draft_id, other_id):
+                self.assertNotIn(f"/article/{article_id}", sitemap)
+
+            switched = client.get("/setL10N", query_string={"lang": "繁中", "page": "articles"})
+            self.assertEqual(switched.status_code, 302)
+            self.assertTrue(switched.headers["Location"].endswith("/articles"))
+            with client.session_transaction() as sess:
+                sess["current_lang"] = "繁中"
+            traditional = client.get("/articles").get_data(as_text=True)
+            self.assertIn('<h1 class="mb-3">文章</h1>', traditional)
+            self.assertIn("家族期刊已發表的文章，由新到舊。", traditional)
+            self.assertIn(">文章</a>", traditional)
+            back = client.get(f"/article/{zh_id}").get_data(as_text=True)
+            self.assertIn(">所有文章</a>", back)
+            self.assertIn("下一篇: Newest picnic", back)
+        finally:
+            ops_svr.ARTICLES_PER_PAGE = saved_page_size
 
     def test_editor_login_is_indexable_and_links_the_portal_reset(self):
         app = ops_artHttp.create_app(1)

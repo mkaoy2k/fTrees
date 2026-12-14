@@ -368,5 +368,14 @@
     "META_DESC_HOME": "Aktualności, opowieści i wydarzenia z dziennika rodziny.",
     "META_DESC_PRIVACY": "Jak ten dziennik rodziny zbiera, wykorzystuje i chroni dane osobowe.",
     "META_DESC_TERMS": "Warunki korzystania z tego dziennika rodziny.",
-    "PLAY_VIDEO": "Odtwórz film"
+    "PLAY_VIDEO": "Odtwórz film",
+    "ARTICLES_BACK": "Wszystkie artykuły",
+    "ARTICLES_EMPTY": "Brak opublikowanych artykułów.",
+    "ARTICLES_NEXT": "Następny artykuł",
+    "ARTICLES_PAGE_NEXT": "Następna strona",
+    "ARTICLES_PAGE_PREV": "Poprzednia strona",
+    "ARTICLES_PAGE_STATUS": "Strona {page} z {pages}",
+    "ARTICLES_PREV": "Poprzedni artykuł",
+    "ARTICLES_READ": "Czytaj {title}",
+    "META_DESC_ARTICLES": "Opublikowane artykuły dziennika rodzinnego, od najnowszych."
 }

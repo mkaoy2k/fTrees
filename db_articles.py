@@ -18,6 +18,7 @@ from db_connection import (
     log,
     parse_family_id,
     quote_ident,
+    scalar,
 )
 
 
@@ -186,32 +187,135 @@ PUBLIC_ARTICLE_CATEGORIES = (
 )
 
 
-def list_published_articles(family_id):
-    """Approved public articles for one family, newest first.
+_PUBLISHED_COLUMNS = """
+    id, title, content, category, author, source, src_url,
+    image_url, l10n, updated_at
+"""
 
-    A missing family id matches nothing. Contact and feedback rows are
-    omitted. A database error returns an empty list so a sitemap request
-    can still list the fixed pages.
+
+def _published_where(family_id, lang=None, category=None):
+    """SQL predicate for approved public articles in one family.
+
+    ``lang`` and ``category`` are optional equality filters. Contact and
+    feedback stay out because the category list is the public set.
     """
     family_sql, family_params = _family_clause(family_id)
     marks = ", ".join(["%s"] * len(PUBLIC_ARTICLE_CATEGORIES))
+    clauses = [
+        "is_censored = %s",
+        f"category IN ({marks})",
+        family_sql,
+    ]
+    params = [Article_State["approved"], *PUBLIC_ARTICLE_CATEGORIES, *family_params]
+    if category:
+        clauses.append("category = %s")
+        params.append(category)
+    if lang:
+        clauses.append("l10n = %s")
+        params.append(lang)
+    return " AND ".join(clauses), params
+
+
+def list_published_articles(family_id, *, lang=None, category=None, limit=None, offset=0):
+    """Approved public articles for one family, newest first.
+
+    A missing family id matches nothing. Contact and feedback rows are
+    omitted. ``limit`` and ``offset`` page that list; omitting ``limit``
+    returns every matching row (the sitemap does this). A database error
+    returns an empty list so a sitemap request can still list the fixed pages.
+    """
+    where, params = _published_where(family_id, lang=lang, category=category)
     sql = f"""
-        SELECT id, title, content, category, author, source, src_url,
-               image_url, l10n, updated_at
+        SELECT {_PUBLISHED_COLUMNS}
         FROM {_article_table()}
-        WHERE is_censored = %s
-          AND category IN ({marks})
-          AND {family_sql}
+        WHERE {where}
         ORDER BY updated_at DESC, id DESC
     """
-    params = (Article_State["approved"], *PUBLIC_ARTICLE_CATEGORIES, *family_params)
+    query_params = list(params)
+    if limit is not None:
+        try:
+            size = int(limit)
+            start = int(offset or 0)
+        except (TypeError, ValueError):
+            return []
+        if size <= 0:
+            return []
+        if start < 0:
+            start = 0
+        sql += " LIMIT %s OFFSET %s"
+        query_params.extend([size, start])
     try:
         with get_db_connection() as conn:
-            rows = conn.execute(sql, params).fetchall()
+            rows = conn.execute(sql, tuple(query_params)).fetchall()
         return [dict(row) for row in rows]
     except DatabaseError as exc:
         log.error("Error listing published articles: %s", exc)
         return []
+
+
+def count_published_articles(family_id, *, lang=None, category=None):
+    """How many rows ``list_published_articles`` would return unpaged."""
+    where, params = _published_where(family_id, lang=lang, category=category)
+    sql = f"SELECT COUNT(*) AS total FROM {_article_table()} WHERE {where}"
+    try:
+        with get_db_connection() as conn:
+            row = conn.execute(sql, tuple(params)).fetchone()
+        total = scalar(row)
+        return int(total or 0)
+    except (DatabaseError, TypeError, ValueError) as exc:
+        log.error("Error counting published articles: %s", exc)
+        return 0
+
+
+def published_article_neighbors(family_id, article_id):
+    """Newer and older published articles beside ``article_id``.
+
+    Order matches ``list_published_articles`` (``updated_at`` descending,
+    then id descending). ``previous`` is the newer row, the one above this
+    article in that list. ``next`` is the older row. An unknown id, a
+    missing family, or a database error yields both as None.
+    """
+    empty = {"previous": None, "next": None}
+    if not isinstance(article_id, int) or article_id <= 0:
+        return empty
+    where, params = _published_where(family_id)
+    sql = f"""
+        WITH published AS (
+            SELECT id, title,
+                   LAG(id) OVER (ORDER BY updated_at DESC, id DESC) AS prev_id,
+                   LAG(title) OVER (ORDER BY updated_at DESC, id DESC) AS prev_title,
+                   LEAD(id) OVER (ORDER BY updated_at DESC, id DESC) AS next_id,
+                   LEAD(title) OVER (ORDER BY updated_at DESC, id DESC) AS next_title
+            FROM {_article_table()}
+            WHERE {where}
+        )
+        SELECT prev_id, prev_title, next_id, next_title
+        FROM published
+        WHERE id = %s
+    """
+    try:
+        with get_db_connection() as conn:
+            row = conn.execute(sql, tuple([*params, article_id])).fetchone()
+    except DatabaseError as exc:
+        log.error("Error finding neighbors of article %s: %s", article_id, exc)
+        return empty
+    if not row:
+        return empty
+
+    def _neighbor(number, title):
+        try:
+            neighbor_id = int(number)
+        except (TypeError, ValueError):
+            return None
+        if neighbor_id <= 0:
+            return None
+        text = "" if title is None else str(title)
+        return {"id": neighbor_id, "title": text}
+
+    return {
+        "previous": _neighbor(row.get("prev_id"), row.get("prev_title")),
+        "next": _neighbor(row.get("next_id"), row.get("next_title")),
+    }
 
 
 def get_article_byId(article_id, family_id=None, all_families=False):

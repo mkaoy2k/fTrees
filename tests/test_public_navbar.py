@@ -1,4 +1,5 @@
 """The public navbar is one Bootstrap 4 bar shared by layout.html."""
+import json
 import unittest
 from pathlib import Path
 
@@ -16,6 +17,7 @@ TOGGLER = (
 PUBLIC_PAGES = [
     "about.html",
     "article.html",
+    "articles.html",
     "contact.html",
     "faq.html",
     "feedback.html",
@@ -57,3 +59,29 @@ class PublicNavbarTests(unittest.TestCase):
             elif "navbar-collapse" in text or "navbar-toggler" in text:
                 self.fail(f"{path.relative_to(ROOT)} duplicates the public navbar")
         self.assertEqual(extenders, PUBLIC_PAGES)
+
+    def test_articles_stays_inside_the_collapsible_menu_and_the_footer(self):
+        menu = json.loads((ROOT / "ops_menu.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(menu),
+            {
+                "繁中", "简中", "日本語", "한국어",
+                "Danish", "German", "French", "Lithuanian", "Polish", "Spanish", "US",
+            },
+        )
+        for key, items in menu.items():
+            endpoints = [item[0] for item in items]
+            self.assertEqual(endpoints[0], "home", key)
+            self.assertIn("articles", endpoints, key)
+            self.assertEqual(len(items), 5, key)
+        layout = (ROOT / "templates" / "layout.html").read_text(encoding="utf-8")
+        button_at = layout.index(TOGGLER)
+        collapse_at = layout.index('<div class="collapse navbar-collapse" id="navbarToggle">')
+        loop_at = layout.index("{% for item in menu %}")
+        nav_end = layout.index("</nav>")
+        footer_at = layout.index("url_for('articles')")
+        self.assertLess(button_at, collapse_at)
+        self.assertLess(collapse_at, loop_at)
+        self.assertLess(loop_at, nav_end)
+        self.assertLess(nav_end, footer_at)
+        self.assertIn("articles_link", layout)

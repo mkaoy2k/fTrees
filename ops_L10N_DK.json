@@ -368,5 +368,14 @@
     "META_DESC_HOME": "Nyheder, historier og begivenheder fra familiebladet.",
     "META_DESC_PRIVACY": "Hvordan dette familieblad indsamler, bruger og beskytter personoplysninger.",
     "META_DESC_TERMS": "Vilkårene for at bruge dette familieblad.",
-    "PLAY_VIDEO": "Afspil video"
+    "PLAY_VIDEO": "Afspil video",
+    "ARTICLES_BACK": "Alle artikler",
+    "ARTICLES_EMPTY": "Ingen publicerede artikler.",
+    "ARTICLES_NEXT": "Næste artikel",
+    "ARTICLES_PAGE_NEXT": "Næste side",
+    "ARTICLES_PAGE_PREV": "Forrige side",
+    "ARTICLES_PAGE_STATUS": "Side {page} af {pages}",
+    "ARTICLES_PREV": "Forrige artikel",
+    "ARTICLES_READ": "Læs {title}",
+    "META_DESC_ARTICLES": "Publicerede artikler fra familiebladet, nyeste først."
 }

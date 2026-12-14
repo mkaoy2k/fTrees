@@ -368,5 +368,14 @@
     "META_DESC_HOME": "News, stories, and events from the family journal.",
     "META_DESC_PRIVACY": "How this family journal collects, uses, and protects personal information.",
     "META_DESC_TERMS": "The terms for using this family journal.",
-    "PLAY_VIDEO": "Play video"
+    "PLAY_VIDEO": "Play video",
+    "ARTICLES_BACK": "All articles",
+    "ARTICLES_EMPTY": "No published articles.",
+    "ARTICLES_NEXT": "Next article",
+    "ARTICLES_PAGE_NEXT": "Next page",
+    "ARTICLES_PAGE_PREV": "Previous page",
+    "ARTICLES_PAGE_STATUS": "Page {page} of {pages}",
+    "ARTICLES_PREV": "Previous article",
+    "ARTICLES_READ": "Read {title}",
+    "META_DESC_ARTICLES": "Published articles from the family journal, newest first."
 }
