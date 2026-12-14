@@ -1,6 +1,41 @@
+from urllib.parse import urlparse
+
 from flask_wtf import FlaskForm
 from wtforms import StringField, TextAreaField, SelectField, SubmitField
-from wtforms.validators import DataRequired, Email, Optional, URL, Length
+from wtforms.validators import DataRequired, Email, Optional, URL, Length, ValidationError
+
+
+def normalize_http_url(value):
+    """Return a stripped http(s) URL, None if empty, or False if rejected.
+
+    ``javascript:``, ``data:``, ``file:``, and any other scheme are rejected.
+    Spaces and control characters are rejected too, so a newline cannot hide
+    a second scheme after an otherwise acceptable ``https://`` prefix.
+    ``urlparse`` lowercases the scheme, so ``HTTPS://`` is http(s).
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        return False
+    parsed = urlparse(text)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    return text
+
+
+def _accept_http_url(field):
+    """Keep a blank optional URL. Reject every scheme except http and https."""
+    if not field.data:
+        return
+    normalized = normalize_http_url(field.data)
+    if not normalized:
+        raise ValidationError("Only http and https URLs are allowed")
+    field.data = normalized
+
+
 class ContactForm(FlaskForm):
     name = StringField('Name', validators=[DataRequired()])
     email = StringField('Email', validators=[DataRequired(), Email()])
@@ -122,12 +157,10 @@ class ArticleForm(FlaskForm):
     submit = SubmitField('Submit')  # Default value, will be updated in __init__
 
     def validate_source_url(self, field):
-        """Validate source_url if provided"""
-        if field.data and not field.data.startswith(('http://', 'https://')):
-            field.data = 'http://' + field.data
+        """Reject source URLs whose scheme is not http or https."""
+        _accept_http_url(field)
 
     def validate_image_url(self, field):
-        """Validate image_url if provided"""
-        if field.data and not field.data.startswith(('http://', 'https://')):
-            field.data = 'http://' + field.data
+        """Reject image URLs whose scheme is not http or https."""
+        _accept_http_url(field)
         
