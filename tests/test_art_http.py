@@ -175,6 +175,8 @@ class ArtHttpPureTests(unittest.TestCase):
 
     def test_coerce_and_count_warning(self):
         self.assertEqual(ops_artHttp.coerce_cell("user_id", "", "integer"), 0)
+        self.assertIsNone(ops_artHttp.coerce_cell("translation_group", "", "integer"))
+        self.assertEqual(ops_artHttp.coerce_cell("translation_group", "237", "integer"), 237)
         self.assertEqual(ops_artHttp.coerce_cell("is_censored", " -2 ", "integer"), -2)
         self.assertEqual(ops_artHttp.coerce_cell("author", "  Ada  ", "text"), "  Ada  ")
         with self.assertRaises(ops_artHttp.EditorError):

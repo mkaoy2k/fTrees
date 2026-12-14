@@ -1,4 +1,5 @@
 """Public SEO for the journal, the article editor, and the Streamlit portal."""
+import json
 import os
 import re
 import sys
@@ -119,6 +120,68 @@ class SeoPureTests(unittest.TestCase):
         dumped = seo.dump_json_ld({"headline": "<script>alert(1)</script>"})
         self.assertNotIn("<script>", dumped)
         self.assertIn("\\u003c", dumped)
+
+    def test_article_dates_github_image_and_hreflang(self):
+        blob = "https://github.com/mkaoy2k/fTrees/blob/main/static/pic.png?raw=true"
+        raw = "https://raw.githubusercontent.com/mkaoy2k/fTrees/main/static/pic.png"
+        kept = "https://github.com/mkaoy2k/fTrees/blob/main/static/pic.png"
+        with patch.dict(os.environ, {"OPS_SVR": JOURNAL}, clear=False):
+            meta = seo.public_meta(
+                {"HOME_HTML_H1": "FamilyTrees", "META_DESC_HOME": "Home"},
+                "zh-Hant",
+                "article",
+                "/article/237",
+                {
+                    "id": 237,
+                    "title": "家族",
+                    "content": "正文",
+                    "author": "Ada",
+                    "image_url": blob,
+                    "created_at": "2020-01-02 03:04:05",
+                    "updated_at": "2024-05-06 07:08:09",
+                },
+            )
+        self.assertEqual(meta["og_locale"], "zh_TW")
+        self.assertEqual(meta["og_image"], raw)
+        posting = next(
+            node for node in json.loads(meta["structured_data"])["@graph"]
+            if node["@type"] == "BlogPosting"
+        )
+        self.assertEqual(posting["inLanguage"], "zh-Hant")
+        self.assertEqual(posting["datePublished"], "2020-01-02")
+        self.assertEqual(posting["dateModified"], "2024-05-06")
+        self.assertEqual(posting["image"], raw)
+        undated = seo._article_node(
+            {"title": "Picnic", "updated_at": "2024-05-06"},
+            "desc",
+            f"{JOURNAL}/article/1",
+            "en",
+            f"{JOURNAL}/static/og-cover.png",
+            "FamilyTrees",
+        )
+        self.assertNotIn("datePublished", undated)
+        self.assertEqual(undated["dateModified"], "2024-05-06")
+        self.assertEqual(seo._absolute_media("http://github.com/Owner/Repo/blob/dev/a/b.jpg?raw=true"), "https://raw.githubusercontent.com/Owner/Repo/dev/a/b.jpg")
+        self.assertEqual(seo._absolute_media(kept), kept)
+        self.assertEqual(seo._absolute_media(raw), raw)
+        page = f"{JOURNAL}/article/237"
+        english = f"{JOURNAL}/article/10"
+        self.assertEqual(seo.hreflang_links(page, "zh-Hant"), [
+            {"hreflang": "zh-Hant", "href": page},
+            {"hreflang": "x-default", "href": page},
+        ])
+        grouped = seo.hreflang_links(page, "zh-Hant", [
+            {"hreflang": "ja", "href": f"{JOURNAL}/article/11"},
+            {"hreflang": "en", "href": english},
+            {"hreflang": "zh-Hant", "href": page},
+        ])
+        self.assertEqual([item["hreflang"] for item in grouped], ["en", "ja", "zh-Hant", "x-default"])
+        self.assertEqual(grouped[-1], {"hreflang": "x-default", "href": english})
+        french = seo.hreflang_links(page, "ja", [
+            {"hreflang": "ja", "href": page},
+            {"hreflang": "fr", "href": f"{JOURNAL}/article/12"},
+        ])
+        self.assertEqual(french[-1]["href"], page)
 
     def test_portal_title_sidebar_and_forgot_flag(self):
         catalogs = {
@@ -270,12 +333,16 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         robots = client.get("/robots.txt")
         robots_body = robots.get_data(as_text=True)
         self.assertEqual(robots.status_code, 200)
-        self.assertIn("text/plain", robots.content_type)
+        self.assertEqual(robots.content_type, "text/plain; charset=utf-8")
+        self.assertEqual(robots.headers["Content-Type"].lower().count("charset"), 1)
         self.assertIn("Allow: /", robots_body)
         self.assertIn(f"Sitemap: {JOURNAL}/sitemap.xml", robots_body)
         self.assertIn("Disallow: /pub", robots_body)
 
-        sitemap = client.get("/sitemap.xml").get_data(as_text=True)
+        sitemap_response = client.get("/sitemap.xml")
+        sitemap = sitemap_response.get_data(as_text=True)
+        self.assertEqual(sitemap_response.content_type, "application/xml; charset=utf-8")
+        self.assertEqual(sitemap_response.headers["Content-Type"].lower().count("charset"), 1)
         self.assertIn(f"<loc>{JOURNAL}/articles</loc>", sitemap)
         self.assertIn(f"<loc>{JOURNAL}/faq</loc>", sitemap)
         self.assertIn(f"<loc>{JOURNAL}/article/{film_id}</loc>", sitemap)
@@ -511,6 +578,161 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         self.assertIn('lang="fr"', french_body)
         grid = (ROOT / "templates" / "art_batch.html").read_text(encoding="utf-8")
         self.assertIn('content="noindex"', grid)
+
+    def test_article_language_group_and_motto(self):
+        """Article 237's case: the row language, not the crawler's, is html lang."""
+        blob = "https://github.com/mkaoy2k/fTrees/blob/main/cover.png?raw=true"
+        raw = "https://raw.githubusercontent.com/mkaoy2k/fTrees/main/cover.png"
+        os.environ["FT_SVR"] = "https://portal.test"
+        ops_svr.init_globals()
+        self.assertEqual(ops_svr.ft_svr, "https://portal.test")
+        zh_id = dbm.add_or_update_article({
+            "title": "非英文",
+            "content": "繁中正文",
+            "category": "News",
+            "author": "Ada",
+            "source": "Letter",
+            "l10n": "繁中",
+            "image_url": blob,
+            "is_censored": dbm.Article_State["approved"],
+            "translation_group": 50,
+        }, family_id=1)
+        en_id = dbm.add_or_update_article({
+            "title": "English twin",
+            "content": "English body",
+            "category": "Story",
+            "author": "Bea",
+            "source": "Letter",
+            "l10n": "US",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=1)
+        ja_id = dbm.add_or_update_article({
+            "title": "日本語の双子",
+            "content": "日本語の本文",
+            "category": "Events",
+            "author": "Cy",
+            "source": "Letter",
+            "l10n": "日本語",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=1)
+        draft_id = dbm.add_or_update_article({
+            "title": "Draft twin",
+            "content": "Not ready",
+            "category": "News",
+            "author": "Dee",
+            "source": "Letter",
+            "l10n": "German",
+            "is_censored": dbm.Article_State["pending"],
+        }, family_id=1)
+        contact_id = dbm.add_or_update_article({
+            "title": "Private twin",
+            "content": "Call me",
+            "category": "Contact",
+            "author": "Eve",
+            "source": "Letter",
+            "l10n": "French",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=1)
+        other_id = dbm.add_or_update_article({
+            "title": "Other house twin",
+            "content": "Hidden",
+            "category": "News",
+            "author": "Fay",
+            "source": "Letter",
+            "l10n": "한국어",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=2)
+        self.assertIsNotNone(zh_id)
+        self.assertEqual(dbm.list_translation_group(1, 50), [])
+        self.assertNotIn("translation_group", dbm.get_table_columns(dbm.db_tables["articles"]))
+
+        client = ops_svr.app.test_client()
+        with client.session_transaction() as sess:
+            sess["current_lang"] = "US"
+        article = client.get(f"/article/{zh_id}")
+        body = article.get_data(as_text=True)
+        self.assertEqual(article.status_code, 200)
+        self.assertIn('<html lang="zh-Hant">', body)
+        self.assertIn('<article lang="zh-Hant">', body)
+        self.assertIn("Your Language", body)
+        self.assertNotIn("您的語言", body)
+        self.assertIn('property="og:locale" content="zh_TW"', body)
+        self.assertIn('"inLanguage":"zh-Hant"', body)
+        self.assertIn(f'property="og:image" content="{raw}"', body)
+        self.assertIn(f'"image":"{raw}"', body)
+        stored = dbm.get_article_byId(zh_id, family_id=1)
+        created = stored["created_at"]
+        published = created.strftime("%Y-%m-%d") if hasattr(created, "strftime") else str(created)[:10]
+        self.assertIn(f'"datePublished":"{published}"', body)
+        self.assertIn('"dateModified":"', body)
+        self.assertIn(f'rel="alternate" hreflang="zh-Hant" href="{JOURNAL}/article/{zh_id}"', body)
+        self.assertIn(f'rel="alternate" hreflang="x-default" href="{JOURNAL}/article/{zh_id}"', body)
+        self.assertEqual(body.count('rel="alternate"'), 2)
+        self.assertIn('href="https://portal.test"', body)
+        self.assertIn(">The Owon Kaos Family</a>", body)
+
+        zh_client = ops_svr.app.test_client()
+        with zh_client.session_transaction() as sess:
+            sess["current_lang"] = "繁中"
+        same = zh_client.get(f"/article/{zh_id}").get_data(as_text=True)
+        self.assertIn('<html lang="zh-Hant">', same)
+        self.assertIn("<article>", same)
+        self.assertNotIn("<article lang=", same)
+        self.assertIn("您的語言", same)
+        self.assertNotIn("Your Language", same)
+
+        previous = ops_svr.ft_svr
+        ops_svr.ft_svr = ""
+        try:
+            empty = client.get(f"/article/{zh_id}").get_data(as_text=True)
+        finally:
+            ops_svr.ft_svr = previous
+        self.assertNotIn('href=""', empty)
+        self.assertNotIn('class="btn btn-primary" target="_blank"', empty)
+        self.assertNotIn(">The Owon Kaos Family</a>", empty)
+
+        table = dbm.quote_ident(dbm.db_tables["articles"])
+        grouped_ids = [zh_id, en_id, ja_id, draft_id, contact_id, other_id]
+        marks = ", ".join(["%s"] * len(grouped_ids))
+        with dbm.get_db_connection() as conn:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN translation_group INTEGER")
+            conn.execute(
+                f"UPDATE {table} SET translation_group = %s WHERE id IN ({marks})",
+                (50, *grouped_ids),
+            )
+        siblings = dbm.list_translation_group(1, 50)
+        self.assertEqual([row["id"] for row in siblings], [zh_id, en_id, ja_id])
+        grouped = client.get(f"/article/{zh_id}").get_data(as_text=True)
+        self.assertIn(f'rel="alternate" hreflang="zh-Hant" href="{JOURNAL}/article/{zh_id}"', grouped)
+        self.assertIn(f'rel="alternate" hreflang="en" href="{JOURNAL}/article/{en_id}"', grouped)
+        self.assertIn(f'rel="alternate" hreflang="ja" href="{JOURNAL}/article/{ja_id}"', grouped)
+        self.assertIn(f'rel="alternate" hreflang="x-default" href="{JOURNAL}/article/{en_id}"', grouped)
+        self.assertEqual(grouped.count('rel="alternate"'), 4)
+        self.assertNotIn(f"/article/{draft_id}", grouped)
+        self.assertNotIn(f"/article/{contact_id}", grouped)
+        self.assertNotIn(f"/article/{other_id}", grouped)
+        self.assertNotIn('hreflang="de"', grouped)
+        self.assertNotIn('hreflang="fr"', grouped)
+        self.assertNotIn('hreflang="ko"', grouped)
+
+        solo_id = dbm.add_or_update_article({
+            "title": "Solo",
+            "content": "Alone",
+            "category": "FAQ",
+            "author": "Ada",
+            "source": "Letter",
+            "l10n": "US",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=1)
+        solo = client.get(f"/article/{solo_id}").get_data(as_text=True)
+        self.assertIn('<html lang="en">', solo)
+        self.assertIn("<article>", solo)
+        self.assertNotIn("<article lang=", solo)
+        self.assertIn(f'rel="alternate" hreflang="en" href="{JOURNAL}/article/{solo_id}"', solo)
+        self.assertIn(f'rel="alternate" hreflang="x-default" href="{JOURNAL}/article/{solo_id}"', solo)
+        self.assertEqual(solo.count('rel="alternate"'), 2)
+        self.assertIn("Your Language", solo)
+        self.assertNotIn("您的語言", solo)
 
 
 def _session_cookie_secure(response):

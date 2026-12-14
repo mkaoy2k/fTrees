@@ -215,13 +215,46 @@ def inject_public_seo():
     except RuntimeError:
         path = "/"
         endpoint = None
-    return seo.public_meta(
-        loc,
-        ops_html_lang(loc_key),
-        endpoint,
-        path,
-        getattr(g, "public_article", None),
-    )
+    article = getattr(g, "public_article", None)
+    if article:
+        html_lang = ops_html_lang(article.get("l10n"))
+    else:
+        html_lang = ops_html_lang(loc_key)
+    meta = seo.public_meta(loc, html_lang, endpoint, path, article)
+    if article:
+        meta["hreflang_links"] = _article_hreflang(article, html_lang)
+    return meta
+
+
+def _article_hreflang(article, html_lang):
+    """Self hreflang, or one link per published article in the translation group.
+
+    ``x-default`` is added by ``seo.hreflang_links``. A missing
+    ``translation_group`` column yields the self link only.
+    """
+    try:
+        number = int(article.get("id"))
+    except (TypeError, ValueError):
+        return []
+    if number <= 0:
+        return []
+    page_url = seo.canonical_url(f"/article/{number}")
+    chosen = {}
+    group = article.get("translation_group") if isinstance(article, dict) else None
+    if group is not None and not isinstance(group, bool) and str(group).strip() != "":
+        for row in dbm.list_translation_group(active_family_id(), group):
+            try:
+                sibling_id = int(row.get("id"))
+            except (TypeError, ValueError):
+                continue
+            if sibling_id <= 0:
+                continue
+            lang = ops_html_lang(row.get("l10n"))
+            if lang not in chosen:
+                chosen[lang] = seo.canonical_url(f"/article/{sibling_id}")
+    chosen[html_lang or "en"] = page_url
+    alternates = [{"hreflang": lang, "href": href} for lang, href in chosen.items()]
+    return seo.hreflang_links(page_url, html_lang, alternates)
 
 
 @app.template_filter("defer_embeds")
@@ -519,6 +552,7 @@ def get_template_context():
         'mailing_country': os.getenv("MAILING_COUNTRY", ""),
         'ops_svr': os.getenv("OPS_SVR", "http://127.0.0.1:5566"),
         'current_lang': g.loc_key,
+        'ft_url': ft_svr or "",
     })
     return context
 
@@ -744,7 +778,7 @@ def _publish_family_id(admin):
 def robots_txt():
     """Allow crawling and point at the sitemap this app serves."""
     body = seo.robots_txt(seo.canonical_url("/sitemap.xml"))
-    response = app.response_class(body, mimetype="text/plain; charset=utf-8")
+    response = app.response_class(body, mimetype="text/plain")
     response.headers["Cache-Control"] = "public, max-age=300"
     return response
 
@@ -755,7 +789,7 @@ def sitemap_xml():
     family_id = active_family_id()
     articles = dbm.list_published_articles(family_id) if family_id is not None else []
     body = seo.sitemap_xml(seo.public_sitemap_entries(articles))
-    response = app.response_class(body, mimetype="application/xml; charset=utf-8")
+    response = app.response_class(body, mimetype="application/xml")
     response.headers["Cache-Control"] = "public, max-age=300"
     return response
 
@@ -944,6 +978,11 @@ def article(article_id):
     titles = dict(context.get("page_titles") or {})
     titles["article"] = row.get("title") or ""
     context["page_titles"] = titles
+    visitor_html_lang = context.get("html_lang") or "en"
+    article_html_lang = ops_html_lang(row.get("l10n"))
+    context["html_lang"] = article_html_lang
+    if article_html_lang != visitor_html_lang:
+        context["article_lang"] = article_html_lang
     context.update({
         "title": "article",
         "header": row.get("title") or "",

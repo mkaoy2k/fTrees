@@ -77,6 +77,11 @@ _LOADING = re.compile(r"""\bloading\s*=\s*(['"]).*?\1""", re.IGNORECASE)
 _TAGS = re.compile(r"<[^>]+>")
 _SPACE = re.compile(r"\s+")
 _PROTO_HTTPS = re.compile(r"(?i)(?:^|[;,])\s*proto\s*=\s*https\b")
+# github.com/OWNER/REPO/blob/BRANCH/PATH?raw=true is a file view, not an image.
+_GITHUB_BLOB_RAW = re.compile(
+    r"^https?://github\.com/([^/]+)/([^/]+)/blob/([^/]+)/([^?]+)\?raw=true$",
+    re.IGNORECASE,
+)
 
 HSTS_VALUE = "max-age=31536000"
 
@@ -161,10 +166,27 @@ def plain_text(value, limit=160):
     return cut.rstrip(".,;:") + "..."
 
 
+def _github_raw_media(url):
+    """Image host for a GitHub blob link that asks for the raw file.
+
+    ``github.com/OWNER/REPO/blob/BRANCH/PATH?raw=true`` becomes
+    ``raw.githubusercontent.com/OWNER/REPO/BRANCH/PATH``. Other URLs,
+    including a blob link without ``?raw=true``, are left unchanged.
+    """
+    match = _GITHUB_BLOB_RAW.match(url)
+    if not match:
+        return None
+    owner, repo, branch, path = match.groups()
+    return f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}"
+
+
 def _absolute_media(url):
     text = str(url or "").strip()
     if not text:
         return site_image_url()
+    raw = _github_raw_media(text)
+    if raw:
+        return raw
     if text.startswith(("http://", "https://")):
         return text
     if "://" in text or text.lower().startswith("javascript:"):
@@ -268,10 +290,38 @@ def _article_node(article, description, page_url, html_lang, image, site_name):
     author = str(article.get("author") or "").strip()
     if author:
         node["author"] = {"@type": "Person", "name": author}
+    published = _lastmod(article.get("created_at"))
+    if published:
+        node["datePublished"] = published
     lastmod = _lastmod(article.get("updated_at"))
     if lastmod:
         node["dateModified"] = lastmod
     return node
+
+
+def hreflang_links(page_url, html_lang, alternates=None):
+    """``rel=alternate`` links for one article, plus ``x-default``.
+
+    ``alternates`` are ``{"hreflang", "href"}`` dicts. The first href for a
+    language wins. When none are given, the page references itself.
+    ``x-default`` uses the English alternate when one is present, otherwise
+    this page.
+    """
+    seen = {}
+    for alt in alternates or []:
+        if not isinstance(alt, dict):
+            continue
+        href = str(alt.get("href") or "").strip()
+        lang = str(alt.get("hreflang") or "").strip()
+        if not href or not lang or lang == "x-default" or lang in seen:
+            continue
+        seen[lang] = href
+    lang = (html_lang or "en").strip() or "en"
+    if lang not in seen:
+        seen[lang] = page_url
+    links = [{"hreflang": code, "href": seen[code]} for code in sorted(seen)]
+    links.append({"hreflang": "x-default", "href": seen.get("en") or page_url})
+    return links
 
 
 def public_meta(loc, html_lang, endpoint, path, article=None):
