@@ -368,5 +368,14 @@
     "META_DESC_HOME": "Šeimos žurnalo naujienos, istorijos ir renginiai.",
     "META_DESC_PRIVACY": "Kaip šis šeimos žurnalas renka, naudoja ir saugo asmens duomenis.",
     "META_DESC_TERMS": "Šio šeimos žurnalo naudojimo sąlygos.",
-    "PLAY_VIDEO": "Leisti vaizdo įrašą"
+    "PLAY_VIDEO": "Leisti vaizdo įrašą",
+    "ARTICLES_BACK": "Visi straipsniai",
+    "ARTICLES_EMPTY": "Paskelbtų straipsnių nėra.",
+    "ARTICLES_NEXT": "Kitas straipsnis",
+    "ARTICLES_PAGE_NEXT": "Kitas puslapis",
+    "ARTICLES_PAGE_PREV": "Ankstesnis puslapis",
+    "ARTICLES_PAGE_STATUS": "{page} psl. iš {pages}",
+    "ARTICLES_PREV": "Ankstesnis straipsnis",
+    "ARTICLES_READ": "Skaityti {title}",
+    "META_DESC_ARTICLES": "Paskelbti šeimos žurnalo straipsniai, naujausi pirmi."
 }

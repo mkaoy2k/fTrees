@@ -368,5 +368,14 @@
     "META_DESC_HOME": "家族期刊的新聞、故事與活動。",
     "META_DESC_PRIVACY": "本家族期刊如何蒐集、使用並保護個人資料。",
     "META_DESC_TERMS": "使用本家族期刊的條款。",
-    "PLAY_VIDEO": "播放影片"
+    "PLAY_VIDEO": "播放影片",
+    "ARTICLES_BACK": "所有文章",
+    "ARTICLES_EMPTY": "目前沒有已發表的文章。",
+    "ARTICLES_NEXT": "下一篇",
+    "ARTICLES_PAGE_NEXT": "下一頁",
+    "ARTICLES_PAGE_PREV": "上一頁",
+    "ARTICLES_PAGE_STATUS": "第 {page} 頁，共 {pages} 頁",
+    "ARTICLES_PREV": "上一篇",
+    "ARTICLES_READ": "閱讀{title}",
+    "META_DESC_ARTICLES": "家族期刊已發表的文章，由新到舊。"
 }

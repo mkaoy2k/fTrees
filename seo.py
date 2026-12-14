@@ -12,6 +12,7 @@ from public_urls import journal_public_url
 # Pages a crawler should read. Token and admin endpoints stay out.
 PUBLIC_PATHS = (
     "/",
+    "/articles",
     "/faq",
     "/about",
     "/privacy",
@@ -38,6 +39,7 @@ _DESC_FIELDS = {
     "contact": "META_DESC_CONTACT",
     "feedback": "META_DESC_FEEDBACK",
     "article": "META_DESC_ARTICLE",
+    "articles": "META_DESC_ARTICLES",
 }
 
 _ENDPOINTS = {
@@ -49,6 +51,7 @@ _ENDPOINTS = {
     "contact": "contact",
     "feedback": "feedback",
     "article": "article",
+    "articles": "articles",
 }
 
 _OG_LOCALE = {

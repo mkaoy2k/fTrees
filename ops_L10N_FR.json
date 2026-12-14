@@ -368,5 +368,14 @@
     "META_DESC_HOME": "Nouvelles, récits et événements du journal familial.",
     "META_DESC_PRIVACY": "Comment ce journal familial collecte, utilise et protège les données personnelles.",
     "META_DESC_TERMS": "Les conditions d'utilisation de ce journal familial.",
-    "PLAY_VIDEO": "Lire la vidéo"
+    "PLAY_VIDEO": "Lire la vidéo",
+    "ARTICLES_BACK": "Tous les articles",
+    "ARTICLES_EMPTY": "Aucun article publié.",
+    "ARTICLES_NEXT": "Article suivant",
+    "ARTICLES_PAGE_NEXT": "Page suivante",
+    "ARTICLES_PAGE_PREV": "Page précédente",
+    "ARTICLES_PAGE_STATUS": "Page {page} sur {pages}",
+    "ARTICLES_PREV": "Article précédent",
+    "ARTICLES_READ": "Lire {title}",
+    "META_DESC_ARTICLES": "Articles publiés du journal familial, du plus récent au plus ancien."
 }

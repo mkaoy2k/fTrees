@@ -255,7 +255,8 @@
                 {{ footer_rights or 'The content, organization, graphics, design, and other matters related to this site are protected under applicable copyrights, trademarks, and other proprietary (including but not limited to intellectual property) rights. Unauthorized use, reproduction, or distribution of any content from this site is strictly prohibited.' }}
             </div>
             <div style="margin-top: 0.5rem; font-size: 0.8em; color: #999;">
-                <a href="/privacy" style="color: #666; text-decoration: none;">{{ privacy_link or 'Privacy Policy' }}</a> | 
+                <a href="{{ url_for('articles') }}" style="color: #666; text-decoration: none;">{{ articles_link or 'Articles' }}</a> |
+                <a href="/privacy" style="color: #666; text-decoration: none; margin: 0 10px;">{{ privacy_link or 'Privacy Policy' }}</a> | 
                 <a href="/terms" style="color: #666; text-decoration: none; margin: 0 10px;">{{ terms_link or 'Terms of Service' }}</a> |
                 <a href="/contact" style="color: #666; text-decoration: none;">{{ contact_link or 'Contact Us' }}</a>
             </div>

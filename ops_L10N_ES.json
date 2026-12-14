@@ -368,5 +368,14 @@
     "META_DESC_HOME": "Noticias, relatos y eventos del diario familiar.",
     "META_DESC_PRIVACY": "Cómo este diario familiar recoge, usa y protege los datos personales.",
     "META_DESC_TERMS": "Las condiciones de uso de este diario familiar.",
-    "PLAY_VIDEO": "Reproducir vídeo"
+    "PLAY_VIDEO": "Reproducir vídeo",
+    "ARTICLES_BACK": "Todos los artículos",
+    "ARTICLES_EMPTY": "No hay artículos publicados.",
+    "ARTICLES_NEXT": "Artículo siguiente",
+    "ARTICLES_PAGE_NEXT": "Página siguiente",
+    "ARTICLES_PAGE_PREV": "Página anterior",
+    "ARTICLES_PAGE_STATUS": "Página {page} de {pages}",
+    "ARTICLES_PREV": "Artículo anterior",
+    "ARTICLES_READ": "Leer {title}",
+    "META_DESC_ARTICLES": "Artículos publicados del diario familiar, los más recientes primero."
 }

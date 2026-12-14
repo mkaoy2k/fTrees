@@ -368,5 +368,14 @@
     "META_DESC_HOME": "가족 저널의 소식, 이야기, 행사.",
     "META_DESC_PRIVACY": "이 가족 저널이 개인정보를 수집, 이용, 보호하는 방법.",
     "META_DESC_TERMS": "이 가족 저널을 이용하기 위한 약관.",
-    "PLAY_VIDEO": "동영상 재생"
+    "PLAY_VIDEO": "동영상 재생",
+    "ARTICLES_BACK": "모든 글",
+    "ARTICLES_EMPTY": "게시된 글이 없습니다.",
+    "ARTICLES_NEXT": "다음 글",
+    "ARTICLES_PAGE_NEXT": "다음 페이지",
+    "ARTICLES_PAGE_PREV": "이전 페이지",
+    "ARTICLES_PAGE_STATUS": "{page} / {pages} 페이지",
+    "ARTICLES_PREV": "이전 글",
+    "ARTICLES_READ": "{title} 읽기",
+    "META_DESC_ARTICLES": "가족 저널에 게시된 글을 최신순으로 모았습니다."
 }

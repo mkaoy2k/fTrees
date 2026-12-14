@@ -1,0 +1,58 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1 class="mb-3">{{ header }}</h1>
+
+<p>
+  {{ category_label }}:
+  {% if filters_current_category %}
+  <a href="{{ all_categories_href }}">{{ all_label }}</a>
+  {% else %}
+  <span>{{ all_label }}</span>
+  {% endif %}
+  {% for cat in categories %}
+  | {% if cat.current %}<span>{{ cat.label }}</span>{% else %}<a href="{{ cat.href }}">{{ cat.label }}</a>{% endif %}
+  {% endfor %}
+</p>
+<p>
+  {{ language_label }}:
+  {% if filters_current_lang %}
+  <a href="{{ all_languages_href }}">{{ all_label }}</a>
+  {% else %}
+  <span>{{ all_label }}</span>
+  {% endif %}
+  {% for lang in languages %}
+  | {% if lang.current %}<span>{{ lang.label }}</span>{% else %}<a href="{{ lang.href }}">{{ lang.label }}</a>{% endif %}
+  {% endfor %}
+</p>
+
+{% if not entries %}
+<p>{{ empty }}</p>
+{% else %}
+{% for entry in entries %}
+<article class="content-section">
+  <h2><a href="{{ url_for('article', article_id=entry.id) }}">{{ entry.title }}</a></h2>
+  {% if entry.date %}<p><time datetime="{{ entry.date }}">{{ entry.date }}</time></p>{% endif %}
+  {% if entry.summary %}<p>{{ entry.summary }}</p>{% endif %}
+</article>
+{% endfor %}
+{% endif %}
+
+{% if pages > 1 %}
+<nav class="articles-pager" aria-label="{{ page_status }}">
+  <span>{{ page_status }}</span>
+  {% if prev_href %}
+  <a href="{{ prev_href }}" rel="prev">{{ page_prev }}</a>
+  {% endif %}
+  {% for item in page_links %}
+  {% if item.current %}
+  <span aria-current="page">{{ item.number }}</span>
+  {% else %}
+  <a href="{{ item.href }}">{{ item.number }}</a>
+  {% endif %}
+  {% endfor %}
+  {% if next_href %}
+  <a href="{{ next_href }}" rel="next">{{ page_next }}</a>
+  {% endif %}
+</nav>
+{% endif %}
+{% endblock %}

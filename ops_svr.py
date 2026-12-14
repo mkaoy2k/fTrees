@@ -5,6 +5,7 @@ This module provides admin services for a specific family,
 identified by the family's unique identifier, on the FamilyTrees Platform. 
 The services include:
 - Main page
+- Article index
 - Frequently Asked Questions (FAQ)
 - About page
 - Feedback page
@@ -140,12 +141,24 @@ ARTICLE_LANG_FALLBACK = {
 }
 PAGE_TITLE_FIELDS = {
     "home": "HOME_HTML_H1",
+    "articles": "ARTICLES",
     "faq": "FAQ_HTML_H1",
     "about": "ABOUT_HTML_H1",
     "feedback": "FEEDBACK",
     "privacy": "PRIVACY_HEADER",
     "terms": "TERMS_HEADER",
     "contact": "CONTACT_HEADER",
+}
+
+# Public article index. Newest first, one page of this many rows.
+ARTICLES_PER_PAGE = 50
+
+_CATEGORY_LABEL_KEYS = {
+    "News": "HOME_HTML_T1",
+    "Story": "HOME_HTML_T2",
+    "Events": "HOME_HTML_T3",
+    "FAQ": "FAQ_HTML_H1",
+    "About": "ABOUT_HTML_H1",
 }
 
 # Load environment variables
@@ -196,7 +209,7 @@ def inject_public_seo():
     loc = getattr(g, "loc", None) or {}
     loc_key = getattr(g, "loc_key", None)
     try:
-        path = request.path or "/"
+        path = getattr(g, "canonical_path", None) or request.path or "/"
         endpoint = request.endpoint
     except RuntimeError:
         path = "/"
@@ -306,6 +319,7 @@ def locale_chrome(loc, loc_key):
         "privacy_link": _catalog_text(loc, "PRIVACY_LINK", "Privacy Policy"),
         "terms_link": _catalog_text(loc, "TERMS_LINK", "Terms of Service"),
         "contact_link": _catalog_text(loc, "CONTACT_LINK", "Contact Us"),
+        "articles_link": _catalog_text(loc, "ARTICLES", "Articles"),
         "privacy_sections": _section_list(loc, "PRIVACY_SECTIONS"),
         "terms_sections": _section_list(loc, "TERMS_SECTIONS"),
         "terms_intro": _catalog_text(loc, "TERMS_INTRO", ""),
@@ -576,7 +590,8 @@ def home_article_context(loc, home_page, ft_url):
         't2_image_alt': '',
         't2_author': '',
         't2_src_url': '',
-        't2_source': ''
+        't2_source': '',
+        't2_id': None,
     }
     try:
         if home_page["Story"] and len(home_page["Story"]) > 0:
@@ -588,7 +603,8 @@ def home_article_context(loc, home_page, ft_url):
                 't2_image_alt': story.get('image_alt', ''),
                 't2_author': story.get('author', ''),
                 't2_src_url': story.get('src_url', ''),
-                't2_source': story.get('source', '')
+                't2_source': story.get('source', ''),
+                't2_id': story.get('id'),
             }
     except Exception as e:
         log.warning(f"Skip processing story: {str(e)}")
@@ -612,6 +628,8 @@ def home_article_context(loc, home_page, ft_url):
         't2_author': story_data['t2_author'],
         't2_src_url': story_data['t2_src_url'],
         't2_source': story_data['t2_source'],
+        't2_id': story_data['t2_id'],
+        'read_article': _catalog_text(loc, 'ARTICLES_READ', 'Read {title}'),
         't3': t3,
         't3_article': home_page.get("Events") or [
             {
@@ -748,6 +766,169 @@ def favicon():
     return response
 
 
+def _article_day(value):
+    """Calendar day for an article timestamp, or an empty string."""
+    if value is None:
+        return ""
+    if hasattr(value, "strftime"):
+        try:
+            return value.strftime("%Y-%m-%d")
+        except (TypeError, ValueError):
+            return ""
+    text = str(value).strip()
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+        return text[:10]
+    return ""
+
+
+def _articles_href(lang=None, category=None, page=1):
+    """Path of one article-index page. Page 1 omits the page query."""
+    params = {}
+    if lang:
+        params["lang"] = lang
+    if category:
+        params["category"] = category
+    try:
+        number = int(page)
+    except (TypeError, ValueError):
+        number = 1
+    if number > 1:
+        params["page"] = number
+    return url_for("articles", **params)
+
+
+def _requested_page_number(raw):
+    if raw is None or str(raw).strip() == "":
+        return 1
+    try:
+        number = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return 1
+    return number if number > 0 else 1
+
+
+def _requested_article_lang():
+    raw = request.args.get("lang")
+    if raw is None or not str(raw).strip():
+        return None
+    return normalize_ops_lang(str(raw).strip(), g.options)
+
+
+def _requested_article_category():
+    raw = request.args.get("category")
+    if raw is None or not str(raw).strip():
+        return None
+    text = str(raw).strip().lower()
+    for name in dbm.PUBLIC_ARTICLE_CATEGORIES:
+        if name.lower() == text:
+            return name
+    return None
+
+
+def _public_article_card(row):
+    title = str(row.get("title") or "").strip() or "Article"
+    try:
+        article_id = int(row.get("id"))
+    except (TypeError, ValueError):
+        return None
+    if article_id <= 0:
+        return None
+    return {
+        "id": article_id,
+        "title": title,
+        "summary": seo.plain_text(row.get("content")),
+        "date": _article_day(row.get("updated_at")),
+    }
+
+
+def _article_index_filters(lang, category):
+    categories = []
+    for name in dbm.PUBLIC_ARTICLE_CATEGORIES:
+        key = _CATEGORY_LABEL_KEYS.get(name, "")
+        categories.append({
+            "name": name,
+            "label": _catalog_text(g.loc, key, name) if key else name,
+            "href": _articles_href(lang=lang, category=name),
+            "current": name == category,
+        })
+    languages = []
+    for code in g.options or []:
+        languages.append({
+            "code": code,
+            "label": ops_lang_label(code),
+            "href": _articles_href(lang=code, category=category),
+            "current": code == lang,
+        })
+    return categories, languages
+
+
+@app.route("/articles")
+def articles():
+    """Published articles, newest first, 50 per page.
+
+    ``lang`` and ``category`` narrow the list. An unknown value is ignored.
+    Each page canonicalizes to itself. Page 1 omits ``page``.
+    """
+    family_id = active_family_id()
+    lang = _requested_article_lang()
+    category = _requested_article_category()
+    per_page = ARTICLES_PER_PAGE if isinstance(ARTICLES_PER_PAGE, int) and ARTICLES_PER_PAGE > 0 else 50
+    total = dbm.count_published_articles(family_id, lang=lang, category=category) if family_id is not None else 0
+    page_count = max(1, (total + per_page - 1) // per_page)
+    page = _requested_page_number(request.args.get("page"))
+    if page > page_count:
+        page = page_count
+    offset = (page - 1) * per_page
+    rows = []
+    if family_id is not None and total:
+        rows = dbm.list_published_articles(
+            family_id,
+            lang=lang,
+            category=category,
+            limit=per_page,
+            offset=offset,
+        )
+    g.canonical_path = _articles_href(lang, category, page)
+    categories, languages = _article_index_filters(lang, category)
+    context = get_template_context()
+    context.update({
+        "title": "articles",
+        "header": _catalog_text(g.loc, "ARTICLES", "Articles"),
+        "entries": [card for card in (_public_article_card(row) for row in rows) if card],
+        "empty": loc_text("ARTICLES_EMPTY", "No published articles."),
+        "page": page,
+        "pages": page_count,
+        "page_prev": loc_text("ARTICLES_PAGE_PREV", "Previous page"),
+        "page_next": loc_text("ARTICLES_PAGE_NEXT", "Next page"),
+        "page_status": loc_text(
+            "ARTICLES_PAGE_STATUS",
+            "Page {page} of {pages}",
+            page=page,
+            pages=page_count,
+        ),
+        "prev_href": _articles_href(lang, category, page - 1) if page > 1 else "",
+        "next_href": _articles_href(lang, category, page + 1) if page < page_count else "",
+        "page_links": [
+            {
+                "number": number,
+                "href": _articles_href(lang, category, number),
+                "current": number == page,
+            }
+            for number in range(1, page_count + 1)
+        ],
+        "categories": categories,
+        "languages": languages,
+        "all_categories_href": _articles_href(lang=lang),
+        "all_languages_href": _articles_href(category=category),
+        "all_label": _catalog_text(g.loc, "ALL", "All"),
+        "category_label": _catalog_text(g.loc, "CATEGORY", "Category"),
+        "language_label": _catalog_text(g.loc, "BY_LANGUAGE", "By Language"),
+        "filters_current_category": category,
+        "filters_current_lang": lang,
+    })
+    return render_template("articles.html", **context)
+
+
 @app.route("/article/<int:article_id>")
 def article(article_id):
     """One approved public article. Contact and feedback stay private."""
@@ -757,6 +938,7 @@ def article(article_id):
     if row.get("category") not in dbm.PUBLIC_ARTICLE_CATEGORIES:
         abort(404)
     g.public_article = row
+    neighbors = dbm.published_article_neighbors(active_family_id(), article_id)
     context = get_template_context()
     titles = dict(context.get("page_titles") or {})
     titles["article"] = row.get("title") or ""
@@ -767,6 +949,11 @@ def article(article_id):
         "article": row,
         "author_label": g.loc.get("HTML_AUTHOR_LABEL", "Author:"),
         "source_label": g.loc.get("HTML_SOURCE_LABEL", "Source:"),
+        "prev_article": neighbors["previous"],
+        "next_article": neighbors["next"],
+        "articles_back": loc_text("ARTICLES_BACK", "All articles"),
+        "articles_prev": loc_text("ARTICLES_PREV", "Previous article"),
+        "articles_next": loc_text("ARTICLES_NEXT", "Next article"),
     })
     return render_template("article.html", **context)
 
@@ -1161,6 +1348,8 @@ def set_l10n():
         return redirect(url_for('about'))
     elif page == "faq":
         return redirect(url_for('faq'))
+    elif page == "articles":
+        return redirect(url_for('articles'))
     return redirect(url_for('home'))
 
 @app.route('/subscribe', methods=['POST'])
