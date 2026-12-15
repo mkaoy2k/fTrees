@@ -409,6 +409,36 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         self.assertIn("pending=0", body)
         self.assertIn("approved=1", body)
 
+    def test_select_and_id_stay_visible_when_the_grid_scrolls(self):
+        article_id = self._insert(title="Wide row")
+        body = self.client.get("/").get_data(as_text=True)
+        style = body.split("<style>", 1)[1].split("</style>", 1)[0]
+        self.assertIn("overflow-x: auto", style)
+        self.assertIn("--freeze-select-width: 5.5rem", style)
+        self.assertIn("position: sticky", style)
+        self.assertIn("left: 0", style)
+        self.assertIn("left: var(--freeze-select-width)", style)
+        self.assertIn("z-index: 3", style)
+        self.assertIn("z-index: 4", style)
+        self.assertIn("background-color: var(--panel)", style)
+        self.assertIn("background-color: var(--header)", style)
+        self.assertIn("border-right: 1px solid var(--line)", style)
+        self.assertIn("box-shadow: 4px 0 6px -4px var(--freeze-edge)", style)
+        self.assertIn("pinFrozenColumns", body)
+        header = re.search(r"<thead>(.*?)</thead>", body, re.S).group(1)
+        heads = re.findall(r"<th([^>]*)>(.*?)</th>", header, re.S)
+        self.assertIn("freeze-select", heads[0][0])
+        self.assertIn("freeze-id", heads[1][0])
+        self.assertEqual(heads[1][1].strip(), "id")
+        self.assertNotIn("freeze-", heads[2][0])
+        self.assertEqual(heads[2][1].strip(), "title")
+        first = re.search(r"<tbody>\s*<tr>(.*?)</tr>", body, re.S).group(1)
+        cells = re.findall(r"<td([^>]*)>", first)
+        self.assertIn("freeze-select", cells[0])
+        self.assertIn("freeze-id", cells[1])
+        self.assertNotIn("freeze-", cells[2])
+        self.assertIn(f'class="freeze-id">{article_id}<input', first)
+
     def test_editor_page_title_and_heading_follow_release(self):
         with patch.dict(os.environ, {"RELEASE": "3.0"}, clear=False):
             titled = self.client.get("/").get_data(as_text=True)

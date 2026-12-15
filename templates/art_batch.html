@@ -19,6 +19,8 @@
             --info: #1d4e89;
             --warn: #8a5a00;
             --ok: #0b6e4f;
+            --header: #f0f4f8;
+            --freeze-edge: rgba(31, 41, 51, 0.22);
         }
         * { box-sizing: border-box; }
         body {
@@ -72,14 +74,54 @@
         .banner.warning { color: var(--warn); border-color: #f0b429; background: #fffbea; }
         .banner.success { color: var(--ok); border-color: #3ebd93; background: #f0fff4; }
         .grid-wrap {
+            --freeze-select-width: 5.5rem;
             overflow-x: auto;
             background: var(--panel);
             border: 1px solid var(--line);
             border-radius: 8px;
         }
-        table { border-collapse: collapse; min-width: 100%; }
+        table { border-collapse: separate; border-spacing: 0; min-width: 100%; }
         th, td { border-bottom: 1px solid var(--line); padding: 0.35rem 0.45rem; vertical-align: top; text-align: left; }
-        th { font-size: 0.78rem; letter-spacing: 0.02em; color: var(--muted); background: #f0f4f8; position: sticky; top: 0; }
+        th {
+            font-size: 0.78rem;
+            letter-spacing: 0.02em;
+            color: var(--muted);
+            background: var(--header);
+            position: sticky;
+            top: 0;
+            z-index: 3;
+        }
+        /* Select and id stay put while the rest of the grid scrolls sideways. */
+        th.freeze-select,
+        td.freeze-select,
+        th.freeze-id,
+        td.freeze-id {
+            position: sticky;
+            background-color: var(--panel);
+            white-space: nowrap;
+        }
+        th.freeze-select,
+        td.freeze-select {
+            left: 0;
+            width: var(--freeze-select-width);
+            min-width: var(--freeze-select-width);
+            max-width: var(--freeze-select-width);
+            z-index: 2;
+        }
+        th.freeze-id,
+        td.freeze-id {
+            left: var(--freeze-select-width);
+            min-width: 4.5rem;
+            z-index: 2;
+            border-right: 1px solid var(--line);
+            box-shadow: 4px 0 6px -4px var(--freeze-edge);
+        }
+        th.freeze-select,
+        th.freeze-id {
+            top: 0;
+            z-index: 4;
+            background-color: var(--header);
+        }
         input[type="text"], textarea {
             font: inherit;
             width: 11rem;
@@ -90,8 +132,7 @@
             color: var(--ink);
         }
         textarea { width: 18rem; min-height: 4.5rem; resize: vertical; }
-        input[readonly] { background: #f0f4f8; color: var(--muted); }
-        .select { width: 1.5rem; }
+        input[readonly] { background: var(--header); color: var(--muted); }
         .empty { padding: 1rem; color: var(--muted); }
         code { font-size: 0.92em; }
         .account {
@@ -197,22 +238,22 @@
                 <table>
                     <thead>
                         <tr>
-                            <th class="select">Select</th>
+                            <th class="select freeze-select">Select</th>
                             {% for column in columns %}
-                                <th>{{ column.name }}</th>
+                                <th{% if column.name == 'id' %} class="freeze-id"{% endif %}>{{ column.name }}</th>
                             {% endfor %}
                         </tr>
                     </thead>
                     <tbody>
                         {% for row in rows %}
                             <tr>
-                                <td>
+                                <td class="freeze-select">
                                     <input type="checkbox" name="selected" value="{{ row['_key'] }}"{% if row['_key'] in selected_keys %} checked{% endif %} aria-label="Select row {{ row['id'] or 'new' }}">
                                     <input type="hidden" name="row_key" value="{{ row['_key'] }}">
                                 </td>
                                 {% for column in columns %}
                                     {% if column.name == 'id' %}
-                                        <td>{{ row['id'] }}<input type="hidden" name="id-{{ row['_key'] }}" value="{{ row['id'] }}"></td>
+                                        <td class="freeze-id">{{ row['id'] }}<input type="hidden" name="id-{{ row['_key'] }}" value="{{ row['id'] }}"></td>
                                     {% elif column.multiline %}
                                         <td><textarea name="{{ column.name }}-{{ row['_key'] }}">{{ row[column.name] }}</textarea></td>
                                     {% else %}
@@ -280,6 +321,23 @@
                 }
             });
         }
+        function pinFrozenColumns() {
+            var wrap = document.querySelector(".grid-wrap");
+            if (!wrap) {
+                return;
+            }
+            var select = wrap.querySelector("thead .freeze-select");
+            if (!select) {
+                return;
+            }
+            var width = select.getBoundingClientRect().width;
+            if (width > 0) {
+                wrap.style.setProperty("--freeze-select-width", width + "px");
+            }
+        }
+        pinFrozenColumns();
+        window.addEventListener("resize", pinFrozenColumns);
+
         var saveButton = document.getElementById("save-button");
         if (form && saveButton) {
         form.addEventListener("input", function (event) {
