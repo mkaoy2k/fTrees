@@ -439,6 +439,53 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         self.assertNotIn("freeze-", cells[2])
         self.assertIn(f'class="freeze-id">{article_id}<input', first)
 
+    def test_top_panel_stays_visible_while_the_rows_scroll(self):
+        self._insert(title="Pinned row")
+        body = self.client.get("/").get_data(as_text=True)
+        style = body.split("<style>", 1)[1].split("</style>", 1)[0]
+        panel_css = style.split(".top-panel {", 1)[1].split("}", 1)[0]
+        self.assertIn("position: sticky", panel_css)
+        self.assertIn("top: 0", panel_css)
+        self.assertIn("z-index: 6", panel_css)
+        self.assertIn("background-color: var(--panel)", panel_css)
+        self.assertIn("border-bottom: 1px solid var(--line)", panel_css)
+        self.assertIn("box-shadow:", panel_css)
+        self.assertIn("--top-panel-height: 16rem", style)
+        wrap_css = style.split(".grid-wrap {", 1)[1].split("}", 1)[0]
+        self.assertIn("overflow-x: auto", wrap_css)
+        self.assertIn("overflow-y: auto", wrap_css)
+        self.assertIn("z-index: 1", wrap_css)
+        self.assertIn("max-height: max(9rem, calc(100vh - var(--top-panel-height)))", wrap_css)
+        header_css = style.split("th {", 1)[1].split("}", 1)[0]
+        self.assertIn("position: sticky", header_css)
+        self.assertIn("top: 0", header_css)
+        self.assertNotIn("--top-panel-height", header_css)
+        self.assertIn("th.freeze-select,\n        th.freeze-id {\n            top: 0;", style)
+        self.assertIn("function pinEditorChrome", body)
+        self.assertIn("ResizeObserver", body)
+        self.assertIn('addEventListener("resize", pinEditorChrome)', body)
+        self.assertIn("pinFrozenColumns", body)
+        self.assertLess(body.find('id="logout-form"'), body.find('id="editor-form"'))
+        self.assertLess(body.find('id="family-switch"'), body.find('id="editor-form"'))
+        self.assertIn('form="logout-form"', body)
+        self.assertIn('form="family-switch"', body)
+        editor = body.split('id="editor-form"', 1)[1].split("</form>", 1)[0]
+        self.assertNotIn("<form", editor)
+        self.assertLess(editor.find('value="implicit"'), editor.find('id="save-button"'))
+        panel, grid = body.split('class="top-panel"', 1)[1].split('class="grid-wrap"', 1)
+        self.assertIn("Edit the cells, check the rows to write, then choose Save Changes.", panel)
+        self.assertIn("Categories:", panel)
+        self.assertIn("Log out", panel)
+        self.assertIn("Save Changes", panel)
+        self.assertIn("Add Record", panel)
+        self.assertIn(">Delete</button>", panel)
+        self.assertIn(">Refresh</button>", panel)
+        self.assertIn("<h1>", panel)
+        self.assertNotIn("<table>", panel)
+        self.assertIn("<table>", grid)
+        guard = body.split("function blockCellEnter", 1)[1].split("function splitField", 1)[0]
+        self.assertIn('el.form.id !== "editor-form"', guard)
+
     def test_editor_page_title_and_heading_follow_release(self):
         with patch.dict(os.environ, {"RELEASE": "3.0"}, clear=False):
             titled = self.client.get("/").get_data(as_text=True)

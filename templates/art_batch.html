@@ -21,6 +21,8 @@
             --ok: #0b6e4f;
             --header: #f0f4f8;
             --freeze-edge: rgba(31, 41, 51, 0.22);
+            /* Replaced on load from the panel's height. 16rem is only the first paint. */
+            --top-panel-height: 16rem;
         }
         * { box-sizing: border-box; }
         body {
@@ -29,11 +31,22 @@
             color: var(--ink);
             background: var(--paper);
         }
-        header, main { padding: 1.25rem 1.5rem; }
-        header {
-            background: var(--panel);
+        /* Notes, flashes, and action buttons stay on screen while the grid scrolls.
+           The template only defines a light palette (color-scheme: light). The
+           panel uses the same opaque --panel surface as the header and the grid,
+           so a later theme that redefines the variables stays covered. */
+        .top-panel {
+            position: sticky;
+            top: 0;
+            z-index: 6;
+            background-color: var(--panel);
             border-bottom: 1px solid var(--line);
+            box-shadow: 0 6px 14px -10px var(--freeze-edge);
+            padding: 1.15rem 1.5rem 0.85rem;
         }
+        header { padding: 0; background: transparent; border: 0; }
+        main { padding: 0 1.5rem; }
+        .top-panel .toolbar { margin: 0.75rem 0 0; }
         h1 { margin: 0 0 0.25rem; font-size: 1.45rem; }
         p { margin: 0.35rem 0; }
         .meta, .help { color: var(--muted); }
@@ -73,9 +86,18 @@
         .banner.info { color: var(--info); border-color: #98c1d9; background: #f0f7fb; }
         .banner.warning { color: var(--warn); border-color: #f0b429; background: #fffbea; }
         .banner.success { color: var(--ok); border-color: #3ebd93; background: #f0fff4; }
+        /* overflow-x already makes this the sticky scroll container for the
+           header and the frozen columns. Cap its height so the rows scroll
+           here, under a header parked at top: 0, just below the panel.
+           9rem keeps a header and a sliver of a row when the notes are taller
+           than the viewport. */
         .grid-wrap {
             --freeze-select-width: 5.5rem;
+            position: relative;
+            z-index: 1;
             overflow-x: auto;
+            overflow-y: auto;
+            max-height: max(9rem, calc(100vh - var(--top-panel-height)));
             background: var(--panel);
             border: 1px solid var(--line);
             border-radius: 8px;
@@ -160,25 +182,40 @@
     </style>
 </head>
 <body>
+    {# These forms stay outside the editor form so their controls are not nested. #}
+    <form id="logout-form" method="post" action="{{ url_for('logout') }}" hidden>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    </form>
+    {% if platform_admin %}
+    <form id="family-switch" method="get" action="{{ url_for('index') }}" hidden></form>
+    {% endif %}
+    {% if family_id is not none %}
+    <form id="editor-form" method="post" action="{{ url_for('edit') }}" autocomplete="off" data-dirty="{{ '1' if dirty else '0' }}" data-family-id="{{ family_id if family_id is not none else '' }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="baseline" value="{{ baseline_json }}">
+        <input type="hidden" name="pending_delete" value="{{ pending_delete }}">
+        {% if platform_admin and family_id is not none %}
+            <input type="hidden" name="editor_family" value="{{ family_id }}">
+        {% endif %}
+        <button type="submit" name="action" value="implicit" hidden tabindex="-1" aria-hidden="true"></button>
+    {% endif %}
+    <div class="top-panel">
     <header>
         <div class="account">
             <p class="meta">{{ user_email }} · {{ role_label }}</p>
-            <form method="post" action="{{ url_for('logout') }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit">Log out</button>
-            </form>
+            <button type="submit" form="logout-form">Log out</button>
         </div>
         <h1>{{ editor_title }}</h1>
         <p class="meta">{% if family_id is not none %}Articles for family_id {{ family_id }}{% else %}Articles{% endif %}</p>
         {% if platform_admin %}
-            <form class="switch" method="get" action="{{ url_for('index') }}">
+            <div class="switch">
                 <label for="editor_family">Family</label>
-                <input id="editor_family" name="editor_family" inputmode="numeric" list="known-families" value="{{ family_id if family_id is not none else '' }}">
+                <input id="editor_family" name="editor_family" form="family-switch" inputmode="numeric" list="known-families" value="{{ family_id if family_id is not none else '' }}">
                 <datalist id="known-families">
                     {% for choice in family_choices %}<option value="{{ choice }}"></option>{% endfor %}
                 </datalist>
-                <button type="submit">Open family</button>
-            </form>
+                <button type="submit" form="family-switch">Open family</button>
+            </div>
         {% endif %}
         <p class="meta">Table <code>{{ table_name }}</code> · {{ db_target }} · {{ row_count }} row(s) on this page</p>
         <p class="help">
@@ -202,7 +239,6 @@
             Any integer the column accepts can be saved.
         </p>
     </header>
-    <main>
         {% with flashes = get_flashed_messages(with_categories=true) %}
             {% for category, message in flashes %}
                 <p class="banner {{ category }}" role="alert">{{ message }}</p>
@@ -214,16 +250,7 @@
         {% if pending %}
             <p class="banner warning" role="alert">{{ pending|length }} row(s) will be deleted when you save.</p>
         {% endif %}
-
         {% if family_id is not none %}
-        <form id="editor-form" method="post" action="{{ url_for('edit') }}" autocomplete="off" data-dirty="{{ '1' if dirty else '0' }}" data-family-id="{{ family_id if family_id is not none else '' }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="baseline" value="{{ baseline_json }}">
-            <input type="hidden" name="pending_delete" value="{{ pending_delete }}">
-            {% if platform_admin and family_id is not none %}
-                <input type="hidden" name="editor_family" value="{{ family_id }}">
-            {% endif %}
-            <button type="submit" name="action" value="implicit" hidden tabindex="-1" aria-hidden="true"></button>
             <div class="toolbar">
                 <button type="submit" name="action" value="save" id="save-button" class="primary"{% if not dirty %} disabled{% endif %}>Save Changes</button>
                 <button type="submit" name="action" value="add">Add Record</button>
@@ -231,6 +258,10 @@
                 <button type="submit" name="action" value="refresh">Refresh</button>
                 <span id="dirty-flag" class="dirty"{% if not dirty %} hidden{% endif %}>Unsaved changes</span>
             </div>
+        {% endif %}
+    </div>
+    {% if family_id is not none %}
+    <main>
             <datalist id="article-categories">
                 {% for category in categories %}<option value="{{ category }}"></option>{% endfor %}
             </datalist>
@@ -268,9 +299,9 @@
                     </tbody>
                 </table>
             </div>
-        </form>
-        {% endif %}
     </main>
+    </form>
+    {% endif %}
     <script>
         function confirmDelete() {
             var boxes = document.querySelectorAll('input[name="selected"]:checked');
@@ -286,6 +317,10 @@
             }
             var el = event.target;
             if (!el || el.tagName !== "INPUT") {
+                return;
+            }
+            // Family switch lives in the panel but submits its own form.
+            if (el.form && el.form.id !== "editor-form") {
                 return;
             }
             var inputType = (el.getAttribute("type") || "text").toLowerCase();
@@ -335,8 +370,25 @@
                 wrap.style.setProperty("--freeze-select-width", width + "px");
             }
         }
-        pinFrozenColumns();
-        window.addEventListener("resize", pinFrozenColumns);
+        function pinEditorChrome() {
+            pinFrozenColumns();
+            var panel = document.querySelector(".top-panel");
+            if (!panel) {
+                return;
+            }
+            var height = Math.ceil(panel.getBoundingClientRect().height);
+            if (height > 0) {
+                document.documentElement.style.setProperty("--top-panel-height", height + "px");
+            }
+        }
+        pinEditorChrome();
+        window.addEventListener("resize", pinEditorChrome);
+        if (typeof ResizeObserver === "function") {
+            var topPanel = document.querySelector(".top-panel");
+            if (topPanel) {
+                new ResizeObserver(pinEditorChrome).observe(topPanel);
+            }
+        }
 
         var saveButton = document.getElementById("save-button");
         if (form && saveButton) {
