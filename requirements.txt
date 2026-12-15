@@ -168,7 +168,7 @@ tzdata==2026.5
     #   pandas
     #   psycopg
     #   python-dateutil
-urllib3==2.8.0
+urllib3==2.8.1
     # via requests
 uvicorn==0.54.0
     # via streamlit
