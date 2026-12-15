@@ -31,10 +31,9 @@
             color: var(--ink);
             background: var(--paper);
         }
-        /* Notes, flashes, and action buttons stay on screen while the grid scrolls.
+        /* Title, flashes, and action buttons stay on screen while the grid scrolls.
            The template only defines a light palette (color-scheme: light). The
-           panel uses the same opaque --panel surface as the header and the grid,
-           so a later theme that redefines the variables stays covered. */
+           panel uses the same opaque --panel surface as the header and the grid. */
         .top-panel {
             position: sticky;
             top: 0;
@@ -49,8 +48,50 @@
         .top-panel .toolbar { margin: 0.75rem 0 0; }
         h1 { margin: 0 0 0.25rem; font-size: 1.45rem; }
         p { margin: 0.35rem 0; }
-        .meta, .help { color: var(--muted); }
-        .help { max-width: 68rem; }
+        .meta { color: var(--muted); }
+        .help-dialog {
+            color: var(--ink);
+            background-color: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 0;
+            margin: auto;
+            width: min(42rem, calc(100vw - 2rem));
+            max-height: 80vh;
+            overflow: hidden;
+            box-shadow: 0 12px 32px -16px var(--freeze-edge);
+        }
+        .help-dialog[open] {
+            display: flex;
+            flex-direction: column;
+        }
+        .help-dialog::backdrop {
+            background: rgba(31, 41, 51, 0.45);
+        }
+        .help-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 0.7rem 0.85rem 0.7rem 1.1rem;
+            border-bottom: 1px solid var(--line);
+            background-color: var(--panel);
+        }
+        .help-bar h2 { margin: 0; font-size: 1.15rem; }
+        .help-close {
+            border: 0;
+            background: transparent;
+            color: var(--ink);
+            font-size: 1.4rem;
+            line-height: 1;
+            padding: 0.1rem 0.45rem;
+        }
+        .help-body {
+            overflow: auto;
+            padding: 0.85rem 1.25rem 1.1rem;
+        }
+        .help-body ul { margin: 0.25rem 0 0.55rem; padding-left: 1.2rem; }
+        .help-body li { margin: 0.3rem 0; }
         .toolbar {
             display: flex;
             flex-wrap: wrap;
@@ -218,26 +259,6 @@
             </div>
         {% endif %}
         <p class="meta">Table <code>{{ table_name }}</code> · {{ db_target }} · {{ row_count }} row(s) on this page</p>
-        <p class="help">
-            Edit the cells, check the rows to write, then choose Save Changes.
-            Pressing Enter in a cell does not save. Enter in <code>content</code> still starts a new line.
-            Add Record stays on this page and checks the new row, so Save Changes inserts it unless you uncheck it.
-            Delete asks for confirmation, then marks those rows to be removed when you save.
-            Staged deletions are written on Save Changes even when no row is checked.
-            Unchecked rows are not written, even if their cells were edited.
-            A successful save reloads this family from PostgreSQL, so edits you left unchecked leave this page.
-            Refresh does that reload without writing.
-            {% if family_id is not none %}<code>family_id</code> stays on {{ family_id }}.{% else %}Open a family to edit its articles.{% endif %}
-            Changing a cell other than <code>updated_at</code> stamps <code>updated_at</code>.
-            Saving an existing row stores the database clock in <code>updated_at</code>.
-        </p>
-        <p class="help">
-            Categories:
-            {% for category in categories %}<code>{{ category }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
-            <code>is_censored</code>:
-            {% for name, value in states %}<code>{{ name }}={{ value }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
-            Any integer the column accepts can be saved.
-        </p>
     </header>
         {% with flashes = get_flashed_messages(with_categories=true) %}
             {% for category, message in flashes %}
@@ -256,10 +277,48 @@
                 <button type="submit" name="action" value="add">Add Record</button>
                 <button type="submit" name="action" value="delete" class="danger" onclick="return confirmDelete()">Delete</button>
                 <button type="submit" name="action" value="refresh">Refresh</button>
+                <button type="button" id="help-button">Help</button>
                 <span id="dirty-flag" class="dirty"{% if not dirty %} hidden{% endif %}>Unsaved changes</span>
+            </div>
+        {% else %}
+            <div class="toolbar">
+                <button type="button" id="help-button">Help</button>
             </div>
         {% endif %}
     </div>
+    <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-title">
+        <div class="help-bar">
+            <h2 id="help-title">Help</h2>
+            <button type="button" class="help-close" id="help-close" aria-label="Close">×</button>
+        </div>
+        <div class="help-body">
+            <ul>
+                <li>Edit the cells, check the rows to write, then choose Save Changes.</li>
+                <li>Pressing Enter in a cell does not save.</li>
+                <li>Enter in <code>content</code> still starts a new line.</li>
+                <li>Add Record stays on this page and checks the new row, so Save Changes inserts it unless you uncheck it.</li>
+                <li>Delete asks for confirmation, then marks those rows to be removed when you save.</li>
+                <li>Staged deletions are written on Save Changes even when no row is checked.</li>
+                <li>Unchecked rows are not written, even if their cells were edited.</li>
+                <li>A successful save reloads this family from PostgreSQL, so edits you left unchecked leave this page.</li>
+                <li>Refresh does that reload without writing.</li>
+                <li>{% if family_id is not none %}<code>family_id</code> stays on {{ family_id }}.{% else %}Open a family to edit its articles.{% endif %}</li>
+                <li>Changing a cell other than <code>updated_at</code> stamps <code>updated_at</code>.</li>
+                <li>Saving an existing row stores the database clock in <code>updated_at</code>.</li>
+                <li>Categories:
+                    <ul>
+                        {% for category in categories %}<li><code>{{ category }}</code></li>{% endfor %}
+                    </ul>
+                </li>
+                <li><code>is_censored</code>:
+                    <ul>
+                        {% for name, value in states %}<li><code>{{ name }}={{ value }}</code></li>{% endfor %}
+                    </ul>
+                </li>
+                <li>Any integer the column accepts can be saved.</li>
+            </ul>
+        </div>
+    </dialog>
     {% if family_id is not none %}
     <main>
             <datalist id="article-categories">
@@ -380,6 +439,21 @@
             if (height > 0) {
                 document.documentElement.style.setProperty("--top-panel-height", height + "px");
             }
+        }
+        var helpDialog = document.getElementById("help-dialog");
+        var helpButton = document.getElementById("help-button");
+        if (helpDialog && helpButton) {
+            helpButton.addEventListener("click", function () {
+                helpDialog.showModal();
+            });
+            document.getElementById("help-close").addEventListener("click", function () {
+                helpDialog.close();
+            });
+            helpDialog.addEventListener("click", function (event) {
+                if (event.target === helpDialog) {
+                    helpDialog.close();
+                }
+            });
         }
         pinEditorChrome();
         window.addEventListener("resize", pinEditorChrome);
