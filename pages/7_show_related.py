@@ -69,7 +69,12 @@ def get_relationship_data(member_id: int, relations: List[str]) -> Dict[str, Any
                 partner_id = rel['member_id']
                 # Reverse the relation for display (e.g., "spouse" remains the same, but "parent" becomes "child")
                 relation_type = get_inverse_relation(rel['relation'])
-            if relation_type not in relations:
+            
+            # Check if this relation matches the filter
+            # The filter is bidirectional: if user selects "child", we should show relations where
+            # the computed relation_type is "child" OR the inverse of relation_type is "child" (i.e., "parent")
+            inverse_relation = get_inverse_relation(relation_type)
+            if relation_type not in relations and inverse_relation not in relations:
                 continue
 
             # Get partner details
@@ -84,6 +89,41 @@ def get_relationship_data(member_id: int, relations: List[str]) -> Dict[str, Any
                     'join_date': rel.get('join_date', ''),
                     'end_date': rel.get('end_date', '')
                 })
+        
+        # Also query the members table for direct parent-child relationships
+        # when "child" relation type is selected
+        child_relation_types = [dbm.Relation_Type['child'], 'child']
+        if any(rel in relations for rel in child_relation_types):
+            children = dbm.get_children(member_id)
+            for child in children:
+                # Check if this child is already in family_members (from relations table)
+                # If not, add them with the child's birth date as join_date
+                child_id = child['id']
+                already_exists = any(fm['id'] == child_id for fm in family_members)
+                
+                if not already_exists:
+                    # Determine if the center member is father or mother
+                    if child.get('dad_id') == member_id:
+                        # Center is father, relation is child
+                        relation_type = dbm.Relation_Type['child']
+                    elif child.get('mom_id') == member_id:
+                        # Center is mother, relation is child
+                        relation_type = dbm.Relation_Type['child']
+                    else:
+                        continue
+                    
+                    # Use child's birth date as the join_date (relation start date)
+                    join_date = child.get('born', '')
+                    
+                    family_members.append({
+                        'id': child_id,
+                        'name': child.get('name', 'Unknown'),
+                        'gen_order': child.get('gen_order'),
+                        'relation': relation_type,
+                        'relation_id': '',  # No relation_id since this is from members table
+                        'join_date': join_date,
+                        'end_date': ''
+                    })
         
         return {
             'center': center,
@@ -106,17 +146,32 @@ def get_inverse_relation(relation_type: str) -> str:
     Returns:
         The inverse relation type (e.g., 'child' for 'parent', 'spouse' for 'spouse')
     """
+    # Build a comprehensive mapping for all relation types
     relation_map = {
+        # Short forms
         'parent': dbm.Relation_Type['child'],
         'child': dbm.Relation_Type['parent'],
-        'parent adopted within family': dbm.Relation_Type['child ai'],
-        'child adopted within family': dbm.Relation_Type['parent ai'],
-        'parent adopted from another family': dbm.Relation_Type['child ao'],
-        'child adopted from another family': dbm.Relation_Type['parent ao'],
-        'parent step': dbm.Relation_Type['child step'],
-        'child step': dbm.Relation_Type['parent step']
+        # Full forms from dbm.Relation_Type
+        dbm.Relation_Type['parent']: dbm.Relation_Type['child'],
+        dbm.Relation_Type['child']: dbm.Relation_Type['parent'],
+        dbm.Relation_Type['parent ai']: dbm.Relation_Type['child ai'],
+        dbm.Relation_Type['child ai']: dbm.Relation_Type['parent ai'],
+        dbm.Relation_Type['parent ao']: dbm.Relation_Type['child ao'],
+        dbm.Relation_Type['child ao']: dbm.Relation_Type['parent ao'],
+        dbm.Relation_Type['parent step']: dbm.Relation_Type['child step'],
+        dbm.Relation_Type['child step']: dbm.Relation_Type['parent step'],
+        # Spouse relations (self-inverse)
+        dbm.Relation_Type['spouse']: dbm.Relation_Type['spouse'],
+        dbm.Relation_Type['spouse cu']: dbm.Relation_Type['spouse cu'],
+        dbm.Relation_Type['spouse divorced']: dbm.Relation_Type['spouse divorced'],
+        dbm.Relation_Type['spouse dp']: dbm.Relation_Type['spouse dp'],
+        dbm.Relation_Type['spouse separated']: dbm.Relation_Type['spouse separated'],
+        # Sibling (self-inverse)
+        dbm.Relation_Type['sibling']: dbm.Relation_Type['sibling'],
+        # Other (self-inverse)
+        dbm.Relation_Type['other']: dbm.Relation_Type['other'],
     }
-    relation = relation_map.get(relation_type.lower(), relation_type)
+    relation = relation_map.get(relation_type, relation_type)
     return relation
 
 def relation_row_offset(relation_type: str) -> int:
