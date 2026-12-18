@@ -601,6 +601,12 @@ def add_security_headers(response):
     return seo.apply_public_security_headers(response, request)
 
 
+@app.after_request
+def keep_mailto_links_unobfuscated(response):
+    """Wrap mailto: links so Cloudflare does not rewrite them."""
+    return seo.protect_mailto_links(response)
+
+
 def _published_on():
     """Calendar date in the configured timezone, shared by the page and the email."""
     from datetime import datetime

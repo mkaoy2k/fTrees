@@ -90,8 +90,9 @@ class SeoPureTests(unittest.TestCase):
             self.assertIn(f"Sitemap: {JOURNAL}/sitemap.xml", robots)
             self.assertEqual(
                 seo.editor_robots_txt(),
-                "User-agent: *\nAllow: /login\nDisallow: /\n",
+                "User-agent: *\nAllow: /\n",
             )
+            self.assertNotIn("Disallow", seo.editor_robots_txt())
             body = seo.sitemap_xml(seo.public_sitemap_entries([
                 {"id": 4, "updated_at": "2026-12-01 10:00:00", "title": "Picnic"},
                 {"id": "nope"},
@@ -221,6 +222,47 @@ class SeoPureTests(unittest.TestCase):
         self.assertIn("sitemap.xml", readme)
         self.assertIn("Google Search Console", readme)
         self.assertIn("showSidebarNavigation", readme)
+
+
+class MailtoEmailOffTests(unittest.TestCase):
+    """mailto: links are wrapped so Cloudflare does not rewrite them."""
+
+    LINK = '<a href="mailto:mkaoy2k@example.com" target="_blank" rel="noopener noreferrer">Michael Kao</a>'
+
+    def test_wraps_mailto_anchor_and_keeps_surrounding_html(self):
+        source = "<p>Created by " + self.LINK + "</p>\n"
+        wrapped = seo.wrap_mailto_links(source)
+        self.assertEqual(
+            wrapped,
+            "<p>Created by <!--email_off-->" + self.LINK + "<!--/email_off--></p>\n",
+        )
+        self.assertIn('href="mailto:mkaoy2k@example.com"', wrapped)
+
+    def test_wrapping_is_idempotent(self):
+        once = seo.wrap_mailto_links("<p>" + self.LINK + "</p>")
+        self.assertEqual(seo.wrap_mailto_links(once), once)
+        self.assertEqual(once.count("<!--email_off-->"), 1)
+        region = "<div><!--email_off--><p>" + self.LINK + "</p><!--/email_off--></div>"
+        self.assertEqual(seo.wrap_mailto_links(region), region)
+
+    def test_single_quotes_case_and_other_links(self):
+        single = "<A HREF='mailto:a@example.com'>mail</A>"
+        self.assertEqual(
+            seo.wrap_mailto_links(single),
+            "<!--email_off-->" + single + "<!--/email_off-->",
+        )
+        other = '<p><a href="https://example.com">site</a> plain@example.com</p>'
+        self.assertEqual(seo.wrap_mailto_links(other), other)
+        two = self.LINK + " and " + single
+        self.assertEqual(seo.wrap_mailto_links(two).count("<!--email_off-->"), 2)
+        self.assertEqual(seo.wrap_mailto_links(None), "")
+
+    def test_response_helper_skips_non_html(self):
+        with ops_svr.app.test_request_context("/"):
+            plain = ops_svr.app.response_class(self.LINK, mimetype="text/plain")
+            self.assertEqual(seo.protect_mailto_links(plain).get_data(as_text=True), self.LINK)
+            page = ops_svr.app.response_class(self.LINK, mimetype="text/html")
+            self.assertIn("<!--email_off-->" + self.LINK, seo.protect_mailto_links(page).get_data(as_text=True))
 
 
 class JournalSeoTests(IsolatedSchema, unittest.TestCase):
@@ -733,6 +775,72 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         self.assertEqual(solo.count('rel="alternate"'), 2)
         self.assertIn("Your Language", solo)
         self.assertNotIn("您的語言", solo)
+
+
+    def assert_mailto_links_wrapped(self, page):
+        links = re.findall(r"<a\b[^>]*mailto:[^>]*>.*?</a>", page, re.IGNORECASE | re.DOTALL)
+        self.assertTrue(links, "expected at least one mailto: link")
+        for link in links:
+            self.assertIn("<!--email_off-->" + link + "<!--/email_off-->", page)
+        self.assertEqual(page.count("<!--email_off-->"), len(links))
+        self.assertEqual(page.count("<!--/email_off-->"), len(links))
+
+    def test_template_mailto_links_are_wrapped_for_cloudflare(self):
+        client = ops_svr.app.test_client()
+        for path in ("/contact", "/privacy", "/terms"):
+            with self.subTest(path=path):
+                response = client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assert_mailto_links_wrapped(response.get_data(as_text=True))
+
+    def test_article_mailto_links_from_the_database_are_wrapped(self):
+        link = (
+            '<a href="mailto:mkaoy2k@example.com" target="_blank" '
+            'rel="noopener noreferrer">Michael Kao</a>'
+        )
+        article_id = dbm.add_or_update_article({
+            "title": "Created by",
+            "content": "<p>Created by " + link + "</p>",
+            "category": "About",
+            "author": "Tester",
+            "source": "Letter",
+            "l10n": "US",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=1)
+        self.assertIsNotNone(article_id)
+        client = ops_svr.app.test_client()
+        with client.session_transaction() as sess:
+            sess["current_lang"] = "US"
+        article = client.get(f"/article/{article_id}")
+        self.assertEqual(article.status_code, 200)
+        page = article.get_data(as_text=True)
+        self.assertIn("<p>Created by <!--email_off-->" + link + "<!--/email_off--></p>", page)
+        self.assert_mailto_links_wrapped(page)
+
+        stored = dbm.get_article_byId(article_id, family_id=1)
+        self.assertIsNotNone(stored)
+        self.assertIn(link, stored["content"])
+        self.assertNotIn("email_off", stored["content"])
+
+        story_id = dbm.add_or_update_article({
+            "title": "Story credit",
+            "content": "<p>Created by " + link + "</p>",
+            "category": "Story",
+            "author": "Tester",
+            "source": "Letter",
+            "l10n": "US",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=1)
+        self.assertIsNotNone(story_id)
+        ops_svr.init_globals()
+        home = client.get("/")
+        self.assertEqual(home.status_code, 200)
+        home_page = home.get_data(as_text=True)
+        self.assertIn("Story credit", home_page)
+        self.assert_mailto_links_wrapped(home_page)
+
+        robots = client.get("/robots.txt")
+        self.assertNotIn("email_off", robots.get_data(as_text=True))
 
 
 def _session_cookie_secure(response):
