@@ -219,12 +219,15 @@ def robots_txt(sitemap_url):
 
 
 def editor_robots_txt():
-    """Crawlers may read the editor login page and nothing else.
+    """Crawlers may read the editor site, including `/`.
 
     :func:`robots_txt` is the journal file (the site is allowed, and it
-    names a sitemap). The editor is an admin tool, so that file does not fit.
+    names a sitemap). The editor does not publish a sitemap. An anonymous
+    request for `/` redirects to `/login`, and the signed-in editor page
+    carries `<meta name="robots" content="noindex">`, so admin content
+    stays out of search results.
     """
-    return "User-agent: *\nAllow: /login\nDisallow: /\n"
+    return "User-agent: *\nAllow: /\n"
 
 
 def sitemap_xml(entries):
@@ -431,3 +434,59 @@ def defer_embeds(value, play_label="Play video"):
         return f"<iframe loading=\"lazy\" {raw_attrs}></iframe>"
 
     return _IFRAME.sub(replacer, text)
+
+
+# An <a> element whose href is a mailto: link.
+_MAILTO_ANCHOR = re.compile(
+    r"""<a\b(?:[^>"']|"[^"]*"|'[^']*')*?\bhref\s*=\s*(?:"\s*mailto:[^"]*"|'\s*mailto:[^']*'|mailto:[^\s>]*)"""
+    r"""(?:[^>"']|"[^"]*"|'[^']*')*>.*?</a\s*>""",
+    re.IGNORECASE | re.DOTALL,
+)
+_EMAIL_OFF_OPEN = "<!--email_off-->"
+_EMAIL_OFF_CLOSE = "<!--/email_off-->"
+_EMAIL_OFF_REGION = re.compile(
+    re.escape(_EMAIL_OFF_OPEN) + r".*?" + re.escape(_EMAIL_OFF_CLOSE),
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def wrap_mailto_links(markup):
+    """Put Cloudflare's email_off comments around every mailto: link.
+
+    Cloudflare Email Obfuscation rewrites mailto: links into
+    /cdn-cgi/l/email-protection#... URLs, which crawlers then request and
+    report as 404. A link between the email_off comments is left as written.
+    Links already inside such a region are not wrapped again, so applying
+    this twice changes nothing. The link and the surrounding HTML are
+    otherwise unchanged.
+    """
+    if markup is None:
+        return ""
+    text = str(markup)
+    if "mailto:" not in text.lower():
+        return text
+    protected = [(m.start(), m.end()) for m in _EMAIL_OFF_REGION.finditer(text)]
+
+    def replacer(match):
+        if any(start <= match.start() < end for start, end in protected):
+            return match.group(0)
+        return _EMAIL_OFF_OPEN + match.group(0) + _EMAIL_OFF_CLOSE
+
+    return _MAILTO_ANCHOR.sub(replacer, text)
+
+
+def protect_mailto_links(response):
+    """Apply wrap_mailto_links to an HTML response body.
+
+    Static files, redirects without a body, and non-HTML responses are left
+    alone.
+    """
+    if getattr(response, "direct_passthrough", False):
+        return response
+    if (response.mimetype or "").lower() not in ("text/html", "application/xhtml+xml"):
+        return response
+    body = response.get_data(as_text=True)
+    wrapped = wrap_mailto_links(body)
+    if wrapped != body:
+        response.set_data(wrapped)
+    return response
