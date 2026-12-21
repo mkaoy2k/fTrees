@@ -19,7 +19,40 @@ def show_user_error(message, exc=None, *, warn=False):
     else:
         st.error(message)
 
-def log_activity(user_id, action):
+def parse_activity_log_line(line):
+    """Parse one activity-log line.
+
+    Old files use ``timestamp,email,action``. New files add the calling
+    server URL as a fourth field. A missing caller is returned as ``""``.
+    Malformed lines return ``None``.
+    """
+    if not isinstance(line, str):
+        return None
+    text = line.strip()
+    if not text:
+        return None
+    parts = text.split(",", 3)
+    if len(parts) < 3:
+        return None
+    timestamp = parts[0].strip()
+    user_id = parts[1].strip()
+    action = parts[2].strip()
+    caller = parts[3].strip() if len(parts) > 3 else ""
+    if not timestamp or not user_id or not action:
+        return None
+    try:
+        datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return {
+        "timestamp": timestamp,
+        "user_id": user_id,
+        "action": action,
+        "caller": caller,
+    }
+
+
+def log_activity(user_id, action, caller=None):
     """
     記錄使用者活動到月誌檔案
     
@@ -29,6 +62,8 @@ def log_activity(user_id, action):
     Args:
         user_id (str): 使用者ID
         action (str): 活動類型，應為 'login' 或 'logout'
+        caller (str, optional): 呼叫端伺服器的公開 URL。省略時寫入空字串，
+            舊的兩參數呼叫仍可使用。
         
     Returns:
         None
@@ -37,13 +72,16 @@ def log_activity(user_id, action):
         Exception: 當日誌寫入發生錯誤時拋出，但會被函數內部捕獲並記錄
         
     Example:
-        >>> log_activity('user123', 'login')
-        # 會在 data/01.log 中新增一筆記錄：2025-12-06 10:41:00,user123,login
+        >>> log_activity('user123', 'login', 'https://www.ftrees.app')
+        # 會在 data/01.log 中新增一筆記錄：
+        # 2025-12-06 10:41:00,user123,login,https://www.ftrees.app
         
     Note:
         - 日誌檔案會自動建立在 data/ 目錄下
         - 每個月會建立一個新的日誌檔案（如：01.log, 02.log）
         - 系統會自動清理一年前的舊記錄
+        - 新記錄格式為 timestamp,email,action,caller
+        - 清理時同時保留舊的三欄記錄與新的四欄記錄
     """
     try:
         # Create data directory if it doesn't exist
@@ -64,24 +102,29 @@ def log_activity(user_id, action):
             # Read existing log file and filter out old entries
             with open(log_file, 'r', encoding='utf-8') as f:
                 for line in f:
-                    try:
-                        # Parse date from log entry (first part before comma)
-                        log_date_str = line.split(',')[0].strip()
-                        log_date = datetime.strptime(log_date_str, '%Y-%m-%d %H:%M:%S')
-                        if log_date >= one_year_ago:
-                            cleaned_lines.append(line)
-                    except (IndexError, ValueError):
+                    parsed = parse_activity_log_line(line)
+                    if parsed is None:
                         # Skip malformed lines
                         continue
+                    try:
+                        log_date = datetime.strptime(
+                            parsed["timestamp"], '%Y-%m-%d %H:%M:%S'
+                        )
+                    except ValueError:
+                        continue
+                    if log_date >= one_year_ago:
+                        cleaned_lines.append(line if line.endswith("\n") else line + "\n")
             
             # Write cleaned entries back to the file
             with open(log_file, 'w', encoding='utf-8') as f:
                 f.writelines(cleaned_lines)
         
-        # Add new log entry
+        # Add new log entry. Caller is the public URL of the server that
+        # recorded the login or logout (FT_SVR or ART_HTTP_URL).
         timestamp = now.strftime('%Y-%m-%d %H:%M:%S')
+        caller_text = "" if caller is None else str(caller).strip()
         with open(log_file, 'a', encoding='utf-8') as f:
-            f.write(f"{timestamp},{user_id},{action}\n")
+            f.write(f"{timestamp},{user_id},{action},{caller_text}\n")
             
     except Exception as e:
         # Log the error but don't crash the application

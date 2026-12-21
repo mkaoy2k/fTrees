@@ -40,6 +40,7 @@ from flask_wtf.csrf import CSRFError, CSRFProtect
 
 import auth_utils as au
 from public_urls import editor_public_url, portal_url
+import funcUtils as fu
 import seo
 import db_utils as dbm
 from db_connection import (
@@ -926,6 +927,37 @@ def current_identity():
     return identity
 
 
+def _session_email(stored):
+    """Email stored on the editor session, or ``None`` when it is missing."""
+    if not isinstance(stored, dict):
+        return None
+    email = stored.get("email")
+    if isinstance(email, str) and email.strip():
+        return email.strip()
+    return None
+
+
+def _logout_email():
+    """Admin email to record on logout.
+
+    Prefer the live identity. If the session is already partial or the
+    account lookup fails, fall back to the email still stored on
+    ``art_user``. A missing session returns ``None`` so logout can still
+    clear cookies and redirect.
+    """
+    stored = session.get("art_user")
+    email = _session_email(stored)
+    try:
+        identity = current_identity()
+    except Exception:
+        identity = None
+    if identity:
+        live = identity.get("email")
+        if isinstance(live, str) and live.strip():
+            return live.strip()
+    return email
+
+
 def _identity_from_session():
     stored = session.get("art_user")
     if not isinstance(stored, dict):
@@ -1277,6 +1309,7 @@ def create_app(family_id=None, table_name=None):
                 session["art_user"] = identity
                 if identity["role"] == dbm.User_State["p_admin"] and stored_editor_family() is not None:
                     session["editor_family"] = stored_editor_family()
+                fu.log_activity(identity.get("email") or email, "login", editor_public_url())
                 return redirect(url_for("index"))
         body = render_template("art_batch_login.html", messages=messages)
         response = app.response_class(body, status=200, mimetype="text/html")
@@ -1285,6 +1318,9 @@ def create_app(family_id=None, table_name=None):
 
     @app.post("/logout")
     def logout():
+        email = _logout_email()
+        if email:
+            fu.log_activity(email, "logout", editor_public_url())
         session.clear()
         g.art_identity = None
         return redirect(url_for("login"))

@@ -42,7 +42,7 @@ from ops_dbMgmt import (
     remove_column_if_exists,
 )
 import context_utils as cu
-from public_urls import password_reset_base_url
+from public_urls import password_reset_base_url, portal_url
 from portal_meta import forgot_password_requested, portal_page_title, portal_sidebar_state
 
 # Load environment variables
@@ -504,7 +504,7 @@ def show_login_page():
                     st.session_state.user_email = email
                     st.session_state.user_state = dbm.User_State['p_admin']
                     st.session_state.login_error = None
-                    fu.log_activity(email, 'login')
+                    fu.log_activity(email, 'login', portal_url())
                     st.rerun()
                 elif au.verify_fadmin(email, password):
                     au.clear_auth_attempts(email, "login")
@@ -512,7 +512,7 @@ def show_login_page():
                     st.session_state.user_email = email
                     st.session_state.user_state = dbm.User_State['f_admin']
                     st.session_state.login_error = None
-                    fu.log_activity(email, 'login')
+                    fu.log_activity(email, 'login', portal_url())
                     st.rerun()
                 elif au.verify_fmember(email, password):
                     au.clear_auth_attempts(email, "login")
@@ -520,7 +520,7 @@ def show_login_page():
                     st.session_state.user_email = email
                     st.session_state.user_state = dbm.User_State['f_member']
                     st.session_state.login_error = None
-                    fu.log_activity(email, 'login')
+                    fu.log_activity(email, 'login', portal_url())
                     st.rerun()
                 else:
                     au.record_auth_attempt(email, "login")

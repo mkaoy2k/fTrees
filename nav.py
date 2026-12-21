@@ -10,6 +10,7 @@ import streamlit as st
 
 import db_utils as dbm
 import funcUtils as fu
+from public_urls import portal_url
 
 _ALL = (
     dbm.User_State["p_admin"],
@@ -145,7 +146,7 @@ def render_sidebar():
         ):
             email = st.session_state.get("user_email")
             if email:
-                fu.log_activity(email, "logout")
+                fu.log_activity(email, "logout", portal_url())
             st.session_state.authenticated = False
             st.session_state.user_email = None
             st.rerun()
