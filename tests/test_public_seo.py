@@ -513,10 +513,15 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
             self.assertIn('rel="prev"', second)
             self.assertIn('href="/articles?page=3"', second)
 
-            clamped = client.get("/articles?page=9").get_data(as_text=True)
-            self.assertIn(f'rel="canonical" href="{JOURNAL}/articles?page=3"', clamped)
-            self.assertIn(f'href="/article/{older_id}"', clamped)
-            self.assertIn(f'href="/article/{event_id}"', clamped)
+            clamped = client.get("/articles?page=9")
+            self.assertEqual(clamped.status_code, 301)
+            self.assertTrue(clamped.headers["Location"].endswith("/articles?page=3"))
+            last = client.get("/articles?page=9", follow_redirects=True)
+            last_page = last.get_data(as_text=True)
+            self.assertEqual(last.status_code, 200)
+            self.assertIn(f'rel="canonical" href="{JOURNAL}/articles?page=3"', last_page)
+            self.assertIn(f'href="/article/{older_id}"', last_page)
+            self.assertIn(f'href="/article/{event_id}"', last_page)
 
             stories = client.get("/articles?category=Story").get_data(as_text=True)
             self.assertIn(f'rel="canonical" href="{JOURNAL}/articles?category=Story"', stories)
@@ -583,6 +588,206 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
             back = client.get(f"/article/{zh_id}").get_data(as_text=True)
             self.assertIn(">所有文章</a>", back)
             self.assertIn("下一篇: Newest picnic", back)
+        finally:
+            ops_svr.ARTICLES_PER_PAGE = saved_page_size
+
+    def _in_language(self, page):
+        match = re.search(
+            r'<script type="application/ld\+json">(.*?)</script>',
+            page,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        graph = json.loads(match.group(1))["@graph"]
+        website = next(node for node in graph if node.get("@type") == "WebSite" or node.get("@type") == ["WebSite", "Organization"])
+        return website["inLanguage"]
+
+    def test_article_nav_has_a_unique_landmark_label(self):
+        article_id = dbm.add_or_update_article({
+            "title": "Picnic film",
+            "content": "Watch the picnic",
+            "category": "News",
+            "author": "Ada",
+            "source": "Letter",
+            "l10n": "US",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=1)
+        ops_svr.init_globals()
+        client = ops_svr.app.test_client()
+        with client.session_transaction() as sess:
+            sess["current_lang"] = "US"
+        page = client.get(f"/article/{article_id}").get_data(as_text=True)
+        self.assertIn('<nav class="article-nav"', page)
+        self.assertIn('aria-label="Article navigation"', page)
+        self.assertEqual(page.count('aria-label="Article navigation"'), 1)
+        nav = re.search(r'<nav class="navbar\b[^>]*>', page)
+        self.assertIsNotNone(nav)
+        self.assertNotIn("aria-label=", nav.group(0))
+        markup = (ROOT / "templates" / "article.html").read_text(encoding="utf-8")
+        self.assertIn('aria-label="{{ articles_nav or \'Article navigation\' }}"', markup)
+
+        zh_client = ops_svr.app.test_client()
+        with zh_client.session_transaction() as sess:
+            sess["current_lang"] = "繁中"
+        traditional = zh_client.get(f"/article/{article_id}").get_data(as_text=True)
+        self.assertIn('aria-label="Article navigation"', traditional)
+
+    def test_articles_lang_filter_sets_crawler_language(self):
+        dbm.add_or_update_article({
+            "title": "繁中標題",
+            "content": "傳統中文摘要",
+            "category": "News",
+            "author": "Ada",
+            "source": "Letter",
+            "l10n": "繁中",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=1)
+        dbm.add_or_update_article({
+            "title": "Newest picnic",
+            "content": "Hello family picnic",
+            "category": "News",
+            "author": "Ada",
+            "source": "Letter",
+            "l10n": "US",
+            "is_censored": dbm.Article_State["approved"],
+        }, family_id=1)
+        ops_svr.init_globals()
+        client = ops_svr.app.test_client()
+        with client.session_transaction() as sess:
+            sess["current_lang"] = "US"
+
+        unfiltered = client.get("/articles").get_data(as_text=True)
+        self.assertIn('<html lang="en">', unfiltered)
+        self.assertIn('property="og:locale" content="en_US"', unfiltered)
+        self.assertEqual(self._in_language(unfiltered), "en")
+        self.assertIn("Your Language", unfiltered)
+
+        filtered = client.get("/articles?lang=繁中").get_data(as_text=True)
+        self.assertIn('<html lang="zh-Hant">', filtered)
+        self.assertIn('property="og:locale" content="zh_TW"', filtered)
+        self.assertEqual(self._in_language(filtered), "zh-Hant")
+        self.assertIn("Your Language", filtered)
+        self.assertNotIn("您的語言", filtered)
+        self.assertIn("繁中標題", filtered)
+        self.assertNotIn("Newest picnic", filtered)
+
+        alias = client.get("/articles?lang=zh-Hant").get_data(as_text=True)
+        self.assertIn('<html lang="zh-Hant">', alias)
+        self.assertIn('property="og:locale" content="zh_TW"', alias)
+        self.assertEqual(self._in_language(alias), "zh-Hant")
+
+        english = client.get("/articles?lang=us").get_data(as_text=True)
+        self.assertIn('<html lang="en">', english)
+        self.assertIn('property="og:locale" content="en_US"', english)
+        self.assertEqual(self._in_language(english), "en")
+
+        ignored = client.get("/articles?lang=no-such").get_data(as_text=True)
+        self.assertIn('<html lang="en">', ignored)
+        self.assertIn('property="og:locale" content="en_US"', ignored)
+        self.assertEqual(self._in_language(ignored), "en")
+
+        zh_client = ops_svr.app.test_client()
+        with zh_client.session_transaction() as sess:
+            sess["current_lang"] = "繁中"
+        visitor = zh_client.get("/articles").get_data(as_text=True)
+        self.assertIn('<html lang="zh-Hant">', visitor)
+        self.assertIn('property="og:locale" content="zh_TW"', visitor)
+        self.assertEqual(self._in_language(visitor), "zh-Hant")
+        self.assertIn("您的語言", visitor)
+
+        switched = zh_client.get("/articles?lang=US").get_data(as_text=True)
+        self.assertIn('<html lang="en">', switched)
+        self.assertIn('property="og:locale" content="en_US"', switched)
+        self.assertEqual(self._in_language(switched), "en")
+        self.assertIn("您的語言", switched)
+        self.assertNotIn("Your Language", switched)
+
+        home = client.get("/").get_data(as_text=True)
+        self.assertIn('<html lang="en">', home)
+        self.assertEqual(self._in_language(home), "en")
+
+    def test_articles_out_of_range_page_redirects(self):
+        from datetime import datetime, timedelta
+
+        now = datetime.now().replace(microsecond=0)
+
+        def add(title, hours, category="News", l10n="US"):
+            return dbm.add_or_update_article({
+                "title": title,
+                "content": title,
+                "category": category,
+                "author": "Ada",
+                "source": "Letter",
+                "l10n": l10n,
+                "updated_at": (now - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S"),
+                "is_censored": dbm.Article_State["approved"],
+            }, family_id=1)
+
+        add("Newest picnic", 1)
+        add("Middle bulletin", 2)
+        add("Older news", 3)
+        add("Town gathering", 4)
+        add("River story", 5, category="Story")
+        add("繁中標題", 0, l10n="繁中")
+        ops_svr.init_globals()
+        saved_page_size = ops_svr.ARTICLES_PER_PAGE
+        ops_svr.ARTICLES_PER_PAGE = 2
+        try:
+            client = ops_svr.app.test_client()
+            with client.session_transaction() as sess:
+                sess["current_lang"] = "US"
+
+            listing = client.get("/articles")
+            self.assertEqual(listing.status_code, 200)
+            self.assertIn("Page 1 of 3", listing.get_data(as_text=True))
+
+            last = client.get("/articles?page=3")
+            self.assertEqual(last.status_code, 200)
+            self.assertIn(
+                f'rel="canonical" href="{JOURNAL}/articles?page=3"',
+                last.get_data(as_text=True),
+            )
+
+            overflow = client.get("/articles?page=5")
+            self.assertEqual(overflow.status_code, 301)
+            self.assertTrue(overflow.headers["Location"].endswith("/articles?page=3"))
+
+            filtered = client.get("/articles?lang=US&category=news&page=9")
+            self.assertEqual(filtered.status_code, 301)
+            location = filtered.headers["Location"]
+            self.assertIn("lang=US", location)
+            self.assertIn("category=News", location)
+            self.assertIn("page=2", location)
+            self.assertNotIn("page=9", location)
+
+            stories = client.get("/articles?category=Story&page=4")
+            self.assertEqual(stories.status_code, 301)
+            self.assertTrue(stories.headers["Location"].endswith("/articles?category=Story"))
+            self.assertNotIn("page=", stories.headers["Location"])
+
+            traditional = client.get("/articles?lang=繁中&page=8")
+            self.assertEqual(traditional.status_code, 301)
+            self.assertIn("lang=", traditional.headers["Location"])
+            self.assertNotIn("page=", traditional.headers["Location"])
+
+            invalid = client.get("/articles?page=abc")
+            self.assertEqual(invalid.status_code, 200)
+            self.assertIn(
+                f'rel="canonical" href="{JOURNAL}/articles"',
+                invalid.get_data(as_text=True),
+            )
+            zero = client.get("/articles?page=0")
+            self.assertEqual(zero.status_code, 200)
+            self.assertIn(
+                f'rel="canonical" href="{JOURNAL}/articles"',
+                zero.get_data(as_text=True),
+            )
+            negative = client.get("/articles?page=-2")
+            self.assertEqual(negative.status_code, 200)
+            self.assertIn(
+                f'rel="canonical" href="{JOURNAL}/articles"',
+                negative.get_data(as_text=True),
+            )
         finally:
             ops_svr.ARTICLES_PER_PAGE = saved_page_size
 
