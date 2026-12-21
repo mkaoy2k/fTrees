@@ -7,7 +7,7 @@ import json
 import re
 from xml.sax.saxutils import escape
 
-from public_urls import journal_public_url
+from public_urls import editor_public_url, journal_public_url
 
 # Pages a crawler should read. Token and admin endpoints stay out.
 PUBLIC_PATHS = (
@@ -221,13 +221,35 @@ def robots_txt(sitemap_url):
 def editor_robots_txt():
     """Crawlers may read the editor site, including `/`.
 
-    :func:`robots_txt` is the journal file (the site is allowed, and it
-    names a sitemap). The editor does not publish a sitemap. An anonymous
-    request for `/` redirects to `/login`, and the signed-in editor page
-    carries `<meta name="robots" content="noindex">`, so admin content
-    stays out of search results.
+    :func:`robots_txt` is the journal file. The editor file also allows
+    the site and names the editor sitemap. An anonymous request for `/`
+    redirects to `/login`, and the signed-in editor page carries
+    `<meta name="robots" content="noindex">`, so admin content stays out
+    of search results.
     """
-    return "User-agent: *\nAllow: /\n"
+    sitemap_url = editor_public_url() + "/sitemap.xml"
+    return "User-agent: *\nAllow: /\nSitemap: " + sitemap_url + "\n"
+
+
+def editor_sitemap_entries():
+    """Public editor URLs. Anonymous `/` redirects to the login page."""
+    return [{"loc": editor_public_url() + "/login"}]
+
+
+def editor_login_json_ld(name, description, page_url, image=None):
+    """JSON-LD for the public article-editor login page."""
+    payload = {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": name,
+        "url": page_url,
+        "description": description,
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Any",
+    }
+    if image:
+        payload["image"] = image
+    return dump_json_ld(payload)
 
 
 def sitemap_xml(entries):
