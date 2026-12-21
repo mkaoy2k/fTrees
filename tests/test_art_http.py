@@ -10,7 +10,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,8 +24,10 @@ if str(ROOT) not in sys.path:
 
 import auth_utils as au
 import db_utils as dbm
+import funcUtils as fu
 import ops_artHttp
 from db_connection import config
+from public_urls import editor_public_url
 from tests.db_harness import IsolatedSchema
 
 PLATFORM_EMAIL = "platform@example.com"
@@ -991,6 +995,84 @@ class ArtHttpDatabaseTests(IsolatedSchema, unittest.TestCase):
         self._insert(title="Stay")
         self.assertEqual(self.client.post("/", data={"action": "delete"}).status_code, 401)
         self.assertEqual(self._rows(1)[0]["title"], "Stay")
+
+    def _activity_lines(self):
+        month = datetime.now().strftime("%m")
+        path = Path("data") / f"{month}.log"
+        if not path.exists():
+            return []
+        return path.read_text(encoding="utf-8").splitlines()
+
+    def test_admin_login_and_logout_log_the_editor_url(self):
+        previous = os.getcwd()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(lambda: os.chdir(previous))
+        os.chdir(tmp.name)
+        editor = "https://editor.test"
+        with patch.dict(os.environ, {"ART_HTTP_URL": editor}, clear=False):
+            client = self.app.test_client()
+            logged_in = self._login(client, PLATFORM_EMAIL, PLATFORM_PASSWORD)
+            self.assertEqual(logged_in.status_code, 302)
+            login_lines = [
+                fu.parse_activity_log_line(line) for line in self._activity_lines()
+            ]
+            self.assertEqual(len(login_lines), 1)
+            self.assertEqual(login_lines[0]["user_id"], PLATFORM_EMAIL)
+            self.assertEqual(login_lines[0]["action"], "login")
+            self.assertEqual(login_lines[0]["caller"], editor)
+            self.assertEqual(editor_public_url(), editor)
+            logged_out = client.post("/logout")
+            self.assertEqual(logged_out.status_code, 302)
+            self.assertIn("/login", logged_out.headers["Location"])
+            lines = [fu.parse_activity_log_line(line) for line in self._activity_lines()]
+            self.assertEqual(len(lines), 2)
+            self.assertEqual(lines[1]["user_id"], PLATFORM_EMAIL)
+            self.assertEqual(lines[1]["action"], "logout")
+            self.assertEqual(lines[1]["caller"], editor)
+
+    def test_failed_editor_login_does_not_log_activity(self):
+        previous = os.getcwd()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(lambda: os.chdir(previous))
+        os.chdir(tmp.name)
+        client = self.app.test_client()
+        denied = client.post("/login", data={"email": PLATFORM_EMAIL, "password": "nope"})
+        self.assertEqual(denied.status_code, 200)
+        self.assertEqual(self._activity_lines(), [])
+
+    def test_logout_without_a_session_still_redirects(self):
+        previous = os.getcwd()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(lambda: os.chdir(previous))
+        os.chdir(tmp.name)
+        client = self.app.test_client()
+        logged_out = client.post("/logout")
+        self.assertEqual(logged_out.status_code, 302)
+        self.assertIn("/login", logged_out.headers["Location"])
+        self.assertEqual(self._activity_lines(), [])
+
+    def test_logout_logs_email_from_a_partial_session(self):
+        previous = os.getcwd()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(lambda: os.chdir(previous))
+        os.chdir(tmp.name)
+        editor = "https://editor.test"
+        client = self.app.test_client()
+        with client.session_transaction() as stored:
+            stored["art_user"] = {"email": PLATFORM_EMAIL}
+        with patch.dict(os.environ, {"ART_HTTP_URL": editor}, clear=False):
+            logged_out = client.post("/logout")
+        self.assertEqual(logged_out.status_code, 302)
+        self.assertIn("/login", logged_out.headers["Location"])
+        lines = [fu.parse_activity_log_line(line) for line in self._activity_lines()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["user_id"], PLATFORM_EMAIL)
+        self.assertEqual(lines[0]["action"], "logout")
+        self.assertEqual(lines[0]["caller"], editor)
 
     def test_rate_limit_uses_the_shared_login_window(self):
         email = "limited@example.com"

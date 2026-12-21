@@ -367,6 +367,7 @@ fTrees/
 │   ├── test_family_accounts.py # Family account tests
 │   ├── test_family_subscribe_smoke.py # Subscribe gate and article family scope
 │   ├── test_l10n.py      # Localization tests
+│   ├── test_log_activity.py # Login/logout activity log tests
 │   ├── test_media.py     # Family Media links, grid, and previews
 │   ├── test_newsletter.py # Newsletter role, subscribers, and snapshot
 │   ├── test_packaging.py # Packaging tests
