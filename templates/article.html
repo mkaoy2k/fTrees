@@ -12,7 +12,7 @@
   <p>{{ source_label }} <a href="{{ article.src_url }}" target="_blank" rel="noopener noreferrer">{{ article.source or article.src_url }}</a></p>
   {% endif %}
 </article>
-<nav class="article-nav" style="margin-top: 1.5rem;">
+<nav class="article-nav" style="margin-top: 1.5rem;" aria-label="{{ articles_nav or 'Article navigation' }}">
   <p><a href="{{ url_for('articles') }}">{{ articles_back or 'All articles' }}</a></p>
   {% if prev_article %}
   <p><a href="{{ url_for('article', article_id=prev_article.id) }}">{{ articles_prev or 'Previous article' }}: {{ prev_article.title }}</a></p>

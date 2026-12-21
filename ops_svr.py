@@ -218,6 +218,11 @@ def inject_public_seo():
     article = getattr(g, "public_article", None)
     if article:
         html_lang = ops_html_lang(article.get("l10n"))
+    elif endpoint == "articles":
+        # A valid lang filter is the page language for crawlers. Visitor
+        # chrome stays on the session language.
+        filtered = _requested_article_lang()
+        html_lang = ops_html_lang(filtered or loc_key)
     else:
         html_lang = ops_html_lang(loc_key)
     meta = seo.public_meta(loc, html_lang, endpoint, path, article)
@@ -908,7 +913,9 @@ def articles():
     """Published articles, newest first, 50 per page.
 
     ``lang`` and ``category`` narrow the list. An unknown value is ignored.
-    Each page canonicalizes to itself. Page 1 omits ``page``.
+    Each page canonicalizes to itself. Page 1 omits ``page``. A page past
+    the last one is a 301 to that last page, keeping ``lang`` and
+    ``category``. Invalid or non-positive ``page`` values stay on page 1.
     """
     family_id = active_family_id()
     lang = _requested_article_lang()
@@ -918,7 +925,7 @@ def articles():
     page_count = max(1, (total + per_page - 1) // per_page)
     page = _requested_page_number(request.args.get("page"))
     if page > page_count:
-        page = page_count
+        return redirect(_articles_href(lang, category, page_count), code=301)
     offset = (page - 1) * per_page
     rows = []
     if family_id is not None and total:
@@ -932,6 +939,8 @@ def articles():
     g.canonical_path = _articles_href(lang, category, page)
     categories, languages = _article_index_filters(lang, category)
     context = get_template_context()
+    if lang:
+        context["html_lang"] = ops_html_lang(lang)
     context.update({
         "title": "articles",
         "header": _catalog_text(g.loc, "ARTICLES", "Articles"),
@@ -1000,6 +1009,7 @@ def article(article_id):
         "articles_back": loc_text("ARTICLES_BACK", "All articles"),
         "articles_prev": loc_text("ARTICLES_PREV", "Previous article"),
         "articles_next": loc_text("ARTICLES_NEXT", "Next article"),
+        "articles_nav": loc_text("ARTICLES_NAV", "Article navigation"),
     })
     return render_template("article.html", **context)
 
