@@ -21,10 +21,11 @@
     }
 </style>
 <div class="content-section">
+    <h1 class="spencerian-header border-bottom mb-4">{{ header }}</h1>
     <form method="POST" action="">
         {{ form.hidden_tag() }}
         <fieldset class="form-group">
-            <legend class="border-bottom mb-4 spencerian-header">{{ header }}</legend>
+            <legend class="sr-only">{{ header }}</legend>
             
             <div class="form-group">
                 {{ form.title.label(class="form-control-label") }}

@@ -5,7 +5,7 @@
 <!-- News -->
 <h2 style="color: red;">{{ t1 }}</h2>
 {% for article in t1_articles %}
-    <h4 style="color: blue;">{% if article.id %}<a href="{{ url_for('article', article_id=article.id) }}">{{ article['title'] }}</a>{% else %}{{ article['title'] }}{% endif %}</h4>
+    <h3 class="home-article-title">{% if article.id %}<a href="{{ url_for('article', article_id=article.id) }}">{{ article['title'] }}</a>{% else %}{{ article['title'] }}{% endif %}</h3>
     <div class="content-block">
         {{ article['content']|defer_embeds(play_video)|safe }}
         {% if article['image_url'] %}
@@ -26,7 +26,7 @@
 
 <!-- Story -->
 <h2 style="color: red;">{{ t2 }}</h2>
-<h4 style="color: blue;">{% if t2_id %}<a href="{{ url_for('article', article_id=t2_id) }}">{{ t2_title }}</a>{% else %}{{ t2_title }}{% endif %}</h4>
+<h3 class="home-article-title">{% if t2_id %}<a href="{{ url_for('article', article_id=t2_id) }}">{{ t2_title }}</a>{% else %}{{ t2_title }}{% endif %}</h3>
 <div class="content-block">
     {{ t2_content|defer_embeds(play_video)|safe }}
 {% if t2_image %}
@@ -47,7 +47,7 @@
 <!-- Events -->
 <h2 style="color: red;">{{ t3 }}</h2>
 {% for article in t3_article %}
-    <h4 style="color: blue;">{% if article.id %}<a href="{{ url_for('article', article_id=article.id) }}">{{ article['title'] }}</a>{% else %}{{ article['title'] }}{% endif %}</h4>
+    <h3 class="home-article-title">{% if article.id %}<a href="{{ url_for('article', article_id=article.id) }}">{{ article['title'] }}</a>{% else %}{{ article['title'] }}{% endif %}</h3>
     <div class="content-block">
         {{ article['content']|defer_embeds(play_video)|safe }}
         {% if article['image_url'] %}
