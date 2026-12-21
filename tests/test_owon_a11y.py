@@ -124,10 +124,15 @@ class StylesheetContrastTests(unittest.TestCase):
 
     def test_skip_link_is_hidden_until_focused(self):
         self.assertIn(".skip-link {", CSS)
-        self.assertIn("transform: translateY(-200%);", CSS)
+        self.assertIn("left: -10000px;", CSS)
         self.assertIn(".skip-link:focus", CSS)
         self.assertIn(".skip-link:focus-visible", CSS)
-        self.assertRegex(CSS, r"\.skip-link:focus,\s*\.skip-link:focus-visible \{\s*transform: none;")
+        self.assertRegex(
+            CSS,
+            r"\.skip-link:focus,\s*\.skip-link:focus-visible \{[^}]*left: 0\.75rem;",
+        )
+        self.assertIn("#main-content {", CSS)
+        self.assertIn("scroll-margin-top: 6rem;", CSS)
 
 
 class TemplateAccessibilityTests(unittest.TestCase):

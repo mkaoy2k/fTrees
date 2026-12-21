@@ -5,11 +5,16 @@ body {
   position: relative;
 }
 
-/* Skip link stays off-screen until keyboard focus. */
+/* Skip link stays off-screen until keyboard focus. Body margin-top
+   clears the fixed navbar, so a short translate would still leave the
+   link on screen. */
 .skip-link {
   position: absolute;
-  left: 0.75rem;
-  top: 0.75rem;
+  left: -10000px;
+  top: auto;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
   z-index: 2000;
   padding: 0.5rem 0.85rem;
   background: #ffffff;
@@ -18,15 +23,23 @@ body {
   border-radius: 3px;
   text-decoration: none;
   font-weight: 600;
-  transform: translateY(-200%);
 }
 
 .skip-link:focus,
 .skip-link:focus-visible {
-  transform: none;
+  position: fixed;
+  left: 0.75rem;
+  top: 0.75rem;
+  width: auto;
+  height: auto;
+  overflow: visible;
   outline: 3px solid #0b3d91;
   outline-offset: 2px;
   color: #0b3d91;
+}
+
+#main-content {
+  scroll-margin-top: 6rem;
 }
 
 /* Sticky sidebar styles */
