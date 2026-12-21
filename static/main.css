@@ -5,6 +5,43 @@ body {
   position: relative;
 }
 
+/* Skip link stays off-screen until keyboard focus. Body margin-top
+   clears the fixed navbar, so a short translate would still leave the
+   link on screen. */
+.skip-link {
+  position: absolute;
+  left: -10000px;
+  top: auto;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  z-index: 2000;
+  padding: 0.5rem 0.85rem;
+  background: #ffffff;
+  color: #0b3d91;
+  border: 2px solid #0b3d91;
+  border-radius: 3px;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  position: fixed;
+  left: 0.75rem;
+  top: 0.75rem;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  outline: 3px solid #0b3d91;
+  outline-offset: 2px;
+  color: #0b3d91;
+}
+
+#main-content {
+  scroll-margin-top: 6rem;
+}
+
 /* Sticky sidebar styles */
 .sticky-sidebar {
   position: -webkit-sticky;
@@ -46,15 +83,74 @@ h6 {
   background-color: #5f788a;
 }
 
-.site-header .navbar-nav .nav-link {
-  color: #cbd5db;
-}
-
-.site-header .navbar-nav .nav-link:hover {
+/* #ffffff on #5f788a is 4.63:1, which meets WCAG AA for normal text. */
+.site-header .navbar-nav .nav-link,
+.site-header .navbar-nav .nav-link:visited,
+.site-header .navbar-nav .nav-link.active {
   color: #ffffff;
 }
 
+.site-header .navbar-nav .nav-link:hover,
+.site-header .navbar-nav .nav-link:focus {
+  color: #ffffff;
+  text-decoration: underline;
+}
+
 .site-header .navbar-nav .nav-link.active {
+  font-weight: 500;
+}
+
+/* Body and article-nav links. #0056b3 on white is 7.04:1, on #fafafa
+   is 6.75:1, and on the feedback khaki card is 5.39:1. */
+a {
+  color: #0056b3;
+}
+
+a:visited {
+  color: #0056b3;
+}
+
+a:hover,
+a:focus {
+  color: #004085;
+}
+
+.article-nav a,
+.content-block a,
+.article-content a {
+  color: #0056b3;
+}
+
+.article-nav a:hover,
+.article-nav a:focus,
+.content-block a:hover,
+.content-block a:focus,
+.article-content a:hover,
+.article-content a:focus {
+  color: #004085;
+}
+
+/* Keep the previous article-title look after moving home titles to h3. */
+h3.home-article-title {
+  color: #0000ff;
+  text-align: left;
+  border-bottom: 0;
+  padding-bottom: 0;
+  border-left: 4px solid #3498db;
+  padding-left: 10px;
+  font-size: 1.5rem;
+}
+
+h3.home-article-title a {
+  color: #0000ff;
+}
+
+.sticky-sidebar h3.sidebar-heading {
+  color: #444444;
+  text-align: left;
+  border-bottom: 0;
+  padding-bottom: 0;
+  font-size: 1.25rem;
   font-weight: 500;
 }
 
