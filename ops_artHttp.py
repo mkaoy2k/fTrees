@@ -39,7 +39,7 @@ from flask.sessions import SecureCookieSessionInterface
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 import auth_utils as au
-from public_urls import editor_public_url, portal_url
+from public_urls import editor_public_url, journal_public_url, portal_url
 import funcUtils as fu
 import seo
 import db_utils as dbm
@@ -117,6 +117,7 @@ OPEN_ENDPOINTS = frozenset({
     "logout",
     "static",
     "robots_txt",
+    "sitemap_xml",
     "favicon",
 })
 # Plain HTTP on these hosts must not set a Secure session cookie. The CSRF
@@ -1110,6 +1111,9 @@ def create_app(family_id=None, table_name=None):
         copy = editor_login_copy(accept)
         origin = editor_public_url().rstrip("/")
         cover = os.path.join(_ROOT, "static", "og-cover.png")
+        og_image = origin + "/static/og-cover.png" if os.path.isfile(cover) else ""
+        journal = journal_public_url().rstrip("/")
+        login_url = origin + "/login"
         return {
             "editor_title": article_editor_title(),
             "login_title": copy["title"],
@@ -1118,7 +1122,15 @@ def create_app(family_id=None, table_name=None):
             "forgot_url": copy["forgot_url"],
             "login_lang": copy["html_lang"],
             "editor_canonical": origin + path,
-            "editor_og_image": origin + "/static/og-cover.png" if os.path.isfile(cover) else "",
+            "editor_og_image": og_image,
+            "editor_structured_data": seo.editor_login_json_ld(
+                article_editor_title(),
+                copy["description"],
+                login_url,
+                og_image or None,
+            ),
+            "journal_privacy_url": journal + "/privacy",
+            "journal_contact_url": journal + "/contact",
         }
 
     @app.after_request
@@ -1260,9 +1272,9 @@ def create_app(family_id=None, table_name=None):
     def require_login():
         # Registered before CSRFProtect so a missing session is 401, not a
         # CSRF 400. Login and logout stay open; logout still needs the token.
-        # robots.txt, favicon, and static files are public. An unmatched
-        # path has no endpoint: let it through so the client gets 404, not
-        # a redirect to /login. CSRF skips a missing endpoint on its own.
+        # robots.txt, sitemap.xml, favicon, and static files are public. An
+        # unmatched path has no endpoint: let it through so the client gets
+        # 404, not a redirect to /login. CSRF skips a missing endpoint on its own.
         if request.endpoint is None or request.endpoint in OPEN_ENDPOINTS:
             return None
         if current_identity() is None:
@@ -1276,7 +1288,14 @@ def create_app(family_id=None, table_name=None):
     @app.get("/robots.txt")
     def robots_txt():
         body = seo.editor_robots_txt()
-        response = app.response_class(body, mimetype="text/plain; charset=utf-8")
+        response = app.response_class(body, mimetype="text/plain")
+        response.headers["Cache-Control"] = "public, max-age=300"
+        return response
+
+    @app.get("/sitemap.xml")
+    def sitemap_xml():
+        body = seo.sitemap_xml(seo.editor_sitemap_entries())
+        response = app.response_class(body, mimetype="application/xml")
         response.headers["Cache-Control"] = "public, max-age=300"
         return response
 

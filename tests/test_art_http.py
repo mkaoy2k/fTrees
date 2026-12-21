@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -26,6 +27,7 @@ import auth_utils as au
 import db_utils as dbm
 import funcUtils as fu
 import ops_artHttp
+import seo
 from db_connection import config
 from public_urls import editor_public_url
 from tests.db_harness import IsolatedSchema
@@ -276,6 +278,81 @@ class ArtHttpPureTests(unittest.TestCase):
         self.assertIn("<h1>FamilyTrees Article Editor</h1>", blank)
         self.assertNotIn("FamilyTrees Article Editor ", blank)
         self.assertNotIn("Article editor", blank)
+
+    def test_public_sitemap_robots_and_login_seo(self):
+        app = ops_artHttp.create_app(1)
+        app.config["TESTING"] = True
+        client = app.test_client()
+        env = {
+            "ART_HTTP_URL": "https://editor.test/",
+            "OPS_SVR": "https://journal.test/",
+            "OPS_URL": "https://other.example",
+            "FT_SVR": "https://portal.test",
+            "RELEASE": "",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            sitemap_response = client.get("/sitemap.xml")
+            robots = client.get("/robots.txt")
+            login = client.get("/login")
+            expected_robots = seo.editor_robots_txt()
+
+        sitemap = sitemap_response.get_data(as_text=True)
+        self.assertEqual(sitemap_response.status_code, 200)
+        self.assertFalse(sitemap_response.headers.get("Location"))
+        self.assertEqual(sitemap_response.content_type, "application/xml; charset=utf-8")
+        self.assertEqual(sitemap_response.headers["Content-Type"].lower().count("charset"), 1)
+        root = ET.fromstring(sitemap)
+        self.assertTrue(root.tag.endswith("urlset"))
+        locs = [
+            node.text
+            for node in root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")
+        ]
+        self.assertEqual(locs, ["https://editor.test/login"])
+        self.assertEqual(editor_public_url("https://editor.test/"), "https://editor.test")
+
+        robots_body = robots.get_data(as_text=True)
+        self.assertEqual(robots.status_code, 200)
+        self.assertEqual(robots.content_type, "text/plain; charset=utf-8")
+        self.assertEqual(robots.headers["Content-Type"].lower().count("charset"), 1)
+        self.assertEqual(robots_body, expected_robots)
+        self.assertIn("User-agent: *", robots_body)
+        self.assertIn("Allow: /", robots_body)
+        self.assertIn("Sitemap: https://editor.test/sitemap.xml", robots_body)
+        self.assertNotIn("Disallow", robots_body)
+
+        body = login.get_data(as_text=True)
+        self.assertEqual(login.status_code, 200)
+        self.assertIn("<title>Sign in — FamilyTrees Article Editor</title>", body)
+        self.assertIn("<h1>FamilyTrees Article Editor</h1>", body)
+        ld_match = re.search(
+            r'<script type="application/ld\+json">(.*?)</script>',
+            body,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(ld_match)
+        structured = json.loads(ld_match.group(1))
+        self.assertEqual(structured["@context"], "https://schema.org")
+        self.assertEqual(structured["@type"], "WebApplication")
+        self.assertEqual(structured["name"], "FamilyTrees Article Editor")
+        self.assertEqual(structured["url"], "https://editor.test/login")
+        self.assertEqual(
+            structured["description"],
+            "Sign in to the FamilyTrees article editor.",
+        )
+        self.assertIn('href="https://journal.test/privacy"', body)
+        self.assertIn('href="https://journal.test/contact"', body)
+        self.assertIn(">Privacy</a>", body)
+        self.assertIn(">Contact</a>", body)
+
+        with patch.dict(os.environ, {
+            "ART_HTTP_URL": "https://editor.test",
+            "OPS_SVR": "",
+            "OPS_URL": "https://ops.example/",
+            "RELEASE": "",
+        }, clear=False):
+            fallback = client.get("/login").get_data(as_text=True)
+        self.assertIn('href="https://ops.example/privacy"', fallback)
+        self.assertIn('href="https://ops.example/contact"', fallback)
 
     def test_docs_describe_how_to_launch_on_8502(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")

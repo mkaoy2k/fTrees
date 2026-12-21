@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -88,11 +89,31 @@ class SeoPureTests(unittest.TestCase):
             self.assertIn("Allow: /", robots)
             self.assertIn("Disallow: /pub", robots)
             self.assertIn(f"Sitemap: {JOURNAL}/sitemap.xml", robots)
+            with patch.dict(os.environ, {"ART_HTTP_URL": "https://editor.test"}, clear=False):
+                editor_robots = seo.editor_robots_txt()
             self.assertEqual(
-                seo.editor_robots_txt(),
-                "User-agent: *\nAllow: /\n",
+                editor_robots,
+                "User-agent: *\nAllow: /\nSitemap: https://editor.test/sitemap.xml\n",
             )
-            self.assertNotIn("Disallow", seo.editor_robots_txt())
+            self.assertIn("User-agent: *", editor_robots)
+            self.assertIn("Allow: /", editor_robots)
+            self.assertNotIn("Disallow", editor_robots)
+            with patch.dict(os.environ, {"ART_HTTP_URL": "https://editor.test/"}, clear=False):
+                entries = seo.editor_sitemap_entries()
+            self.assertEqual(entries, [{"loc": "https://editor.test/login"}])
+            editor_map = seo.sitemap_xml(entries)
+            self.assertIn("<loc>https://editor.test/login</loc>", editor_map)
+            dumped = seo.editor_login_json_ld(
+                "FamilyTrees Article Editor",
+                "Sign in to the FamilyTrees article editor.",
+                "https://editor.test/login",
+                "https://editor.test/static/og-cover.png",
+            )
+            payload = json.loads(dumped)
+            self.assertEqual(payload["@type"], "WebApplication")
+            self.assertEqual(payload["name"], "FamilyTrees Article Editor")
+            self.assertEqual(payload["url"], "https://editor.test/login")
+            self.assertIn("FamilyTrees article editor", payload["description"])
             body = seo.sitemap_xml(seo.public_sitemap_entries([
                 {"id": 4, "updated_at": "2026-12-01 10:00:00", "title": "Picnic"},
                 {"id": "nope"},
@@ -798,6 +819,7 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         with patch.dict(os.environ, {
             "FT_SVR": "https://portal.test",
             "ART_HTTP_URL": "https://editor.test",
+            "OPS_SVR": "https://journal.test",
             "RELEASE": "",
         }, clear=False):
             response = client.get("/login")
@@ -815,6 +837,22 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         self.assertIn('name="twitter:image" content="https://editor.test/static/og-cover.png"', body)
         self.assertIn('href="https://portal.test/?forgot=1"', body)
         self.assertIn("Forgot password?", body)
+        self.assertIn("application/ld+json", body)
+        ld_match = re.search(
+            r'<script type="application/ld\+json">(.*?)</script>',
+            body,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(ld_match)
+        structured = json.loads(ld_match.group(1))
+        self.assertEqual(structured["@type"], "WebApplication")
+        self.assertEqual(structured["name"], "FamilyTrees Article Editor")
+        self.assertEqual(structured["url"], "https://editor.test/login")
+        self.assertIn("FamilyTrees article editor", structured["description"])
+        self.assertIn('href="https://journal.test/privacy"', body)
+        self.assertIn('href="https://journal.test/contact"', body)
+        self.assertIn(">Privacy</a>", body)
+        self.assertIn(">Contact</a>", body)
         self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
         self.assertEqual(response.headers["X-Frame-Options"], "SAMEORIGIN")
         self.assertNotIn("X-Robots-Tag", response.headers)
@@ -1070,11 +1108,31 @@ class EditorPublicSurfaceTests(unittest.TestCase):
         self.client = self.app.test_client()
 
     def test_robots_favicon_and_unknown_paths_are_public(self):
-        robots = self.client.get("/robots.txt")
+        with patch.dict(os.environ, {"ART_HTTP_URL": "https://editor.test"}, clear=False):
+            robots = self.client.get("/robots.txt")
+            sitemap_response = self.client.get("/sitemap.xml")
+            expected_robots = seo.editor_robots_txt()
+        robots_body = robots.get_data(as_text=True)
         self.assertEqual(robots.status_code, 200)
-        self.assertIn("text/plain", robots.content_type)
-        self.assertEqual(robots.get_data(as_text=True), seo.editor_robots_txt())
+        self.assertEqual(robots.content_type, "text/plain; charset=utf-8")
+        self.assertEqual(robots.headers["Content-Type"].lower().count("charset"), 1)
+        self.assertEqual(robots_body, expected_robots)
+        self.assertIn("User-agent: *", robots_body)
+        self.assertIn("Allow: /", robots_body)
+        self.assertIn("Sitemap: https://editor.test/sitemap.xml", robots_body)
         self.assertEqual(robots.headers["Cache-Control"], "public, max-age=300")
+
+        sitemap = sitemap_response.get_data(as_text=True)
+        self.assertEqual(sitemap_response.status_code, 200)
+        self.assertEqual(sitemap_response.content_type, "application/xml; charset=utf-8")
+        self.assertEqual(sitemap_response.headers["Content-Type"].lower().count("charset"), 1)
+        self.assertEqual(sitemap_response.headers["Cache-Control"], "public, max-age=300")
+        self.assertFalse(sitemap_response.headers.get("Location"))
+        root = ET.fromstring(sitemap)
+        self.assertTrue(root.tag.endswith("urlset"))
+        locs = [node.text for node in root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+        self.assertEqual(locs, ["https://editor.test/login"])
+        self.assertIn("<loc>https://editor.test/login</loc>", sitemap)
 
         icon = self.client.get("/favicon.ico")
         self.assertEqual(icon.status_code, 200)

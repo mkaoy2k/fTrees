@@ -21,6 +21,9 @@
     <meta name="twitter:image" content="{{ editor_og_image }}">
     {% endif %}
     {% endif %}
+    {% if editor_structured_data %}
+    <script type="application/ld+json">{{ editor_structured_data|safe }}</script>
+    {% endif %}
     <style>
         :root {
             color-scheme: light;
@@ -77,6 +80,13 @@
         }
         .reset { margin: 0.85rem 0 0; font-size: 0.95rem; }
         .reset a { color: var(--accent); }
+        .legal {
+            margin: 1rem 0 0;
+            text-align: center;
+            font-size: 0.85rem;
+            color: var(--muted);
+        }
+        .legal a { color: var(--muted); }
     </style>
 </head>
 <body>
@@ -97,6 +107,13 @@
             <p class="reset"><a href="{{ forgot_url }}">{{ forgot_label or 'Forgot password?' }}</a></p>
             {% endif %}
         </form>
+        {% if journal_privacy_url or journal_contact_url %}
+        <p class="legal">
+            {% if journal_privacy_url %}<a href="{{ journal_privacy_url }}">Privacy</a>{% endif %}
+            {% if journal_privacy_url and journal_contact_url %} · {% endif %}
+            {% if journal_contact_url %}<a href="{{ journal_contact_url }}">Contact</a>{% endif %}
+        </p>
+        {% endif %}
     </main>
 </body>
 </html>
