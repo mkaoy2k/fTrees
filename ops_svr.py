@@ -96,7 +96,7 @@ from funcUtils import (
 )
 import logging
 from dotenv import load_dotenv
-from public_urls import portal_url
+from public_urls import journal_public_url, portal_url
 import seo
 
 # Shared catalogs and process config. These are not the active request
@@ -560,6 +560,19 @@ def get_template_context():
         'ft_url': ft_svr or "",
     })
     return context
+
+@app.before_request
+def redirect_public_http_to_https():
+    """Send public HTTP GETs to the matching HTTPS URL.
+
+    Only GET and HEAD are redirected. A 301 on POST can turn the follow-up
+    into GET and drop the body, which would break subscribe and feedback.
+    """
+    target = seo.https_redirect_url(request, journal_public_url())
+    if target:
+        return redirect(target, code=301)
+    return None
+
 
 @app.before_request
 def before_request():

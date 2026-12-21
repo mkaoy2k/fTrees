@@ -1133,6 +1133,14 @@ def create_app(family_id=None, table_name=None):
             "journal_contact_url": journal + "/contact",
         }
 
+    @app.before_request
+    def redirect_public_http_to_https():
+        # GET/HEAD only. Login is a POST; a 301 can drop that body.
+        target = seo.https_redirect_url(request, editor_public_url())
+        if target:
+            return redirect(target, code=301)
+        return None
+
     @app.after_request
     def add_security_headers(response):
         return seo.apply_public_security_headers(response, request)

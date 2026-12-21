@@ -5,6 +5,7 @@ Hostnames come from ``public_urls``. Nothing here names a production host.
 import html
 import json
 import re
+from urllib.parse import urlparse
 from xml.sax.saxutils import escape
 
 from public_urls import editor_public_url, journal_public_url
@@ -77,6 +78,9 @@ _LOADING = re.compile(r"""\bloading\s*=\s*(['"]).*?\1""", re.IGNORECASE)
 _TAGS = re.compile(r"<[^>]+>")
 _SPACE = re.compile(r"\s+")
 _PROTO_HTTPS = re.compile(r"(?i)(?:^|[;,])\s*proto\s*=\s*https\b")
+_PROTO_HTTP = re.compile(r"(?i)(?:^|[;,])\s*proto\s*=\s*http\b")
+_LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_SAFE_REDIRECT_METHODS = frozenset({"GET", "HEAD"})
 # github.com/OWNER/REPO/blob/BRANCH/PATH?raw=true is a file view, not an image.
 _GITHUB_BLOB_RAW = re.compile(
     r"^https?://github\.com/([^/]+)/([^/]+)/blob/([^/]+)/([^?]+)\?raw=true$",
@@ -86,18 +90,26 @@ _GITHUB_BLOB_RAW = re.compile(
 HSTS_VALUE = "max-age=31536000"
 
 
-def _cf_visitor_https(value):
-    """True when Cloudflare's ``CF-Visitor`` header says the scheme is https."""
+def _cf_visitor_scheme(value):
+    """Scheme from Cloudflare's ``CF-Visitor`` header, or ``None``."""
     if not isinstance(value, str) or not value.strip():
-        return False
+        return None
     try:
         payload = json.loads(value)
     except (ValueError, TypeError):
-        return False
+        return None
     if not isinstance(payload, dict):
-        return False
+        return None
     scheme = payload.get("scheme")
-    return isinstance(scheme, str) and scheme.strip().lower() == "https"
+    if not isinstance(scheme, str):
+        return None
+    text = scheme.strip().lower()
+    return text or None
+
+
+def _cf_visitor_https(value):
+    """True when Cloudflare's ``CF-Visitor`` header says the scheme is https."""
+    return _cf_visitor_scheme(value) == "https"
 
 
 def request_is_https(req):
@@ -121,6 +133,108 @@ def request_is_https(req):
     if _cf_visitor_https(headers.get("CF-Visitor", "")):
         return True
     return False
+
+
+def proxy_indicates_http(req):
+    """True when a proxy header explicitly says the client used HTTP.
+
+    ``X-Forwarded-Proto: http``, ``Forwarded`` with ``proto=http``, or
+    ``CF-Visitor`` ``{"scheme":"http"}``. A missing header is not enough:
+    local listeners speak HTTP without a proxy.
+    """
+    headers = getattr(req, "headers", None)
+    if headers is None:
+        return False
+    forwarded = headers.get("X-Forwarded-Proto", "")
+    if isinstance(forwarded, str) and forwarded.split(",")[0].strip().lower() == "http":
+        return True
+    standard = headers.get("Forwarded", "")
+    if isinstance(standard, str) and _PROTO_HTTP.search(standard):
+        return True
+    return _cf_visitor_scheme(headers.get("CF-Visitor", "")) == "http"
+
+
+def request_hostname(req):
+    """Hostname without a port. ``request.host`` keeps a non-standard port."""
+    raw = str(getattr(req, "host", "") or "").strip().lower()
+    if raw.startswith("["):
+        end = raw.find("]")
+        if end > 1:
+            return raw[1:end]
+    return raw.split(":", 1)[0]
+
+
+def https_public_origin(public_url):
+    """``https://host`` origin when ``public_url`` is configured with https.
+
+    Returns ``(origin, hostname)``. A non-https URL, a blank host, or a
+    local hostname yields ``(None, None)`` so the apps do not redirect.
+    """
+    if not isinstance(public_url, str) or not public_url.strip():
+        return None, None
+    parsed = urlparse(public_url.strip())
+    if parsed.scheme.lower() != "https":
+        return None, None
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in _LOCAL_HTTP_HOSTS:
+        return None, None
+    if parsed.port and parsed.port != 443:
+        netloc = f"[{host}]:{parsed.port}" if ":" in host else f"{host}:{parsed.port}"
+    elif ":" in host:
+        netloc = f"[{host}]"
+    else:
+        netloc = host
+    return f"https://{netloc}", host
+
+
+def _request_path(req):
+    path = getattr(req, "path", None)
+    text = path if isinstance(path, str) and path else "/"
+    if not text.startswith("/"):
+        text = "/" + text
+    return text
+
+
+def _request_query_suffix(req):
+    raw = getattr(req, "query_string", b"") or b""
+    if isinstance(raw, bytes):
+        text = raw.decode("latin-1")
+    else:
+        text = str(raw)
+    if not text:
+        return ""
+    return "?" + text
+
+
+def https_redirect_url(req, public_url):
+    """HTTPS URL for a public HTTP request, or ``None`` when no redirect.
+
+    Redirect only when all of these hold:
+
+    * the method is GET or HEAD (a 301 on POST can drop the body);
+    * :func:`request_is_https` is false;
+    * a proxy header explicitly indicates ``http``;
+    * the request host matches the configured public host from an
+      ``https://`` URL.
+
+    The Location uses that configured origin, plus the request path and
+    query string. The request ``Host`` is never copied into the redirect,
+    so a mismatched or injected host cannot open-redirect.
+    """
+    method = str(getattr(req, "method", "GET") or "GET").upper()
+    if method not in _SAFE_REDIRECT_METHODS:
+        return None
+    if request_is_https(req):
+        return None
+    if not proxy_indicates_http(req):
+        return None
+    origin, public_host = https_public_origin(public_url)
+    if not origin or not public_host:
+        return None
+    host = request_hostname(req)
+    if not host or host in _LOCAL_HTTP_HOSTS or host != public_host:
+        return None
+    return origin + _request_path(req) + _request_query_suffix(req)
 
 
 def apply_public_security_headers(response, req):
