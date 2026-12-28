@@ -313,5 +313,16 @@
     "no": "Nein",
     "platform_admin_article_filter": "Plattformadministrator: Alle Familienartikel werden aufgelistet, sofern Sie nicht filtern.",
     "primary_key": "Primärschlüssel",
-    "yes": "Ja"
+    "yes": "Ja",
+    "family_picker_empty": "Keine Familien verfügbar.",
+    "media_depth_help": "1 zeigt eine Generation über und unter dem Fokusmitglied. 4 zeigt vier Generationen darüber und darunter.",
+    "newsletter_ops_help": "Öffnet die öffentliche FamilyTreesOps-Newsletter-Seite in einem neuen Tab.",
+    "newsletter_ops_link": "FamilyTreesOps öffnen",
+    "newsletter_preview_only": "Dies ist nur eine Vorschau. Es wird keine E-Mail gesendet, bevor Sie auf Senden klicken.",
+    "newsletter_send_help": "Sendet diese Vorschau an die aktiven Abonnenten der Familie.",
+    "three_gen_caption": "Das hervorgehobene Feld ist das gewählte Mitglied. Obere Zeilen sind Eltern und Großeltern. Untere Zeilen sind Kinder und Enkel.",
+    "three_gen_no_members": "In dieser Familie gibt es kein Mitglied mit diesem Namen.",
+    "three_gen_pick_member": "Mitglied wählen",
+    "three_gen_search_name": "Mitglieder nach Namen suchen",
+    "three_gen_view_help": "Wählen Sie eine Familie und ein Mitglied und zeichnen Sie dann die drei Generationen darüber und darunter."
 }

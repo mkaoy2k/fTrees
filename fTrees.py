@@ -28,6 +28,7 @@ import db_utils as dbm
 import email_utils as eu
 import auth_utils as au
 import family_accounts as fa
+import family_picker
 import funcUtils as fu
 import nav
 import pandas as pd
@@ -702,7 +703,7 @@ def search_members_page() -> None:
             born = st.text_input(
                 UI_TEXTS['born'],
                 "",
-                placeholder="in YYYY-MM-DD format"
+                placeholder=UI_TEXTS.get("date_placeholder", "in YYYY-MM-DD format")
             )
         with row1_col3:
             gen_order = st.number_input(
@@ -717,16 +718,20 @@ def search_members_page() -> None:
             died = st.text_input(
                 UI_TEXTS['died'],
                 "",
-                placeholder="in YYYY-MM-DD format"
+                placeholder=UI_TEXTS.get("date_placeholder", "in YYYY-MM-DD format")
             )
         with row2_col3:
             if st.session_state.user_state == dbm.User_State['p_admin']:
-                family_id = st.number_input(
-                    f"{UI_TEXTS['family']} {UI_TEXTS['id']}",
-                    min_value=0,
-                    step=1,
-                    value=family_id
+                picked = family_picker.render_family_select(
+                    f"{UI_TEXTS['family']}",
+                    key="search_member_family_id",
+                    texts=UI_TEXTS,
+                    role=st.session_state.user_state,
+                    own_family_id=(st.session_state.get("app_context") or {}).get("family_id"),
+                    include_all=True,
+                    default_id=0,
                 )
+                family_id = 0 if picked is None else picked
             else:
                 st.write(f"{UI_TEXTS['family']} {UI_TEXTS['id']}:")
                 st.write(family_id)

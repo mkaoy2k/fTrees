@@ -289,6 +289,7 @@ fTrees/
 ├── email_utils.py        # Email functionality
 ├── environment.yaml      # Conda env (uses the lockfile)
 ├── family_accounts.py    # Family account operations
+├── family_picker.py      # Shared family and member pickers
 ├── family_template.db    # Empty-tree sample (articles only)
 ├── fTrees.py             # Main Streamlit app
 ├── forms.py              # Feedback and contact forms
@@ -380,6 +381,7 @@ fTrees/
 │   ├── test_db_layer.py  # Database layer tests
 │   ├── test_editor_paths.py # Editor path tests
 │   ├── test_family_accounts.py # Family account tests
+│   ├── test_family_picker.py # Shared family picker and 3G member search
 │   ├── test_family_subscribe_smoke.py # Subscribe gate and article family scope
 │   ├── test_feedback_input.py # Feedback plain text and URL checks
 │   ├── test_https_redirect.py # HTTP to HTTPS redirects on journal and editor

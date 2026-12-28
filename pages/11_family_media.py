@@ -13,6 +13,7 @@ import streamlit as st
 
 import context_utils as cu
 import db_utils as dbm
+import family_picker
 import funcUtils as fu
 import link_preview
 from media_grid import clamp_cursor, focus_position, media_family_scope, move_cursor
@@ -100,33 +101,27 @@ def _selected_family(texts):
     except PermissionError:
         st.error(texts.get("permission_error", "Need permission to access this page."))
         st.stop()
-    families = dbm.get_families() or []
+    families = family_picker.load_families()
     if not families:
-        st.info(texts.get("media_choose_family", "Choose a family"))
+        st.info(texts.get("family_picker_empty", "No families are available."))
         return None
-    labels = []
-    ids = []
-    for family in families:
-        name = family.get("name") or texts.get("family", "Family")
-        labels.append(f"{name} ({family['id']})")
-        ids.append(family["id"])
     preferred = media_family_scope(role, own_family, own_family)
-    if st.session_state.get("media_family_choice") not in labels:
-        st.session_state.media_family_choice = labels[ids.index(preferred)] if preferred in ids else labels[0]
-    choice = st.selectbox(
+    return family_picker.render_family_select(
         texts.get("media_choose_family", "Choose a family"),
-        labels,
         key="media_family_choice",
+        texts=texts,
+        role=role,
+        own_family_id=own_family,
+        default_id=preferred,
+        families=families,
     )
-    return ids[labels.index(choice)]
 
 
 def _locked_family(family_id, texts):
     family = dbm.get_family(family_id) if family_id else None
-    name = (family or {}).get("name") or ""
     st.text_input(
         texts.get("family", "Family"),
-        value=f"{name} ({family_id})" if family_id else "",
+        value=family_picker.family_label(family or {"id": family_id, "name": ""}, texts) if family_id else "",
         disabled=True,
         key="media_family_locked",
     )
@@ -292,7 +287,15 @@ def main():
         max_value=4,
         value=2,
         key="media_depth",
+        help=texts.get(
+            "media_depth_help",
+            "1 shows one generation above and below the focus member. 4 shows four generations above and below.",
+        ),
     )
+    st.caption(texts.get(
+        "media_depth_help",
+        "1 shows one generation above and below the focus member. 4 shows four generations above and below.",
+    ))
     links_only = st.toggle(
         texts.get("media_only_links", "Show only members with links"),
         key="media_only_links",

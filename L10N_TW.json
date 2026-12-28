@@ -312,5 +312,16 @@
     "no": "否",
     "platform_admin_article_filter": "平台管理員：除非您篩選，否則會列出所有家族的文章。",
     "primary_key": "主鍵",
-    "yes": "是"
+    "yes": "是",
+    "family_picker_empty": "目前沒有可選的家族。",
+    "media_depth_help": "1 顯示焦點成員上下各一世代。4 顯示上下各四世代。",
+    "newsletter_ops_help": "在新分頁開啟公開的 FamilyTreesOps 電子報網站。",
+    "newsletter_ops_link": "開啟 FamilyTreesOps",
+    "newsletter_preview_only": "這只是預覽。按下「寄出」之前不會寄出任何郵件。",
+    "newsletter_send_help": "將此預覽寄給該家族的有效訂閱者。",
+    "three_gen_caption": "醒目方框是所選成員。上方列是父母與祖父母，下方列是子女與孫子女。",
+    "three_gen_no_members": "此家族中沒有符合該姓名的成員。",
+    "three_gen_pick_member": "選擇成員",
+    "three_gen_search_name": "依姓名搜尋成員",
+    "three_gen_view_help": "先選擇家族與成員，再繪製該成員上下三代。"
 }

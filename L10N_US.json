@@ -311,5 +311,16 @@
     "no": "No",
     "platform_admin_article_filter": "Platform admin: every family's articles are listed unless you filter.",
     "primary_key": "Primary Key",
-    "yes": "Yes"
+    "yes": "Yes",
+    "family_picker_empty": "No families are available.",
+    "media_depth_help": "1 shows one generation above and below the focus member. 4 shows four generations above and below.",
+    "newsletter_ops_help": "Opens the public FamilyTreesOps newsletter site in a new tab.",
+    "newsletter_ops_link": "Open FamilyTreesOps",
+    "newsletter_preview_only": "This is a preview only. No email is sent until you click Send.",
+    "newsletter_send_help": "Send emails this preview to the family's active subscribers.",
+    "three_gen_caption": "The highlighted box is the selected member. Upper rows are parents and grandparents. Lower rows are children and grandchildren.",
+    "three_gen_no_members": "No members match that name in this family.",
+    "three_gen_pick_member": "Choose a member",
+    "three_gen_search_name": "Search members by name",
+    "three_gen_view_help": "Choose a family and a member, then draw the three generations above and below that person."
 }

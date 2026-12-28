@@ -312,5 +312,16 @@
     "no": "いいえ",
     "platform_admin_article_filter": "プラットフォーム管理者：絞り込まない限り、すべての家族の記事が表示されます。",
     "primary_key": "主キー",
-    "yes": "はい"
+    "yes": "はい",
+    "family_picker_empty": "選択できる家族がありません。",
+    "media_depth_help": "1 は注目メンバーの上下1世代を表示します。4 は上下4世代を表示します。",
+    "newsletter_ops_help": "公開の FamilyTreesOps ニュースレターサイトを新しいタブで開きます。",
+    "newsletter_ops_link": "FamilyTreesOps を開く",
+    "newsletter_preview_only": "これはプレビューだけです。送信を押すまでメールは送られません。",
+    "newsletter_send_help": "このプレビューを、その家族の有効な購読者に送信します。",
+    "three_gen_caption": "強調された枠が選択したメンバーです。上の行は親と祖父母、下の行は子と孫です。",
+    "three_gen_no_members": "この家族に、その名前に一致するメンバーはいません。",
+    "three_gen_pick_member": "メンバーを選択",
+    "three_gen_search_name": "名前でメンバーを検索",
+    "three_gen_view_help": "家族とメンバーを選んでから、その人の上下3世代を描画します。"
 }

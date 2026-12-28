@@ -11,6 +11,7 @@ import streamlit as st
 
 import context_utils as cu
 import db_utils as dbm
+import family_picker
 import funcUtils as fu
 import newsletter_publish as nl
 from nav import render_sidebar, require_role
@@ -122,18 +123,23 @@ def main():
     st.header(f"{texts.get('newsletter', 'Newsletter')} {texts.get('publication', 'Publication')}")
 
     if is_platform:
-        requested = st.number_input(
-            "family_id",
-            min_value=0,
-            value=int(own_family_id or 0),
-            step=1,
+        requested = family_picker.render_family_select(
+            texts.get("media_choose_family", "Choose a family"),
             key="newsletter_family_id",
+            texts=texts,
+            role=role,
+            own_family_id=own_family_id,
+            default_id=own_family_id,
         )
     else:
         requested = own_family_id
+        family = dbm.get_family(own_family_id) if own_family_id else None
         st.text_input(
-            "family_id",
-            value="" if own_family_id is None else str(own_family_id),
+            texts.get("family", "Family"),
+            value=family_picker.family_label(
+                family or {"id": own_family_id, "name": ""},
+                texts,
+            ) if own_family_id else "",
             disabled=True,
             key="newsletter_family_id_locked",
         )
@@ -163,9 +169,14 @@ def main():
     base = nl.default_base_url()
     safe_base = html.escape(base, quote=True)
     st.markdown(
-        f'<a href="{safe_base}/" target="_blank">FamilyTreesOps</a>',
+        f'<a href="{safe_base}/" target="_blank">'
+        f'{html.escape(texts.get("newsletter_ops_link", "Open FamilyTreesOps"))}</a>',
         unsafe_allow_html=True,
     )
+    st.caption(texts.get(
+        "newsletter_ops_help",
+        "Opens the public FamilyTreesOps newsletter site in a new tab.",
+    ))
 
     if "newsletter_manage" not in st.session_state:
         st.session_state.newsletter_manage = False
@@ -178,6 +189,10 @@ def main():
         _subscriber_panel(family_id, lang, texts)
 
     st.subheader(f"{texts.get('newsletter', 'Newsletter')} {texts.get('preview', 'Preview')}")
+    st.caption(texts.get(
+        "newsletter_preview_only",
+        "This is a preview only. No email is sent until you click Send.",
+    ))
     st.caption(texts.get(
         "newsletter_snapshot_help",
         "Preview is the current operations-server home page for this family and language. "
@@ -220,6 +235,10 @@ def main():
         st.markdown(f"### {texts.get('rendered_preview', 'Rendered Preview')}")
         st.markdown(f'<iframe srcdoc="{html.escape(html_content)}" style="width:100%; height:600px; border:1px solid #ccc;"></iframe>', unsafe_allow_html=True)
 
+    st.caption(texts.get(
+        "newsletter_send_help",
+        "Send emails this preview to the family's active subscribers.",
+    ))
     if st.button(texts.get("send", "Send"), type="primary", key="newsletter_send_button"):
         _show_delivery(nl.deliver_newsletter(preview, send=True), texts)
 

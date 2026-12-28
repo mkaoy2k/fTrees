@@ -16,6 +16,7 @@ from ops_dbMgmt import (
     get_table_structure,
     init_db_management,
     remove_column_if_exists,
+    structure_display_rows,
 )
 
 
@@ -79,16 +80,7 @@ def show_db_management():
     })
 
     if columns:
-        column_data = []
-        for col in columns:
-            column_data.append({
-                "Column Name": col[1],
-                "Data Type": col[2],
-                "Allow NULL": "No" if col[3] else "Yes",
-                "Default": col[4] or "None",
-                "Primary Key": "Yes" if col[5] else "No",
-            })
-        st.table(column_data)
+        st.table(structure_display_rows(columns, texts))
 
         with st.expander(_text(texts, "danger_zone", "Danger Zone"), expanded=False):
             st.warning("⚠️ This action cannot be undone!")

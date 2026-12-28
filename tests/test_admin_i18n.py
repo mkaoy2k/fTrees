@@ -40,6 +40,20 @@ class AdminI18nSourceTests(unittest.TestCase):
         self.assertIn("Current family_id", source)
         self.assertIn("All families", source)
 
+    def test_member_search_uses_localized_date_placeholder(self):
+        source = (ROOT / "fTrees.py").read_text(encoding="utf-8")
+        start = source.index("def search_members_page()")
+        end = source.index("\ndef ", start + 1)
+        page = source[start:end]
+        self.assertIn('UI_TEXTS.get("date_placeholder", "in YYYY-MM-DD format")', page)
+        self.assertNotIn('placeholder="in YYYY-MM-DD format"', page)
+
+    def test_db_mgmt_uses_localized_schema_headers(self):
+        source = (ROOT / "pages" / "12_dbMgmt.py").read_text(encoding="utf-8")
+        self.assertIn("structure_display_rows", source)
+        self.assertIn("structure_display_rows(columns, texts)", source)
+        self.assertNotIn('"Column Name": col[1]', source)
+
 
 class SchemaHeaderTests(unittest.TestCase):
     COLUMNS = [

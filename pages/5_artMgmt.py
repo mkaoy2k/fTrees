@@ -17,6 +17,7 @@ import streamlit as st
 import context_utils as cu
 import db_utils as dbm
 import email_utils as eu
+import family_picker
 import funcUtils as fu
 from nav import render_sidebar, require_role
 
@@ -195,13 +196,17 @@ def main():
         with filter_col:
             filter_all = st.checkbox(_admin_label("all_families", "All families"), value=True)
         with id_col:
-            filter_family = st.number_input(
+            filter_family = family_picker.render_family_select(
                 _admin_label("filter_family_id", "Filter family_id"),
-                min_value=0,
-                value=int(own_family_id or 0),
-                step=1,
+                key="art_filter_family",
+                texts=fu.session_texts() or {},
+                role=st.session_state.get("user_state"),
+                own_family_id=own_family_id,
+                default_id=own_family_id,
                 disabled=filter_all,
             )
+            if filter_family is None:
+                filter_family = 0
     scope = dbm.article_access_scope(
         st.session_state.get("user_state"),
         own_family_id,
@@ -272,16 +277,23 @@ def main():
                 author = st.text_input(UI_TEXTS["AUTHOR"])
                 source = st.text_input(UI_TEXTS["SOURCE"])
                 if is_platform:
-                    create_family = st.number_input(
-                        "family_id",
-                        min_value=0,
-                        value=int(filter_family or 0),
-                        step=1,
+                    create_family = family_picker.render_family_select(
+                        _admin_label("family", "Family"),
                         key="create_article_family_id",
+                        texts=fu.session_texts() or {},
+                        role=st.session_state.get("user_state"),
+                        own_family_id=own_family_id,
+                        default_id=filter_family or own_family_id,
                     )
+                    if create_family is None:
+                        create_family = 0
                 else:
                     create_family = own_family_id
-                    st.write(f"family_id: {create_family}")
+                    family = dbm.get_family(create_family) if create_family else None
+                    st.write(family_picker.family_label(
+                        family or {"id": create_family, "name": ""},
+                        fu.session_texts() or {},
+                    ))
                 create_clicked = st.form_submit_button(f"{UI_TEXTS.get('ADD', 'Add')} {UI_TEXTS['ARTICLE']}")
             if create_clicked:
                 created = dbm.add_or_update_article(

@@ -312,5 +312,16 @@
     "no": "Nej",
     "platform_admin_article_filter": "Platformadministrator: alle familiers artikler vises, medmindre du filtrerer.",
     "primary_key": "Primærnøgle",
-    "yes": "Ja"
+    "yes": "Ja",
+    "family_picker_empty": "Ingen familier er tilgængelige.",
+    "media_depth_help": "1 viser én generation over og under fokusmedlemmet. 4 viser fire generationer over og under.",
+    "newsletter_ops_help": "Åbner det offentlige FamilyTreesOps-nyhedsbrevsted i en ny fane.",
+    "newsletter_ops_link": "Åbn FamilyTreesOps",
+    "newsletter_preview_only": "Dette er kun en forhåndsvisning. Der sendes ingen e-mail, før du klikker på Send.",
+    "newsletter_send_help": "Send sender denne forhåndsvisning til familiens aktive abonnenter.",
+    "three_gen_caption": "Den fremhævede boks er det valgte medlem. Øverste rækker er forældre og bedsteforældre. Nederste rækker er børn og børnebørn.",
+    "three_gen_no_members": "Ingen medlemmer i denne familie matcher det navn.",
+    "three_gen_pick_member": "Vælg et medlem",
+    "three_gen_search_name": "Søg medlemmer efter navn",
+    "three_gen_view_help": "Vælg en familie og et medlem, og tegn derefter de tre generationer over og under personen."
 }

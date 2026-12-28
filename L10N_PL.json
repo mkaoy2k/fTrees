@@ -311,5 +311,16 @@
     "no": "Nie",
     "platform_admin_article_filter": "Administrator platformy: artykuły wszystkich rodzin są wyświetlane, chyba że zastosujesz filtr.",
     "primary_key": "Klucz główny",
-    "yes": "Tak"
+    "yes": "Tak",
+    "family_picker_empty": "Brak dostępnych rodzin.",
+    "media_depth_help": "1 pokazuje jedno pokolenie powyżej i poniżej wybranego członka. 4 pokazuje cztery pokolenia powyżej i poniżej.",
+    "newsletter_ops_help": "Otwiera publiczną witrynę newslettera FamilyTreesOps w nowej karcie.",
+    "newsletter_ops_link": "Otwórz FamilyTreesOps",
+    "newsletter_preview_only": "To tylko podgląd. Żaden e-mail nie zostanie wysłany, dopóki nie klikniesz Wyślij.",
+    "newsletter_send_help": "Wyślij przekazuje ten podgląd aktywnym subskrybentom rodziny.",
+    "three_gen_caption": "Wyróżnione pole to wybrany członek. Górne rzędy to rodzice i dziadkowie. Dolne rzędy to dzieci i wnuki.",
+    "three_gen_no_members": "W tej rodzinie nie ma członków o tej nazwie.",
+    "three_gen_pick_member": "Wybierz członka",
+    "three_gen_search_name": "Szukaj członków według nazwiska",
+    "three_gen_view_help": "Wybierz rodzinę i członka, a następnie narysuj trzy pokolenia powyżej i poniżej tej osoby."
 }
