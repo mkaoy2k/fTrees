@@ -132,6 +132,17 @@ class PageHookupTests(unittest.TestCase):
         self.assertIn("three_gen_search_name", three)
         self.assertIn("three_gen_caption", three)
         self.assertNotIn("st.number_input", three)
+        related = (ROOT / "pages" / "7_show_related.py").read_text(encoding="utf-8")
+        case = (ROOT / "pages" / "8_caseMgmt.py").read_text(encoding="utf-8")
+        self.assertIn("family_picker.render_family_select", related)
+        self.assertIn("family_picker.render_member_select", related)
+        self.assertIn("show_relation_graph", related)
+        self.assertNotIn("st.number_input", related)
+        self.assertNotIn("UI_TEXTS['submit']", related)
+        self.assertIn("family_picker.render_member_select", case)
+        self.assertIn("_case_pick_member", case)
+        self.assertNotIn("search_parent_id", case)
+        self.assertNotIn("add_adopted_parent_family_id_2\",\n                    min_value=0", case)
 
 
 if __name__ == "__main__":

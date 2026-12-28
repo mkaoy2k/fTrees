@@ -12,11 +12,20 @@ import streamlit as st
 import db_utils as dbm
 import funcUtils as fu
 import context_utils as cu
+import family_picker
 import pandas as pd
 from dotenv import load_dotenv
 import logging
 import os
-from case_helpers import chosen_parents, lookup_members, member_user_fields, parent_relation, project_env_file
+from case_helpers import (
+    chosen_parents,
+    family_id_from_member,
+    family_id_from_parents,
+    lookup_members,
+    member_user_fields,
+    parent_relation,
+    project_env_file,
+)
 from nav import render_sidebar, require_role
 
 # --- Initialize system environment --- from here
@@ -60,6 +69,95 @@ logger.addHandler(console_handler)
 logging.basicConfig(level=logging.WARNING)
 logging.getLogger().setLevel(logging.WARNING)
 
+
+def _ui(key, fallback=""):
+    """Catalog text for ``key``, or ``fallback`` when the catalog has no value."""
+    texts = globals().get("UI_TEXTS") or {}
+    value = texts.get(key) if isinstance(texts, dict) else None
+    return value if isinstance(value, str) and value else fallback
+
+
+def _role_scope():
+    role = st.session_state.get("user_state")
+    own = (st.session_state.get("app_context") or {}).get("family_id")
+    return role, own
+
+
+def _case_family_picker(key, *, default_id=None, disabled=None, label=None):
+    """Named family selector scoped to the signed-in role."""
+    role, own = _role_scope()
+    if disabled is None:
+        disabled = role != dbm.User_State["p_admin"]
+    chosen = family_picker.render_family_select(
+        label or _ui("media_choose_family", "Choose a family"),
+        key=key,
+        texts=UI_TEXTS,
+        role=role,
+        own_family_id=own,
+        default_id=default_id if default_id is not None else own,
+        disabled=disabled,
+    )
+    return 0 if chosen is None else chosen
+
+
+def _case_pick_member(prefix, *, label=None):
+    """Family picker, name search, and named member picker. Enter does not write."""
+    family_id = _case_family_picker(f"{prefix}_family")
+    if not family_id:
+        st.info(_ui("family_picker_empty", "No families are available."))
+        return None
+    query = st.text_input(
+        _ui("three_gen_search_name", "Search members by name"),
+        key=f"{prefix}_name_query",
+    )
+    member_id = family_picker.render_member_select(
+        label or _ui("three_gen_pick_member", "Choose a member"),
+        key=f"{prefix}_member",
+        family_id=family_id,
+        query=query,
+        texts=UI_TEXTS,
+    )
+    if not member_id:
+        return None
+    found = lookup_members(member_id=member_id)
+    return found[0] if found else None
+
+
+def _show_family(family_id):
+    """Read-only family label for a derived family id."""
+    family = dbm.get_family(family_id) if family_id else None
+    family = family or {"id": family_id, "name": ""}
+    st.write(f"**{UI_TEXTS['family']}:** {family_picker.family_label(family, UI_TEXTS)}")
+
+
+def _search_buttons():
+    """Search, Reset, and Refresh in a consistent left-to-right order."""
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        search_clicked = st.form_submit_button(UI_TEXTS["search"], type="primary")
+    with col2:
+        reset_clicked = st.form_submit_button(UI_TEXTS["reset"], type="secondary")
+    with col3:
+        refresh_clicked = st.form_submit_button(UI_TEXTS["refresh"], type="secondary")
+    return search_clicked, reset_clicked, refresh_clicked
+
+
+def _write_buttons(primary_label):
+    """Primary write button, then Reset and Refresh."""
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        submitted = st.form_submit_button(primary_label, type="primary")
+    with col2:
+        reset_clicked = st.form_submit_button(UI_TEXTS["reset"], type="secondary")
+    with col3:
+        refresh_clicked = st.form_submit_button(UI_TEXTS["refresh"], type="secondary")
+    return submitted, reset_clicked, refresh_clicked
+
+
+def _member_missing_warning(query=""):
+    st.warning(_ui("member_search_none", "No matching members found."))
+
+
 def new_birth_page():
     """
     Display new birth page
@@ -80,88 +178,35 @@ def new_birth_page():
     
     # Only show search form if either father or mother is not selected
     if st.session_state.selected_parents['father'] is None or st.session_state.selected_parents['mother'] is None:
-        with st.form("search_parents_form"):
-            st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['member']}: {UI_TEXTS['parent']} {UI_TEXTS['details']}")
-            
-            # Show which parent we're searching for
-            if st.session_state.selected_parents['father'] is None and st.session_state.selected_parents['mother'] is None:
-                st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['dad']} {UI_TEXTS['and']} {UI_TEXTS['mom']}")
-            elif st.session_state.selected_parents['father'] is None:
-                st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['dad']}")
-            else:
-                st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['mom']}")
-            
-            search_type = st.radio(
-                f"{UI_TEXTS['search_by']} {UI_TEXTS['member']} {UI_TEXTS['id']} {UI_TEXTS['or']} {UI_TEXTS['name']}*",
-                [f"{UI_TEXTS['member']} {UI_TEXTS['id']}", f"{UI_TEXTS['member']} {UI_TEXTS['name']}",],
-                horizontal=True,
-                key="search_parent_type",
-                index=0
-            )
-            col11, col12 = st.columns([1, 10])
-            with col11:
-                parent_id = st.number_input(
-                    f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}",
-                    min_value=0,
-                    step=1,
-                key="search_parent_id"
-                )
-            
-            with col12:
-                parent_name = st.text_input(
-                    f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['name']}",
-                    value="",
-                    key="search_parent_name"
-                )
-
-            btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 1])
-            with btn_col2:
-                reset_search = st.form_submit_button(f"{UI_TEXTS['reset']} {UI_TEXTS['search']}", type="secondary")
-            with btn_col1:
-                search_clicked = st.form_submit_button(UI_TEXTS['search'], type="primary")
-            with btn_col3:
-                refresh_clicked = st.form_submit_button(UI_TEXTS['refresh'], type="secondary")
-            # Handle reset
+        st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['member']}: {UI_TEXTS['parent']} {UI_TEXTS['details']}")
+        if st.session_state.selected_parents['father'] is None and st.session_state.selected_parents['mother'] is None:
+            st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['dad']} {UI_TEXTS['and']} {UI_TEXTS['mom']}")
+        elif st.session_state.selected_parents['father'] is None:
+            st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['dad']}")
+        else:
+            st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['mom']}")
+        picked_parent = _case_pick_member("search_parent")
+        with st.form("search_parents_form", enter_to_submit=False):
+            search_clicked, reset_search, refresh_clicked = _search_buttons()
             if reset_search:
                 st.session_state.search_results = []
                 st.session_state.selected_parents = {'father': None, 'mother': None}
                 st.rerun()
-            # Handle refresh
             if refresh_clicked:
                 st.rerun()
             if search_clicked:
-                # Search by id or name
-                if search_type == f"{UI_TEXTS['member']} {UI_TEXTS['id']}":
-                    # Search by id
-                    try:
-                        parent = (lookup_members(member_id=parent_id) or [None])[0]
-                        if parent:
-                            if parent.get('sex', '').lower() == 'male':
-                                st.session_state.selected_parents['father'] = parent['id']
-                            elif parent.get('sex', '').lower() == 'female':
-                                st.session_state.selected_parents['mother'] = parent['id']
-                            st.session_state.search_results.append(parent)
-                        else:
-                            st.warning(f"⚠️ {parent_id}: {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                    except ValueError as e:
-                        fu.show_user_error(f"⚠️ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e, warn=True)
-                    except Exception as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                elif search_type == f"{UI_TEXTS['member']} {UI_TEXTS['name']}":
-                    # Search by name
-                    parent_name = parent_name.strip().lower()
-                    try:
-                        if parent_name:
-                            members = lookup_members(name=parent_name)
-                            if members:
-                                for member in members:
-                                    st.session_state.search_results.append(member)
-                            else:
-                                st.warning(f"❌ {parent_name}: {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                    except ValueError as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                    except Exception as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
+                try:
+                    parent = picked_parent
+                    if parent:
+                        if parent.get('sex', '').lower() == 'male':
+                            st.session_state.selected_parents['father'] = parent['id']
+                        elif parent.get('sex', '').lower() == 'female':
+                            st.session_state.selected_parents['mother'] = parent['id']
+                        st.session_state.search_results.append(parent)
+                    else:
+                        _member_missing_warning()
+                except Exception as e:
+                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
             
     # Display search results with checkboxes for father/mother selection
     if hasattr(st.session_state, 'search_results') and st.session_state.search_results:
@@ -217,7 +262,7 @@ def new_birth_page():
     # Show new birth form if either father or mother is selected
     if st.session_state.selected_parents.get('father') or st.session_state.selected_parents.get('mother'):
         # New member form
-        with st.form("new_birth_form"):
+        with st.form("new_birth_form", enter_to_submit=False):
             st.subheader(f"### {UI_TEXTS['new']} {UI_TEXTS['member']}: {UI_TEXTS['child']} {UI_TEXTS['details']}")
             
             # Selected parents info
@@ -246,12 +291,11 @@ def new_birth_page():
                     placeholder=UI_TEXTS['date_placeholder'],
                     key="add_new_birth_child_born_2"
                 )
-                family_id = father.get('family_id', 0) if father else mother.get('family_id', 0) if mother else 0
+                family_id = family_id_from_parents(father, mother)
                 if family_id == 0:
                     st.error(f"❌ {UI_TEXTS['unauthorized']} {UI_TEXTS['add']} {UI_TEXTS['member']} {UI_TEXTS['page']}")
                     st.stop()
-                st.write(f"**{UI_TEXTS['family']} {UI_TEXTS['id']}:**")
-                st.write(family_id)
+                _show_family(family_id)
                 
                 # Auto-calculate generation if parents exist
                 parent_gen = None
@@ -297,17 +341,9 @@ def new_birth_page():
                     key="add_new_birth_child_url_2"
                 )
             
-            # Form actions
-            col_btn1, col_btn2, col_btn3 = st.columns([1, 1, 1])
-            with col_btn1:
-                submit_clicked = st.form_submit_button(
-                    f"{UI_TEXTS['create']} {UI_TEXTS['member']}",
-                    type="primary"
-                )
-            with col_btn2:
-                reset_clicked = st.form_submit_button(UI_TEXTS['reset'], type="secondary")
-            with col_btn3:
-                refresh_clicked = st.form_submit_button(UI_TEXTS['refresh'], type="secondary")
+            submit_clicked, reset_clicked, refresh_clicked = _write_buttons(
+                f"{UI_TEXTS['create']} {UI_TEXTS['member']}"
+            )
             # Handle reset
             if reset_clicked:
                 st.session_state.search_results = []
@@ -406,63 +442,24 @@ def new_death_page():
     """
     logger.debug(f"{fu.get_function_name()}: {UI_TEXTS['new']} {UI_TEXTS['death']} {UI_TEXTS['page']}")
     
-    # Search form
-    with st.form("search_member_to_end_form"):
-        st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['deceased']} {UI_TEXTS['member']}")
-        search_type = st.radio(
-            UI_TEXTS['search_by'],
-            [f"{UI_TEXTS['member']} {UI_TEXTS['id']}", f"{UI_TEXTS['member']} {UI_TEXTS['name']}",],
-            horizontal=True
-        )
-        col11, col12 = st.columns([1, 10])
-        with col11:
-            member_id = st.number_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}",
-                min_value=1,
-                step=1,
-                key="member_to_end_id"
-            )
-            search_clicked = st.form_submit_button(UI_TEXTS['search'], type="primary")
-
-        with col12:
-            name = st.text_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['name']}",
-                key="member_to_end_name"
-            )
-            reset_clicked = st.form_submit_button(UI_TEXTS['reset'], type="secondary")
-        
-        # Handle reset
+    st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['deceased']} {UI_TEXTS['member']}")
+    picked_member = _case_pick_member("member_to_end")
+    with st.form("search_member_to_end_form", enter_to_submit=False):
+        search_clicked, reset_clicked, refresh_clicked = _search_buttons()
         if reset_clicked:
             st.session_state.search_results = []
             st.rerun()
-        # Display search results
+        if refresh_clicked:
+            st.rerun()
         if search_clicked:
             st.session_state.search_results = []
-            if search_type == f"{UI_TEXTS['member']} {UI_TEXTS['id']}" and member_id:
-                try:
-                    member = (lookup_members(member_id=member_id) or [None])[0]
-                    if member:
-                        st.session_state.search_results = [member]
-                    else:
-                        st.warning(f"⚠️ {member_id}: {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                except ValueError as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-            elif search_type == f"{UI_TEXTS['member']} {UI_TEXTS['name']}" and name.strip():
-                # Search members by name (case insensitive)
-                name = name.strip().lower()
-                try:
-                    if name:
-                        members = lookup_members(name=name)
-                        if members:
-                            st.session_state.search_results = members
-                        else:
-                            st.warning(f"⚠️ {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}: {name}")
-                except ValueError as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
+            try:
+                if picked_member:
+                    st.session_state.search_results = [picked_member]
+                else:
+                    _member_missing_warning()
+            except Exception as e:
+                fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
     
     # Display search results and marriage_form
     if hasattr(st.session_state, 'search_results') and st.session_state.search_results:
@@ -480,7 +477,7 @@ def new_death_page():
         selected_member = member_options[selected_member_key]
         
         # Death form for selected member
-        with st.form("death_form"):
+        with st.form("death_form", enter_to_submit=False):
             
             # Get partner details
             st.write(f"### {UI_TEXTS['member']} {UI_TEXTS['details']}")
@@ -500,15 +497,11 @@ def new_death_page():
                 format_func=lambda code: UI_TEXTS.get(f"precision_{code}", code),
                 key="member_to_end_precision",
             )
-            btn_col1, btn_col2 = st.columns([1, 1])
-            with btn_col1:
-                submit_clicked = st.form_submit_button(UI_TEXTS['submit'], type="primary")
-            with btn_col2:
-                reset_clicked = st.form_submit_button(UI_TEXTS['reset'], type="secondary")
-            
-            # Handle reset
+            submit_clicked, reset_clicked, refresh_clicked = _write_buttons(UI_TEXTS['submit'])
             if reset_clicked:
                 st.session_state.search_results = []
+                st.rerun()
+            if refresh_clicked:
                 st.rerun()
             # Handle form submission
             if submit_clicked:
@@ -562,92 +555,36 @@ def new_adopted_child_page():
     
     # Only show search form if either father or mother is not selected
     if st.session_state.selected_parents['father'] is None or st.session_state.selected_parents['mother'] is None:
-        with st.form("search_adopted_parent_form"):
-            st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['member']}: {UI_TEXTS['parent']} {UI_TEXTS['details']}")
-    
-            # Show which parent we're searching for
-            if st.session_state.selected_parents['father'] is None and st.session_state.selected_parents['mother'] is None:
-                st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['dad']} {UI_TEXTS['and']} {UI_TEXTS['mom']}")
-            elif st.session_state.selected_parents['father'] is None:
-                st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['dad']}")
-            else:
-                st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['mom']}")
-            
-            # Step 1: Find adopted parent by id or name
-            search_type = st.radio(
-                    f"{UI_TEXTS['search_by']} {UI_TEXTS['member']} {UI_TEXTS['id']} {UI_TEXTS['or']} {UI_TEXTS['name']}",
-                [f"{UI_TEXTS['member']} {UI_TEXTS['id']}", f"{UI_TEXTS['member']} {UI_TEXTS['name']}",],
-                horizontal=True,
-                key="adopted_parent_search_type",
-                index=0
-            )
-            col11, col12 = st.columns([1, 10])
-            with col11:
-                parent_id = st.number_input(
-                    f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}",
-                    min_value=0,
-                    step=1,
-                key="adopted_parent_id"
-            )
-            
-            with col12:
-                parent_name = st.text_input(
-                    f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['name']}",
-                    value="",
-                    key="adopted_parent_name"
-                )
-            
-            btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 1])
-            with btn_col2:
-                reset_search = st.form_submit_button(f"{UI_TEXTS['reset']} {UI_TEXTS['search']}", type="secondary")
-            with btn_col1:
-                search_clicked = st.form_submit_button(UI_TEXTS['search'], type="primary")
-            with btn_col3:
-                refresh_clicked = st.form_submit_button(UI_TEXTS['refresh'], type="secondary")
-            
-            # Handle reset
+        st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['member']}: {UI_TEXTS['parent']} {UI_TEXTS['details']}")
+        if st.session_state.selected_parents['father'] is None and st.session_state.selected_parents['mother'] is None:
+            st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['dad']} {UI_TEXTS['and']} {UI_TEXTS['mom']}")
+        elif st.session_state.selected_parents['father'] is None:
+            st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['dad']}")
+        else:
+            st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['mom']}")
+        picked_parent = _case_pick_member("adopted_parent")
+        with st.form("search_adopted_parent_form", enter_to_submit=False):
+            search_clicked, reset_search, refresh_clicked = _search_buttons()
             if reset_search:
                 st.session_state.search_results = []
                 st.session_state.selected_parents = {'father': None, 'mother': None}
                 st.rerun()
-            
-            # Handle refresh
             if refresh_clicked:
                 st.rerun()
-        
             if search_clicked:
                 st.session_state.search_results = []
-                if search_type == f"{UI_TEXTS['member']} {UI_TEXTS['id']}":
-                    # Search by id
-                    try:
-                        parent = (lookup_members(member_id=parent_id) or [None])[0]
-                        if parent:
-                            if parent.get('sex', '').lower() == 'male':
-                                st.session_state.selected_parents['father'] = parent['id']
-                            elif parent.get('sex', '').lower() == 'female':
-                                st.session_state.selected_parents['mother'] = parent['id']
-                            st.session_state.search_results.append(parent)
-                        else:
-                            st.warning(f"⚠️ {parent_id}: {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                    except ValueError as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                    except Exception as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                elif search_type == f"{UI_TEXTS['member']} {UI_TEXTS['name']}":
-                    # Search by name
-                    parent_name = parent_name.strip().lower()
-                    try:
-                        if parent_name:
-                            parents = lookup_members(name=parent_name)
-                            if parents:
-                                for parent in parents:
-                                    st.session_state.search_results.append(parent)
-                        else:
-                            st.warning(f"⚠️ {parent_name}: {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                    except ValueError as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                    except Exception as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
+                try:
+                    parent = picked_parent
+                    if parent:
+                        if parent.get('sex', '').lower() == 'male':
+                            st.session_state.selected_parents['father'] = parent['id']
+                        elif parent.get('sex', '').lower() == 'female':
+                            st.session_state.selected_parents['mother'] = parent['id']
+                        st.session_state.search_results.append(parent)
+                    else:
+                        _member_missing_warning()
+                except Exception as e:
+                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
             
     # Display search results with checkboxes for father/mother selection
     if st.session_state.search_results: 
@@ -702,7 +639,7 @@ def new_adopted_child_page():
                         st.session_state.selected_parents['mother'] = None
        
     # New member form
-    with st.form("new_adopted_child_form"):
+    with st.form("new_adopted_child_form", enter_to_submit=False):
         st.subheader(f"{UI_TEXTS['new']} {UI_TEXTS['member']}: {UI_TEXTS['adopted_child']} {UI_TEXTS['details']}")
         # Selected parents info
         father = dbm.get_member(st.session_state.selected_parents.get('father', 0)) if st.session_state.selected_parents.get('father') else None
@@ -732,8 +669,18 @@ def new_adopted_child_page():
                 placeholder=UI_TEXTS['date_placeholder'],
                 key="add_adopted_child_born_2"
             )
-            family_id = father.get('family_id', 0) if father else (mother.get('family_id', 0) if mother else 0)
-            st.write(f"**{UI_TEXTS['family']} {UI_TEXTS['id']}:** {family_id}")
+            family_id = family_id_from_parents(father, mother)
+            if family_id:
+                _show_family(family_id)
+            else:
+                family_id = _case_family_picker(
+                    "new_adopted_child_fallback_family",
+                    label=UI_TEXTS["family"],
+                )
+                st.caption(_ui(
+                    "case_family_from_member",
+                    "The family comes from the selected parent. Choose a family if no parent is selected yet.",
+                ))
 
             # Auto-calculate generation if parents exist
             parent_gen = None
@@ -795,13 +742,7 @@ def new_adopted_child_page():
                 index=0
             )
         
-        btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 1])
-        with btn_col2:
-            reset_clicked = st.form_submit_button(UI_TEXTS['reset'], type="secondary")
-        with btn_col1:
-            submit_clicked = st.form_submit_button(UI_TEXTS['submit'], type="primary")
-        with btn_col3:
-            refresh_clicked = st.form_submit_button(UI_TEXTS['refresh'], type="secondary")
+        submit_clicked, reset_clicked, refresh_clicked = _write_buttons(UI_TEXTS['submit'])
         # Handle form submission
         if reset_clicked:
             st.session_state.search_results = []
@@ -817,6 +758,8 @@ def new_adopted_child_page():
                 st.error(f"❌ {UI_TEXTS['relation']} {UI_TEXTS['field']} {UI_TEXTS['required']}")
             elif not parents:
                 st.error(f"❌ {UI_TEXTS['select']} {UI_TEXTS['at_least_one']} {UI_TEXTS['dad']} {UI_TEXTS['or']} {UI_TEXTS['mom']} {UI_TEXTS['from']} {UI_TEXTS['search']} {UI_TEXTS['member']} {UI_TEXTS['form']}.")
+            elif not family_id:
+                st.error(_ui("case_family_required", "Choose a family before creating this member."))
             else:
                 try:
                     # Create member record
@@ -895,60 +838,24 @@ def new_adopted_parent_page():
     """
     logger.debug(f"{fu.get_function_name()}: {UI_TEXTS['new']} {UI_TEXTS['adopted_parent']} {UI_TEXTS['page']}")
     
-    # Search form 
-    with st.form("search_adopted_child_form"):
-        st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['member']}: {UI_TEXTS['child']} {UI_TEXTS['details']}")
-        search_type = st.radio(
-            f"{UI_TEXTS['search_by']} {UI_TEXTS['member']} {UI_TEXTS['id']} {UI_TEXTS['or']} {UI_TEXTS['name']}",
-            [f"{UI_TEXTS['member']} {UI_TEXTS['id']}", f"{UI_TEXTS['member']} {UI_TEXTS['name']}",],
-            horizontal=True,
-            key="adopted_child_search_type",
-            index=0
-        )
-        col11, col12 = st.columns([1, 10])
-        with col11:
-            child_id = st.number_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}",
-                min_value=0,
-                step=1,
-                key="adopted_child_id"
-            )
-        with col12:
-            child_name = st.text_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['name']}",
-                value="",
-                key="adopted_child_name"
-            )
-        search_clicked = st.form_submit_button(UI_TEXTS['search'], type="primary")
-        
-        # Display search results
+    st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['member']}: {UI_TEXTS['child']} {UI_TEXTS['details']}")
+    picked_child = _case_pick_member("adopted_child")
+    with st.form("search_adopted_child_form", enter_to_submit=False):
+        search_clicked, reset_clicked, refresh_clicked = _search_buttons()
+        if reset_clicked:
+            st.session_state.search_results = []
+            st.rerun()
+        if refresh_clicked:
+            st.rerun()
         if search_clicked:
             st.session_state.search_results = []
-            if search_type == f"{UI_TEXTS['member']} {UI_TEXTS['id']}" and child_id:
-                try:
-                    child = (lookup_members(member_id=child_id) or [None])[0]
-                    if child:
-                        st.session_state.search_results = [child]
-                    else:
-                        st.warning(f"⚠️ {child_id}: {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                except ValueError as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-            elif search_type == f"{UI_TEXTS['member']} {UI_TEXTS['name']}" and child_name.strip():
-                # Search members by name (case insensitive)
-                name = child_name.strip().lower()
-                try:
-                    if name:
-                        members = lookup_members(name=name)
-                        if members:
-                            st.session_state.search_results = members
-                        else:
-                            st.warning(f"⚠️ {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}: {name}")
-                except ValueError as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
+            try:
+                if picked_child:
+                    st.session_state.search_results = [picked_child]
+                else:
+                    _member_missing_warning()
+            except Exception as e:
+                fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
     
     # Display search results and adopted parent form
     if hasattr(st.session_state, 'search_results') and st.session_state.search_results:
@@ -966,7 +873,7 @@ def new_adopted_parent_page():
         selected_child = child_options[selected_child_key]
         
         # Display adopted parent form for new member
-        with st.form("adopted_parent_form"):
+        with st.form("adopted_parent_form", enter_to_submit=False):
             
             # Get child details
             st.write(f"### {UI_TEXTS['child']} {UI_TEXTS['details']}")
@@ -991,13 +898,14 @@ def new_adopted_parent_page():
                     help=UI_TEXTS['date_placeholder'],
                     key="add_adopted_parent_born_date_2"
                 )
-                family_id = st.number_input(
-                    f"{UI_TEXTS['family']} {UI_TEXTS['id']}",
-                    min_value=0,
-                    step=1,
-                    value=0,
-                    key="add_adopted_parent_family_id_2"
-                )
+                family_id = family_id_from_member(selected_child)
+                if family_id:
+                    _show_family(family_id)
+                else:
+                    family_id = _case_family_picker(
+                        "add_adopted_parent_family_id_2",
+                        label=UI_TEXTS["family"],
+                    )
                 gen_order = st.number_input(
                     f"{UI_TEXTS['gen_order']}*",
                     min_value=0,
@@ -1048,8 +956,6 @@ def new_adopted_parent_page():
                     help=UI_TEXTS['date_placeholder'],
                     key="add_adopted_parent_relation_join_date_2"
                 )
-                submit_clicked = st.form_submit_button(UI_TEXTS['submit'], type="primary")
-            with col32:
                 adopted_relations = [dbm.Relation_Type['parent ai'], dbm.Relation_Type['parent ao']]
                 relation_type = st.selectbox(
                     f"{UI_TEXTS['relation_type']}*",
@@ -1058,10 +964,12 @@ def new_adopted_parent_page():
                     key="add_adopted_parent_relation_type_2",
                     index=0
                 )
-                reset_clicked = st.form_submit_button(UI_TEXTS['reset'], type="secondary")
+            submit_clicked, reset_clicked, refresh_clicked = _write_buttons(UI_TEXTS['submit'])
             if reset_clicked:
                 if 'search_results' in st.session_state:
                     del st.session_state['search_results']
+                st.rerun()
+            if refresh_clicked:
                 st.rerun()
             if submit_clicked:
                 member_id = None
@@ -1143,84 +1051,35 @@ def divorce_seperation_page():
     
     # Only show search form if either partner1 or partner2 is not selected
     if st.session_state.selected_parties['partner1'] is None or st.session_state.selected_parties['partner2'] is None:
-        with st.form("search_spouse_to_end_form"):
-            st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['spouse']} {UI_TEXTS['as']} {UI_TEXTS['partner']}")
-            
-            # Show which partner we're searching for
-            if st.session_state.selected_parties['partner1'] is None and st.session_state.selected_parties['partner2'] is None:
-                st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['partner']}-1 {UI_TEXTS['and']} {UI_TEXTS['partner']}-2")
-            elif st.session_state.selected_parties['partner1'] is None:
-                st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['partner']}-1")
-            else:
-                st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['partner']}-2")
-            
-            search_type = st.radio(
-                f"{UI_TEXTS['search_by']} {UI_TEXTS['member']} {UI_TEXTS['id']} {UI_TEXTS['or']} {UI_TEXTS['name']}*",
-                [f"{UI_TEXTS['member']} {UI_TEXTS['id']}", f"{UI_TEXTS['member']} {UI_TEXTS['name']}",],
-                horizontal=True,
-                key="search_spouse_to_end_type",
-                index=0
-            )
-            col11, col12 = st.columns([1, 10])
-            with col11:
-                member_id = st.number_input(
-                    f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}",
-                    min_value=1,
-                    step=1,
-                    key="spouse_to_end_id"
-                )
-            with col12:
-                name = st.text_input(
-                    f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['name']}",
-                    key="spouse_to_end_name"
-                )
-            btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 1])
-            with btn_col2:
-                reset_search = st.form_submit_button(f"{UI_TEXTS['reset']} {UI_TEXTS['search']}", type="secondary")
-            with btn_col1:
-                search_clicked = st.form_submit_button(UI_TEXTS['search'], type="primary")
-            with btn_col3:
-                refresh_clicked = st.form_submit_button(UI_TEXTS['refresh'], type="secondary")
-            # Handle reset
+        st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['spouse']} {UI_TEXTS['as']} {UI_TEXTS['partner']}")
+        if st.session_state.selected_parties['partner1'] is None and st.session_state.selected_parties['partner2'] is None:
+            st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['partner']}-1 {UI_TEXTS['and']} {UI_TEXTS['partner']}-2")
+        elif st.session_state.selected_parties['partner1'] is None:
+            st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['partner']}-1")
+        else:
+            st.info(f"{UI_TEXTS['search_for']} {UI_TEXTS['partner']}-2")
+        picked_member = _case_pick_member("spouse_to_end")
+        with st.form("search_spouse_to_end_form", enter_to_submit=False):
+            search_clicked, reset_search, refresh_clicked = _search_buttons()
             if reset_search:
                 st.session_state.search_results = []
                 st.session_state.selected_parties = {'partner1': None, 'partner2': None}
                 st.rerun()
-            # Handle refresh
             if refresh_clicked:
                 st.rerun()
             if search_clicked:
-                # Search by id or name
-                if search_type == f"{UI_TEXTS['member']} {UI_TEXTS['id']}" and member_id:
-                    try:
-                        member = (lookup_members(member_id=member_id) or [None])[0]
-                        if member:
-                            if st.session_state.selected_parties['partner1'] is None:
-                                st.session_state.selected_parties['partner1'] = member
-                            else:
-                                st.session_state.selected_parties['partner2'] = member
-                            st.session_state.search_results.append(member)
+                try:
+                    member = picked_member
+                    if member:
+                        if st.session_state.selected_parties['partner1'] is None:
+                            st.session_state.selected_parties['partner1'] = member
                         else:
-                            st.warning(f"⚠️ {member_id}: {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                    except ValueError as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                    except Exception as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                elif search_type == f"{UI_TEXTS['member']} {UI_TEXTS['name']}" and name.strip():
-                    # Search members by name (case insensitive)
-                    name = name.strip().lower()
-                    try:
-                        if name:
-                            members = lookup_members(name=name)
-                            if members:
-                                for member in members:
-                                    st.session_state.search_results.append(member)
-                            else:
-                                st.warning(f"⚠️ {name}: {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                    except ValueError as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-                    except Exception as e:
-                        fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
+                            st.session_state.selected_parties['partner2'] = member
+                        st.session_state.search_results.append(member)
+                    else:
+                        _member_missing_warning()
+                except Exception as e:
+                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
     
     # Display search results with checkboxes for selection
     if st.session_state.search_results:
@@ -1270,7 +1129,7 @@ def divorce_seperation_page():
     
     if st.session_state.selected_parties['partner1'] and st.session_state.selected_parties['partner2']:
         # Divorce/Seperation form 
-        with st.form("divorce_seperation_form"):
+        with st.form("divorce_seperation_form", enter_to_submit=False):
             st.subheader(f"{UI_TEXTS['divorce']} {UI_TEXTS['or']} {UI_TEXTS['seperation']}")
             
             # Selected partners info
@@ -1345,17 +1204,7 @@ def divorce_seperation_page():
                     key="divorce_end_date_input"
                 )
             
-            # Form action buttons
-            col_btn1, col_btn2, col_btn3 = st.columns([1, 1, 1])
-            with col_btn1:
-                submit_clicked = st.form_submit_button(
-                    UI_TEXTS['submit'],
-                    type="primary"
-                )
-            with col_btn2:
-                reset_clicked = st.form_submit_button(UI_TEXTS['reset'], type="secondary")
-            with col_btn3:
-                refresh_clicked = st.form_submit_button(UI_TEXTS['refresh'], type="secondary")
+            submit_clicked, reset_clicked, refresh_clicked = _write_buttons(UI_TEXTS['submit'])
             
             # Handle reset
             if reset_clicked:
@@ -1416,53 +1265,24 @@ def new_marriage_partnership_page():
     """
     logger.debug(f"{fu.get_function_name()}: {UI_TEXTS['new']} {UI_TEXTS['marriage']} {UI_TEXTS['or']} {UI_TEXTS['partnership']} {UI_TEXTS['page']}")
     
-    # Search form
-    with st.form("search_spouse_to_join_form"):
-        st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['spouse']} {UI_TEXTS['as']} {UI_TEXTS['partner']}")
-        search_type = st.radio(
-            UI_TEXTS['search_by'],
-            [f"{UI_TEXTS['member']} {UI_TEXTS['id']}", f"{UI_TEXTS['member']} {UI_TEXTS['name']}",],
-            horizontal=True
-        )
-        col11, col12 = st.columns([1, 10])
-        with col11:
-            member_id = st.number_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}",
-                min_value=1,
-                step=1,
-                key="spouse_to_join_id"
-            )
-        with col12:
-            name = st.text_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['name']}",
-                key="spouse_to_join_name"
-            )
-        search_clicked = st.form_submit_button(UI_TEXTS['search'])
-
-        # Display search results
+    st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['spouse']} {UI_TEXTS['as']} {UI_TEXTS['partner']}")
+    picked_member = _case_pick_member("spouse_to_join")
+    with st.form("search_spouse_to_join_form", enter_to_submit=False):
+        search_clicked, reset_clicked, refresh_clicked = _search_buttons()
+        if reset_clicked:
+            st.session_state.search_results = []
+            st.rerun()
+        if refresh_clicked:
+            st.rerun()
         if search_clicked:
             st.session_state.search_results = []
-            if search_type == f"{UI_TEXTS['member']} {UI_TEXTS['id']}" and member_id:
-                try:
-                    member = (lookup_members(member_id=member_id) or [None])[0]
-                    if member:
-                        st.session_state.search_results.append(member)
-                    else:
-                        st.warning(f"⚠️ {member_id}: {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-            elif search_type == f"{UI_TEXTS['member']} {UI_TEXTS['name']}" and name.strip():
-                # Search members by name (case insensitive)
-                name = name.strip().lower()
-                try:
-                    if name:
-                        members = lookup_members(name=name)
-                        if members:
-                            st.session_state.search_results.extend(members)
-                        else:
-                            st.warning(f"⚠️ {UI_TEXTS['member_error']} {UI_TEXTS['members']} {UI_TEXTS['not_found']}: {name}")
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
+            try:
+                if picked_member:
+                    st.session_state.search_results.append(picked_member)
+                else:
+                    _member_missing_warning()
+            except Exception as e:
+                fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
     
     # Display search results and the marriage form
     if hasattr(st.session_state, 'search_results') and st.session_state.search_results:
@@ -1480,7 +1300,7 @@ def new_marriage_partnership_page():
         selected_partner = partner_options[selected_partner_key]
         
         # Marriage form for new member
-        with st.form("marriage_form"):
+        with st.form("marriage_form", enter_to_submit=False):
             
             # Get partner details
             st.write(f"### {UI_TEXTS['partner']} {UI_TEXTS['details']}")
@@ -1505,13 +1325,14 @@ def new_marriage_partnership_page():
                     help=UI_TEXTS['date_placeholder'],
                     key="add_born_date_2"
                 )
-                family_id = st.number_input(
-                    f"{UI_TEXTS['family']} {UI_TEXTS['id']}",
-                    min_value=0,
-                    step=1,
-                    value=0,
-                    key="add_member_family_id_2"
-                )
+                family_id = family_id_from_member(selected_partner)
+                if family_id:
+                    _show_family(family_id)
+                else:
+                    family_id = _case_family_picker(
+                        "add_member_family_id_2",
+                        label=UI_TEXTS["family"],
+                    )
                 gen_order = st.number_input(
                     f"{UI_TEXTS['gen_order']}*",
                     min_value=0,
@@ -1562,17 +1383,19 @@ def new_marriage_partnership_page():
                     help=UI_TEXTS['date_placeholder'],
                     key="add_join_date_2"
                 )
-                submit_button = st.form_submit_button(f"{UI_TEXTS['create']} {UI_TEXTS['relation']}")
-            with col32:
                 relationship_type = st.selectbox(
                     f"{UI_TEXTS['relation_type']}*",
                     [dbm.Relation_Type['spouse'], dbm.Relation_Type['spouse dp'], dbm.Relation_Type['spouse cu']],
                     key="relation_type"
                 )
-                reset_button = st.form_submit_button(f"{UI_TEXTS['reset']}")
+            submit_button, reset_button, refresh_clicked = _write_buttons(
+                f"{UI_TEXTS['create']} {UI_TEXTS['relation']}"
+            )
             if reset_button:
                 if 'search_results' in st.session_state:
                     del st.session_state.search_results
+                st.rerun()
+            if refresh_clicked:
                 st.rerun()
             if submit_button:
                 member_id = None
@@ -1656,51 +1479,24 @@ def new_step_child_page():
     """
     logger.debug(f"{fu.get_function_name()}: {UI_TEXTS['new']} {UI_TEXTS['step_child']} {UI_TEXTS['page']}")
     
-    # Search form
-    with st.form("search_step_parent_to_join_form"):
-        st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['step_parent']} {UI_TEXTS['member']}")
-        search_type = st.radio(
-            UI_TEXTS['search_by'],
-            [f"{UI_TEXTS['member']} {UI_TEXTS['id']}", f"{UI_TEXTS['member']} {UI_TEXTS['name']}",],
-            horizontal=True
-        )
-        col11, col12 = st.columns([1, 10])
-        with col11:
-            member_id = st.number_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}",
-                min_value=1,
-                step=1,
-                key="step_parent_to_join_id"
-            )
-        with col12:
-            name = st.text_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['name']}",
-                key="step_parent_to_join_name"
-            )
-        search_clicked = st.form_submit_button(UI_TEXTS['search'], type="primary", width="stretch")
-
-        # Display search results
+    st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['step_parent']} {UI_TEXTS['member']}")
+    picked_member = _case_pick_member("step_parent_to_join")
+    with st.form("search_step_parent_to_join_form", enter_to_submit=False):
+        search_clicked, reset_clicked, refresh_clicked = _search_buttons()
+        if reset_clicked:
+            st.session_state.search_results = []
+            st.rerun()
+        if refresh_clicked:
+            st.rerun()
         if search_clicked:
             st.session_state.search_results = []
-            if search_type == f"{UI_TEXTS['member']} {UI_TEXTS['id']}":
-                try:
-                    member = (lookup_members(member_id=member_id) or [None])[0]
-                    if member:
-                        st.session_state.search_results.append(member)
-                    else:
-                        st.warning(f"⚠️ {member_id} {UI_TEXTS['member_error']}: {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-            elif search_type == f"{UI_TEXTS['member']} {UI_TEXTS['name']}" and name.strip():
-                name = name.strip().lower()
-                try:
-                    members = lookup_members(name=name)
-                    if members:
-                        st.session_state.search_results.extend(members)
-                    else:
-                        st.warning(f"⚠️ {name} {UI_TEXTS['member_error']}: {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
+            try:
+                if picked_member:
+                    st.session_state.search_results.append(picked_member)
+                else:
+                    _member_missing_warning()
+            except Exception as e:
+                fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
 
     # Display search results and the step child form
     if hasattr(st.session_state, 'search_results') and st.session_state.search_results:
@@ -1718,7 +1514,7 @@ def new_step_child_page():
         selected_step_parent = step_parent_options.get(selected_step_parent_key)
         
         # Display the step child form
-        with st.form("new_step_child_form"):
+        with st.form("new_step_child_form", enter_to_submit=False):
             
             # Get step parent details
             st.write(f"### {UI_TEXTS['step_parent']} {UI_TEXTS['details']}")
@@ -1743,13 +1539,15 @@ def new_step_child_page():
                     help=UI_TEXTS['date_placeholder'],
                     key="add_step_child_born_date_2"
                 )
-                family_id = st.number_input(
-                    f"{UI_TEXTS['family']} {UI_TEXTS['id']}",
-                    min_value=0,
-                    step=1,
-                    value=selected_step_parent.get('family_id', 0),
-                    key="add_step_child_family_id_2"
-                )
+                family_id = family_id_from_member(selected_step_parent)
+                if family_id:
+                    _show_family(family_id)
+                else:
+                    family_id = _case_family_picker(
+                        "add_step_child_family_id_2",
+                        default_id=selected_step_parent.get("family_id"),
+                        label=UI_TEXTS["family"],
+                    )
                 gen_order = st.number_input(
                     f"{UI_TEXTS['gen_order']}*",
                     min_value=0,
@@ -1800,18 +1598,20 @@ def new_step_child_page():
                     help=UI_TEXTS['date_placeholder'],
                     key="add_step_child_join_date_2"
                 )
-                submit_button = st.form_submit_button(f"{UI_TEXTS['create']} {UI_TEXTS['relation']}")
-            with col32:
                 relationship_type = st.selectbox(
                     f"{UI_TEXTS['relation_type']}*",
                     [dbm.Relation_Type['child step'], dbm.Relation_Type['parent step']],
                     index=0,
                     key="add_step_child_relationship_type_2"
                 )
-                reset_button = st.form_submit_button(f"{UI_TEXTS['reset']}")
+            submit_button, reset_button, refresh_clicked = _write_buttons(
+                f"{UI_TEXTS['create']} {UI_TEXTS['relation']}"
+            )
             if reset_button:
                 if 'search_results' in st.session_state:
                     del st.session_state.search_results
+                st.rerun()
+            if refresh_clicked:
                 st.rerun()
             if submit_button:
                 member_id = None
@@ -1895,51 +1695,24 @@ def new_step_parent_page():
     """
     logger.debug(f"{fu.get_function_name()}: {UI_TEXTS['new']} {UI_TEXTS['step_parent']} {UI_TEXTS['page']}")
     
-    # Search form
-    with st.form("search_step_child_to_join_form"):
-        st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['step_child']} {UI_TEXTS['member']}")
-        search_type = st.radio(
-            UI_TEXTS['search_by'],
-            [f"{UI_TEXTS['member']} {UI_TEXTS['id']}", f"{UI_TEXTS['member']} {UI_TEXTS['name']}",],
-            horizontal=True
-        )
-        col11, col12 = st.columns([1, 10])
-        with col11:
-            member_id = st.number_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}",
-                min_value=1,
-                step=1,
-                key="step_child_to_join_id"
-            )
-        with col12:
-            name = st.text_input(
-                f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['name']}",
-                key="step_child_to_join_name"
-            )
-        search_clicked = st.form_submit_button(UI_TEXTS['search'], type="primary", width="stretch")
-
-        # Display search results
+    st.markdown(f"### {UI_TEXTS['search']} {UI_TEXTS['step_child']} {UI_TEXTS['member']}")
+    picked_member = _case_pick_member("step_child_to_join")
+    with st.form("search_step_child_to_join_form", enter_to_submit=False):
+        search_clicked, reset_clicked, refresh_clicked = _search_buttons()
+        if reset_clicked:
+            st.session_state.search_results = []
+            st.rerun()
+        if refresh_clicked:
+            st.rerun()
         if search_clicked:
             st.session_state.search_results = []
-            if search_type == f"{UI_TEXTS['member']} {UI_TEXTS['id']}":
-                try:
-                    member = (lookup_members(member_id=member_id) or [None])[0]
-                    if member:
-                        st.session_state.search_results.append(member)
-                    else:
-                        st.warning(f"⚠️ {member_id} {UI_TEXTS['member_error']}: {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
-            elif search_type == f"{UI_TEXTS['member']} {UI_TEXTS['name']}" and name.strip():
-                name = name.strip().lower()
-                try:
-                    members = lookup_members(name=name)
-                    if members:
-                        st.session_state.search_results.extend(members)
-                    else:
-                        st.warning(f"⚠️ {name} {UI_TEXTS['member_error']}: {UI_TEXTS['members']} {UI_TEXTS['not_found']}")
-                except Exception as e:
-                    fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
+            try:
+                if picked_member:
+                    st.session_state.search_results.append(picked_member)
+                else:
+                    _member_missing_warning()
+            except Exception as e:
+                fu.show_user_error(f"❌ {fu.get_function_name()}: {UI_TEXTS['member_error']}", e)
 
     # Display search results and the step child form
     if hasattr(st.session_state, 'search_results') and st.session_state.search_results:
@@ -1957,7 +1730,7 @@ def new_step_parent_page():
         selected_step_child = step_child_options.get(selected_step_child_key)
         
         # Display the step parent form
-        with st.form("new_step_parent_form"):
+        with st.form("new_step_parent_form", enter_to_submit=False):
             
             # Get step child details
             st.write(f"### {UI_TEXTS['step_child']} {UI_TEXTS['details']}")
@@ -1982,13 +1755,15 @@ def new_step_parent_page():
                     help=UI_TEXTS['date_placeholder'],
                     key="add_step_parent_born_date_2"
                 )
-                family_id = st.number_input(
-                    f"{UI_TEXTS['family']} {UI_TEXTS['id']}",
-                    min_value=0,
-                    step=1,
-                    value=selected_step_child.get('family_id', 0),
-                    key="add_step_parent_family_id_2"
-                )
+                family_id = family_id_from_member(selected_step_child)
+                if family_id:
+                    _show_family(family_id)
+                else:
+                    family_id = _case_family_picker(
+                        "add_step_parent_family_id_2",
+                        default_id=selected_step_child.get("family_id"),
+                        label=UI_TEXTS["family"],
+                    )
                 gen_order = st.number_input(
                     f"{UI_TEXTS['gen_order']}*",
                     min_value=0,
@@ -2039,18 +1814,20 @@ def new_step_parent_page():
                     help=UI_TEXTS['date_placeholder'],
                     key="add_step_parent_join_date_2"
                 )
-                submit_button = st.form_submit_button(f"{UI_TEXTS['create']} {UI_TEXTS['relation']}")
-            with col32:
                 relationship_type = st.selectbox(
                     f"{UI_TEXTS['relation_type']}*",
                     [dbm.Relation_Type['parent step'], dbm.Relation_Type['child step']],
                     index=0,
                     key="add_step_parent_relationship_type_2"
                 )
-                reset_button = st.form_submit_button(f"{UI_TEXTS['reset']}")
+            submit_button, reset_button, refresh_clicked = _write_buttons(
+                f"{UI_TEXTS['create']} {UI_TEXTS['relation']}"
+            )
             if reset_button:
                 if 'search_results' in st.session_state:
                     del st.session_state.search_results
+                st.rerun()
+            if refresh_clicked:
                 st.rerun()
             if submit_button:
                 member_id = None
@@ -2127,12 +1904,12 @@ def main() -> None:
     case_tabs = st.tabs([
         UI_TEXTS['new_birth'],
         UI_TEXTS['new_death'],
-        f"{UI_TEXTS['new']} {UI_TEXTS['adopted_child']}",
-        f"{UI_TEXTS['new']} {UI_TEXTS['adopted_parent']}",
-        f"{UI_TEXTS['divorce']}/{UI_TEXTS['seperation']}",
-        f"{UI_TEXTS['new']} {UI_TEXTS['marriage']}/{UI_TEXTS['partnership']}",
-        f"{UI_TEXTS['new']} {UI_TEXTS['step_child']}",
-        f"{UI_TEXTS['new']} {UI_TEXTS['step_parent']}",
+        _ui("case_new_adopted_child", "New Adopted Child"),
+        _ui("case_new_adopted_parent", "New Adopted Parent"),
+        _ui("case_divorce_separation", "Divorce/Separation"),
+        _ui("case_new_marriage", "New Marriage/Partnership"),
+        _ui("case_new_step_child", "New Step Child"),
+        _ui("case_new_step_parent", "New Step Parent"),
         ])
     
     with case_tabs[0]:  # New Birth
@@ -2144,27 +1921,27 @@ def main() -> None:
         new_death_page()
         
     with case_tabs[2]:  # New Adopted Child
-        st.subheader(f"{UI_TEXTS['new']} {UI_TEXTS['adopted_child']} 👶")
+        st.subheader(f"{_ui('case_new_adopted_child', 'New Adopted Child')} 👶")
         new_adopted_child_page()
         
     with case_tabs[3]:  # New Adopted Parent
-        st.subheader(f"{UI_TEXTS['new']} {UI_TEXTS['adopted_parent']} 👨‍👩‍👧️")
+        st.subheader(f"{_ui('case_new_adopted_parent', 'New Adopted Parent')} 👨‍👩‍👧️")
         new_adopted_parent_page()
        
     with case_tabs[4]:  # Divorce/Seperation
-        st.subheader(f"{UI_TEXTS['divorce']} {UI_TEXTS['or']} {UI_TEXTS['seperation']} 💔")        
+        st.subheader(f"{_ui('case_divorce_separation', 'Divorce/Separation')} 💔")        
         divorce_seperation_page()
         
     with case_tabs[5]:  # New Marriage/Partnership
-        st.subheader(f"{UI_TEXTS['new']} {UI_TEXTS['marriage']} {UI_TEXTS['or']} {UI_TEXTS['partnership']} ❤️")        
+        st.subheader(f"{_ui('case_new_marriage', 'New Marriage/Partnership')} ❤️")        
         new_marriage_partnership_page()
         
     with case_tabs[6]:  # Step Child
-        st.subheader(f"{UI_TEXTS['new']} {UI_TEXTS['step_child']} 👶")
+        st.subheader(f"{_ui('case_new_step_child', 'New Step Child')} 👶")
         new_step_child_page()
 
     with case_tabs[7]:  # Step Parent
-        st.subheader(f"{UI_TEXTS['new']} {UI_TEXTS['step_parent']} 👨‍👩‍👧")
+        st.subheader(f"{_ui('case_new_step_parent', 'New Step Parent')} 👨‍👩‍👧")
         new_step_parent_page()
 
 # Initialize session state and app/ui context
