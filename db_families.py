@@ -273,14 +273,16 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
     Add or update family data to the `families` table.
     
     This function will insert a new family record into the families table.
-    If update is True and a family with the same name already exists, it will update the existing record.
+    If update is True, it updates the family identified by id when that key
+    is present, otherwise the family with the same name.
     
     Args:
         family_data: A dictionary containing family information, containing the following keys:
+            - id (int, optional): Family id used to locate the row when update is True
             - name (str): Family name (required)
             - background (str, optional): Family background/description
             - url (str, optional): Family website URL
-        update (bool): If True and a family with the same name already exists, it will update the existing record.
+        update (bool): If True, update the existing family instead of inserting.
         
     Returns:
         int: The ID of the newly added or updated family
@@ -306,13 +308,23 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
         with get_db_connection() as conn:
             cursor = conn.cursor()
             
-            # Check if a family with the same name already exists
-            cursor.execute(f"""
-                SELECT id FROM {db_tables['families']}
-                WHERE name = %s
-            """, (family_data['name'],))
-            
-            existing_family = cursor.fetchone()
+            existing_family = None
+            lookup_id = family_data.get("id") if update else None
+            if lookup_id is not None:
+                cursor.execute(f"""
+                    SELECT id FROM {db_tables['families']}
+                    WHERE id = %s
+                """, (lookup_id,))
+                existing_family = cursor.fetchone()
+                if existing_family is None:
+                    raise ValueError(f"Family id {lookup_id} was not found.")
+            else:
+                # Check if a family with the same name already exists
+                cursor.execute(f"""
+                    SELECT id FROM {db_tables['families']}
+                    WHERE name = %s
+                """, (family_data['name'],))
+                existing_family = cursor.fetchone()
             
             if existing_family and update:
                 # Update existing family
@@ -391,7 +403,8 @@ def add_or_update_family(family_data: Dict[str, Any], update: bool = False) -> i
         error_msg = f"Error in {fu.get_function_name()}: adding/updating family"
         log.error(f"{error_msg}: {str(e)}")
         raise ValueError(error_msg) from e
-        
+    except ValueError:
+        raise
     except DatabaseError:
         error_msg = f"Error in {fu.get_function_name()}"
         log.error(error_msg, exc_info=True)

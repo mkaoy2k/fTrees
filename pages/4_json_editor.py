@@ -118,8 +118,9 @@ def main():
             except Exception as e:
                 fu.show_user_error("❌ Error loading file", e)
                 st.session_state.file_content = "{\n    \"key\": \"value\"\n}"
-        elif target is None or not target.exists():
+        elif file_changed and (target is None or not target.exists()):
             st.session_state.file_content = "{\n    \"key\": \"value\"\n}"
+            st.session_state.current_file = str(file_path) if file_path else None
 
         if file_path:
             st.sidebar.write(f"{texts.get('editing', 'Editing')}: `{Path(file_path).name}`")
@@ -140,11 +141,12 @@ def main():
     if not isinstance(st.session_state.file_content, str):
         st.session_state.file_content = "{\n    \"key\": \"value\"\n}"
 
+    editor_key = f"json_editor_{st.session_state.get('current_file') or 'new'}"
     edited_json = st.text_area(
         texts.get("edit_json_content", "Edit JSON content"),
         value=st.session_state.file_content,
         height=600,
-        key="json_editor"
+        key=editor_key
     )
 
     st.session_state.file_content = edited_json
@@ -171,8 +173,8 @@ def main():
                     ))
                 elif not editor_guard.overwrite_allowed(file_path, confirm_overwrite):
                     st.error(texts.get(
-                        "overwrite_file_confirm",
-                        "I understand Save Changes will overwrite this file.",
+                        "overwrite_file_warning",
+                        "Save Changes overwrites the file shown above.",
                     ))
                 elif _contained(file_path) is None:
                     st.error(texts.get(
@@ -189,6 +191,9 @@ def main():
     with col2:
         target = _contained(file_path)
         if st.button(texts.get("reload", "Reload"), type="secondary") and target is not None and target.exists():
+            editor_key = f"json_editor_{st.session_state.get('current_file') or target}"
+            if editor_key in st.session_state:
+                del st.session_state[editor_key]
             if 'file_content' in st.session_state:
                 del st.session_state.file_content
             st.session_state.reload_file = True

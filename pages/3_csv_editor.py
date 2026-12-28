@@ -213,8 +213,8 @@ def main():
                     ))
                 elif not editor_guard.overwrite_allowed(file_path, confirm_overwrite):
                     st.error(texts.get(
-                        "overwrite_file_confirm",
-                        "I understand Save Changes will overwrite this file.",
+                        "overwrite_file_warning",
+                        "Save Changes overwrites the file shown above.",
                     ))
                 elif _contained(file_path) is None:
                     st.error(texts.get(

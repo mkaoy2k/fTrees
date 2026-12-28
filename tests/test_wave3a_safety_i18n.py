@@ -158,6 +158,10 @@ class EditorGuardTests(unittest.TestCase):
         self.assertIn('st.sidebar.text_input(texts.get("new_filename"', json_source)
         self.assertLess(csv_source.index("new_filename"), csv_source.index('st.form("csv_save_form")'))
         self.assertLess(json_source.index("json_editor"), json_source.index('st.form("json_save_form")'))
+        self.assertIn('editor_key = f"json_editor_{st.session_state.get(\'current_file\') or \'new\'}"', json_source)
+        self.assertIn("key=editor_key", json_source)
+        self.assertIn("elif file_changed and (target is None or not target.exists())", json_source)
+        self.assertNotIn('key="json_editor"', json_source)
 
 
 class FamilyRelationWave3ATests(unittest.TestCase):
@@ -188,6 +192,10 @@ class FamilyRelationWave3ATests(unittest.TestCase):
         self.assertIn("update_family_confirm", page)
         self.assertIn("update_family_need_confirm", page)
         self.assertIn("if not confirm_update:", page)
+        self.assertIn("update_family_message", page)
+        self.assertNotIn("st.session_state.update_message", page)
+        self.assertIn("update_data['id'] = family_id", page)
+        self.assertIn("update=True", page)
 
     def test_relation_management_uses_catalog_keys_and_has_no_stray_paren(self):
         source = (ROOT / "pages" / "2_famMgmt.py").read_text(encoding="utf-8")

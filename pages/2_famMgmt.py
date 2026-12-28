@@ -340,9 +340,9 @@ def update_family_page() -> None:
         st.error(f"❌ {UI_TEXTS['unauthorized']} {UI_TEXTS['update']} {UI_TEXTS['family']} {UI_TEXTS['page']}")
         st.stop()
     
-    if 'update_message' in st.session_state:
-        st.info(st.session_state.update_message)
-        del st.session_state.update_message
+    if 'update_family_message' in st.session_state:
+        st.info(st.session_state.update_family_message)
+        del st.session_state.update_family_message
 
     family_id = _positive_id(family_id)
     if family_id is None:
@@ -354,7 +354,7 @@ def update_family_page() -> None:
     
     if not family:
         message = f"⚠️ {fu.get_function_name()} {UI_TEXTS['family']} {UI_TEXTS['not_found']}"
-        st.session_state.update_message = message
+        st.session_state.update_family_message = message
         st.rerun()
     
     with st.form(f"update_family_form_{family_id}"):
@@ -402,12 +402,12 @@ def update_family_page() -> None:
         if submitted:
                 if not confirm_update:
                     message = f"❌ {_ui('update_family_need_confirm', 'Check the confirmation box before updating this family.')}"
-                    st.session_state.update_message = message
+                    st.session_state.update_family_message = message
                     st.rerun()
                 # Validate required fields
                 if not name.strip():
                     message = f"❌ {fu.get_function_name()} {UI_TEXTS['name']} {UI_TEXTS['required']}"
-                    st.session_state.update_message = message
+                    st.session_state.update_family_message = message
                     st.rerun()
                     
                 try:
@@ -431,26 +431,26 @@ def update_family_page() -> None:
                         
                         if updated_id:
                             message = f"✅ {UI_TEXTS['successful']} {UI_TEXTS['family']} {UI_TEXTS['update']} {name} (ID: {family_id})"
-                            st.session_state.update_message = message
+                            st.session_state.update_family_message = message
                             st.rerun()
                         else:
                             message = f"❌ {fu.get_function_name()} {UI_TEXTS['update_error']}: {updated_id}"
-                            st.session_state.update_message = message
+                            st.session_state.update_family_message = message
                             st.rerun()
                     else:
                         message = f"❌ {fu.get_function_name()} {UI_TEXTS['update_error']}: {update_data}"
-                        st.session_state.update_message = message
+                        st.session_state.update_family_message = message
                         st.rerun()
                         
                 except ValueError as ve:
                     message = f"❌ {fu.get_function_name()} {UI_TEXTS['update_error']}"
                     logger.error(message, exc_info=ve)
-                    st.session_state.update_message = message
+                    st.session_state.update_family_message = message
                     st.rerun()
                 except Exception as e:
                     message = f"❌ {fu.get_function_name()} {UI_TEXTS['update_error']}"
                     logger.error(message, exc_info=e)
-                    st.session_state.update_message = message
+                    st.session_state.update_family_message = message
                     st.rerun()
 
 def search_relations_page() -> None:
