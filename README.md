@@ -268,6 +268,7 @@ fTrees/
 │       ├── me.sample.csv
 │       └── template.csv
 ├── auth_utils.py         # Authentication utilities
+├── birthday_helpers.py   # Birthday rows, headers, and in-memory CSV
 ├── case_helpers.py       # Case-form helpers
 ├── context_utils.py      # Context management
 ├── data/                 # Local data (mostly untracked)
@@ -285,6 +286,7 @@ fTrees/
 ├── db_utils.py           # Database facade
 ├── docker-compose.yml    # PostgreSQL and the fTrees app
 ├── Dockerfile            # Container image
+├── editor_guard.py       # CSV/JSON overwrite confirmation helpers
 ├── editor_paths.py       # CSV/JSON editor path checks
 ├── email_utils.py        # Email functionality
 ├── environment.yaml      # Conda env (uses the lockfile)
@@ -377,6 +379,7 @@ fTrees/
 │   ├── test_admin_home_db_mgmt.py # Platform Admin Home and DB management gate
 │   ├── test_art_http.py  # Article HTTP editor tests
 │   ├── test_birthday_card.py # Birthday card template path
+│   ├── test_wave3a_safety_i18n.py # Birthday, editor, and family/relation safety i18n
 │   ├── test_dates.py     # Date handling tests
 │   ├── test_db_layer.py  # Database layer tests
 │   ├── test_editor_paths.py # Editor path tests

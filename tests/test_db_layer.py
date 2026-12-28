@@ -284,6 +284,25 @@ class DatabaseLayerTests(IsolatedSchema, unittest.TestCase):
         self.assertEqual(updated, family_id)
         self.assertEqual(dbm.get_family(family_id)["background"], "new")
 
+    def test_family_update_by_id_can_rename_without_inserting(self):
+        dbm.init_db()
+        family_id = dbm.add_or_update_family({"name": "House", "background": "old"}, update=False)
+        updated = dbm.add_or_update_family(
+            {"id": family_id, "name": "House Renamed", "background": "old"},
+            update=True,
+        )
+        self.assertEqual(updated, family_id)
+        renamed = dbm.get_family(family_id)
+        self.assertEqual(renamed["name"], "House Renamed")
+        with dbm.get_db_connection() as conn:
+            count = conn.execute("SELECT COUNT(*) AS n FROM families").fetchone()["n"]
+        self.assertEqual(count, 1)
+        with self.assertRaises(ValueError):
+            dbm.add_or_update_family(
+                {"id": family_id + 99, "name": "Missing"},
+                update=True,
+            )
+
     def test_user_password_update_writes_the_hash(self):
         dbm.init_db()
         created, message = dbm.add_or_update_user(

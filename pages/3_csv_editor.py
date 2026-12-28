@@ -21,6 +21,7 @@ import db_utils as dbm
 import time
 from nav import render_sidebar, require_role
 import editor_paths
+import editor_guard
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 
@@ -161,6 +162,18 @@ def main():
             st.session_state.file_content = pd.DataFrame(columns=['Column 1'])
 
     st.subheader(texts.get("editing_area", "Editing Area"))
+    target_label = editor_guard.target_label(file_path)
+    if target_label:
+        st.info(f"{texts.get('editing_file', 'File that Save Changes will write')}: `{target_label}`")
+        st.caption(texts.get(
+            "overwrite_file_warning",
+            "Save Changes overwrites the file shown above.",
+        ))
+    else:
+        st.warning(texts.get(
+            "no_file_selected",
+            "No file is selected or loaded. Save Changes is disabled.",
+        ))
     if 'editor_key' not in st.session_state:
         current_file = st.session_state.get('current_file', '')
         file_name = Path(current_file).name if current_file else 'new'
@@ -181,9 +194,29 @@ def main():
     col1, col2, col3 = st.columns(3)
 
     with col1:
-        if st.button(texts.get("save_changes", "Save Changes"), type="primary") and file_path:
+        with st.form("csv_save_form"):
+            confirm_overwrite = st.checkbox(texts.get(
+                "overwrite_file_confirm",
+                "I understand Save Changes will overwrite this file.",
+            ))
+            save_clicked = st.form_submit_button(
+                texts.get("save_changes", "Save Changes"),
+                type="primary",
+                disabled=not editor_guard.has_target(file_path),
+            )
+        if save_clicked:
             try:
-                if _contained(file_path) is None:
+                if not editor_guard.has_target(file_path):
+                    st.error(texts.get(
+                        "save_needs_file",
+                        "Select or create a file before saving.",
+                    ))
+                elif not editor_guard.overwrite_allowed(file_path, confirm_overwrite):
+                    st.error(texts.get(
+                        "overwrite_file_warning",
+                        "Save Changes overwrites the file shown above.",
+                    ))
+                elif _contained(file_path) is None:
                     st.error(texts.get(
                         "invalid_filename",
                         "That file name is not allowed. Use a simple file name in the data folder.",
@@ -206,7 +239,10 @@ def main():
                 except Exception as e:
                     fu.show_user_error("❌ Error reloading file", e)
             else:
-                st.warning("⚠️ No valid file selected or file doesn't exist")
+                st.warning(texts.get(
+                    "no_valid_file",
+                    "No valid file selected or file doesn't exist",
+                ))
 
     with col3:
         if st.button(texts.get("download", "Download")):
@@ -217,12 +253,12 @@ def main():
                 file_name=file_path.name if file_path else "data.csv",
                 mime="text/csv"
             )
-    st.write(f"Number of rows: {len(edited_df)}")
-    with st.expander("View Formatted Table"):
+    st.write(f"{texts.get('number_of_rows', 'Number of rows')}: {len(edited_df)}")
+    with st.expander(texts.get("view_formatted_table", "View Formatted Table")):
         if not edited_df.empty:
             st.dataframe(edited_df, width="stretch")
         else:
-            st.info("No data to display")
+            st.info(texts.get("no_data_to_display", "No data to display"))
 
 # Initialize session state
 cu.init_session_state()
