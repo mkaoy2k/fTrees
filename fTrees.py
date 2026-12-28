@@ -34,13 +34,7 @@ import pandas as pd
 from media_urls import display_url
 
 # Import database operations
-from ops_dbMgmt import (
-    init_db_management,
-    init_admin_features,
-    get_table_structure,
-    drop_table,
-    remove_column_if_exists,
-)
+from ops_dbMgmt import init_admin_features
 import context_utils as cu
 from public_urls import password_reset_base_url, portal_url
 from portal_meta import forgot_password_requested, portal_page_title, portal_sidebar_state
@@ -1262,106 +1256,92 @@ def show_back_end(available_tables):
             elif file_path and choice == import_label:
                 handle_import(dbm.import_from_file, file_path, db_table)
    
+def _padmin_count(table_key):
+    """Read-only row count for one known table, or None when the read fails."""
+    try:
+        return dbm.get_total_records(dbm.db_tables[table_key])
+    except (DatabaseError, KeyError, TypeError, ValueError):
+        return None
+
+
+def _nav_hint(texts):
+    """Short post-login hint. The login screen keeps the sidebar collapsed."""
+    language = ""
+    context = st.session_state.get("app_context") or {}
+    if isinstance(context, dict):
+        language = str(context.get("language") or "")
+    if language == "繁中":
+        return "登入後請開啟側邊欄以使用導覽。"
+    if language == "简中":
+        return "登录后请打开侧边栏以使用导航。"
+    nav_label = texts.get("navigation", "Navigation") if isinstance(texts, dict) else "Navigation"
+    return f"{nav_label}: open the sidebar to reach every page."
+
+
 def show_padmin_content():
-    """Display the main content area for platform admin"""
+    """Display a read-only overview for the platform admin."""
     global UI_TEXTS
-    st.title(f"{UI_TEXTS['platform_admin']} {UI_TEXTS['home']}")
-    
-    # Show database tables
-    st.header(f"{UI_TEXTS['DB']} {UI_TEXTS['table']} {UI_TEXTS['management']}")
-    available_tables = init_db_management()
-    
-    if not available_tables:
-        st.info(UI_TEXTS['no_tables'])
-        return
-    # Display tables in a select box
-    selected_table = st.selectbox(f"{UI_TEXTS['select']} {UI_TEXTS['table']}", available_tables)
-    
-    if selected_table:
-        # Show table structure
-        st.subheader(f"{UI_TEXTS['table']} {UI_TEXTS['structure']}: {selected_table}")
-        columns = get_table_structure(selected_table)
-        cu.update_context({
-            'fss': {
-                'db_tables': available_tables,
-                'db_table': selected_table
-            }
-        })
-       
-        if columns:
-            # Display columns in a table
-            column_data = []
-            for col in columns:
-                col_info = {
-                    "Column Name": col[1],
-                    "Data Type": col[2],
-                    "Allow NULL": "No" if col[3] else "Yes",
-                    "Default": col[4] or "None",
-                    "Primary Key": "Yes" if col[5] else "No"
-                }
-                column_data.append(col_info)
-            st.table(column_data)
-            
-            # Drop table button
-            with st.expander(UI_TEXTS['danger_zone'], expanded=False):
-                st.warning("⚠️ This action cannot be undone!")
-                if st.button(f"Drop Table '{selected_table}'", type="primary"):
-                    if drop_table(selected_table):
-                        st.success(f"Dropped table '{selected_table}'")
-                        st.rerun()
-                    else:
-                        st.error(f"❌ Failed to drop table '{selected_table}'")
-            
-            # Add column form
-            with st.expander(UI_TEXTS['add'] + " " + UI_TEXTS['column'], expanded=False):
-                with st.form("add_column_form"):
-                    new_col_name = st.text_input("Column Name")
-                    col_type = st.selectbox(
-                        "Data Type",
-                        ["INTEGER", "TEXT", "REAL", "BLOB", "NUMERIC"]
-                    )
-                    is_nullable = st.checkbox("Allow NULL", value=True)
-                    default_value = st.text_input("Default Value", "")
-                    
-                    if st.form_submit_button("Add Column"):
-                        if new_col_name:
-                            try:
-                                # Build the ALTER TABLE statement
-                                stmt = f"ALTER TABLE {selected_table} ADD COLUMN {new_col_name} {col_type}"
-                                if not is_nullable:
-                                    stmt += " NOT NULL"
-                                if default_value:
-                                    stmt += f" DEFAULT '{default_value}'"
-                                
-                                with dbm.get_db_connection() as conn:
-                                    conn.execute(stmt)
-                                    conn.commit()
-                                st.success(f"Added column '{new_col_name}' to table '{selected_table}'")
-                                st.rerun()
-                            except DatabaseError as e:
-                                fu.show_user_error("❌ Error adding column", e)
-                        else:
-                            st.error("❌ Please enter a column name")
-            
-            # Drop column form
-            with st.expander(UI_TEXTS['remove'] + " " + UI_TEXTS['column'], expanded=False):
-                if len(columns) > 1:  # Don't allow dropping the last column
-                    with st.form("remove_column_form"):
-                        col_to_remove = st.selectbox(
-                            UI_TEXTS['select'] + " " + UI_TEXTS['column'] + " to remove",
-                            [col[1] for col in columns if col[1] != "id"]  # Don't allow dropping id column
-                        )
-                        
-                        if st.form_submit_button("Remove Column"):
-                            if remove_column_if_exists(selected_table, col_to_remove):
-                                st.success(f"Removed column '{col_to_remove}' from table '{selected_table}'")
-                                st.rerun()
-                            else:
-                                st.error(f"❌ Failed to remove column '{col_to_remove}'")
-                else:
-                    st.warning("⚠️ Cannot remove the last column from a table")
-        show_back_end(available_tables)
-    
+    texts = UI_TEXTS if isinstance(UI_TEXTS, dict) else {}
+    st.title(
+        f"{texts.get('platform_admin', 'Platform Admin')} {texts.get('home', 'Home')}"
+    )
+    st.caption(_nav_hint(texts))
+
+    metric_cols = st.columns(4)
+    metrics = (
+        (texts.get("family", "Family"), _padmin_count("families")),
+        (texts.get("user", "User"), _padmin_count("users")),
+        (texts.get("members", "Members"), _padmin_count("members")),
+        (texts.get("article", "Article"), _padmin_count("articles")),
+    )
+    for column, (label, value) in zip(metric_cols, metrics):
+        column.metric(label, "—" if value is None else value)
+
+    st.subheader(texts.get("navigation", "Navigation"))
+    link_cols = st.columns(3)
+    links = (
+        (
+            "pages/1_usrMgmt.py",
+            f"{texts.get('user', 'User')} {texts.get('management', 'Management')}",
+            "👤",
+        ),
+        (
+            "pages/2_famMgmt.py",
+            f"{texts.get('family_tree', 'Family Tree')} {texts.get('management', 'Management')}",
+            "🌲",
+        ),
+        (
+            "pages/5_artMgmt.py",
+            f"{texts.get('article', 'Article')} {texts.get('management', 'Management')}",
+            "📰",
+        ),
+        (
+            "pages/10_newsletter.py",
+            texts.get("newsletter", "Newsletter"),
+            "📰",
+        ),
+        (
+            "pages/11_family_media.py",
+            texts.get("family_media", "Family Media"),
+            "🎬",
+        ),
+        (
+            "pages/12_dbMgmt.py",
+            (
+                f"{texts.get('DB', 'Database')} {texts.get('management', 'Management')}"
+                f" ({texts.get('danger_zone', 'Danger Zone')})"
+            ),
+            "⚠️",
+        ),
+    )
+    for index, (page, label, icon) in enumerate(links):
+        with link_cols[index % 3]:
+            st.page_link(page, label=label, icon=icon)
+    st.caption(
+        texts.get("danger_zone", "Danger Zone")
+        + ": schema changes, backups, and table tools are on Database Management."
+    )
+
     # Reset Password Management
     reset_password_page()
     
@@ -1388,9 +1368,11 @@ def main():
             show_padmin_content()
         elif st.session_state.user_state == dbm.User_State['f_admin']:
             show_fadmin_sidebar()
+            st.caption(_nav_hint(UI_TEXTS if isinstance(UI_TEXTS, dict) else {}))
             show_fadmin_content()
         elif st.session_state.user_state == dbm.User_State['f_member']:
             show_fmember_sidebar()
+            st.caption(_nav_hint(UI_TEXTS if isinstance(UI_TEXTS, dict) else {}))
             show_fmember_content()
 
 
