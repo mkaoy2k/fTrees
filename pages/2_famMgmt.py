@@ -76,6 +76,12 @@ logger.addHandler(console_handler)
 logging.basicConfig(level=logging.WARNING)
 logging.getLogger().setLevel(logging.WARNING)
 
+def _date_placeholder():
+    """Localized date-entry hint, with the English catalog default as fallback."""
+    texts = globals().get("UI_TEXTS") or {}
+    value = texts.get("date_placeholder") if isinstance(texts, dict) else None
+    return value if isinstance(value, str) and value else "in YYYY-MM-DD format"
+
 def search_families_page() -> None:
     """
     Display the family search page with filters and results.
@@ -429,6 +435,7 @@ def search_relations_page() -> None:
             join_date_from = st.text_input(
                 "Join Date From (YYYY-MM-DD)",
                 value="",
+                placeholder=_date_placeholder(),
                 help="Enter the join date in the format YYYY-MM-DD",
                 key="join_date_from_2"
             )
@@ -437,6 +444,7 @@ def search_relations_page() -> None:
             join_date_to = st.text_input(
                 "Join Date To (YYYY-MM-DD)",
                 value="",
+                placeholder=_date_placeholder(),
                 help="Enter the join date in the format YYYY-MM-DD",
                 key="join_date_to_2"
             )
@@ -556,6 +564,7 @@ def add_relation_page() -> None:
             join_date = st.text_input(
                 f"{UI_TEXTS['relation_join_date']}*",
                 value=date.today().strftime("%Y-%m-%d"),
+                placeholder=_date_placeholder(),
                 help="When this relationship began",
                 key="add_relation_join_date_2"
             )
@@ -582,6 +591,7 @@ def add_relation_page() -> None:
             end_date = st.text_input(
                 f"{UI_TEXTS['relation_end_date']})",
                 value=None,
+                placeholder=_date_placeholder(),
                 help="If this relationship has ended, when it ended",
                 key="add_end_date_2"
             )
@@ -743,6 +753,7 @@ def update_relation_page() -> None:
                 join_date = st.text_input(
                         f"{UI_TEXTS['relation_join_date']}*",
                         value=relation.get('join_date', date.today()),
+                        placeholder=_date_placeholder(),
                         help="When this relationship began",
                         key=f"update_join_date_{relation_id}"
                     )
@@ -750,6 +761,7 @@ def update_relation_page() -> None:
                 end_date = st.text_input(
                         f"{UI_TEXTS['relation_end_date']}",
                         value=relation.get('end_date', None),
+                        placeholder=_date_placeholder(),
                         help="If this relationship has ended, when it ended",
                         key=f"update_end_date_{relation_id}"
                         )
@@ -837,6 +849,7 @@ def add_member_page() -> None:
             born = st.text_input(
                 f"{UI_TEXTS['add']} {UI_TEXTS['born']}*",
                 value=date.today().strftime("%Y-%m-%d"),
+                placeholder=_date_placeholder(),
                 help=UI_TEXTS["date_placeholder"],
                 key="add_born_date_2"
             )
@@ -855,6 +868,7 @@ def add_member_page() -> None:
             died = st.text_input(
                 f"{UI_TEXTS['died']} (YYYY, YYYY-MM, YYYY-MM-DD, or blank)",
                 value="",
+                placeholder=_date_placeholder(),
                 key="add_died_date_2",
             )
             death_precision = st.selectbox(
@@ -1070,6 +1084,7 @@ def update_member_page() -> None:
                 born = st.text_input(
                     f"{UI_TEXTS['born']} (YYYY, YYYY-MM, or YYYY-MM-DD)",
                     value=dbm.form_date_value(member.get("born"), member.get("born_date_precision")),
+                    placeholder=_date_placeholder(),
                     help="Leave blank when the birth date is unknown",
                     key=f"update_born_{actual_member_id}"
                 )
@@ -1095,6 +1110,7 @@ def update_member_page() -> None:
                 died = st.text_input(
                     f"{UI_TEXTS['died']} (YYYY, YYYY-MM, or YYYY-MM-DD)",
                     value=dbm.form_date_value(member.get("death_date"), member.get("death_date_precision")),
+                    placeholder=_date_placeholder(),
                     help="Leave blank when deceased but the date is unknown",
                     key=f"update_died_{actual_member_id}"
                 )

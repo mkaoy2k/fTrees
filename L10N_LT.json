@@ -298,5 +298,18 @@
     "user_created": "Naudotojas sukurtas",
     "user_error": "Naudotojo klaida",
     "user_not_found": "Naudotojas nerastas",
-    "visualization": "Vizualizacija"
+    "visualization": "Vizualizacija",
+    "all_families": "Visos šeimos",
+    "allow_null": "Leisti NULL",
+    "column_default": "Numatytoji reikšmė",
+    "column_name": "Stulpelio pavadinimas",
+    "current_family_id": "Dabartinis family_id",
+    "data_type": "Duomenų tipas",
+    "family_admin": "Šeimos administratorius",
+    "family_member": "Šeimos narys",
+    "filter_family_id": "Filtruoti family_id",
+    "no": "Ne",
+    "platform_admin_article_filter": "Platformos administratorius: visų šeimų straipsniai rodomi, nebent filtruojate.",
+    "primary_key": "Pirminis raktas",
+    "yes": "Taip"
 }

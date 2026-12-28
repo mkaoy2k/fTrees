@@ -298,5 +298,18 @@
     "user_created": "User created",
     "user_error": "User operation error",
     "user_not_found": "User Not Found",
-    "visualization": "Visualization"
+    "visualization": "Visualization",
+    "all_families": "All families",
+    "allow_null": "Allow NULL",
+    "column_default": "Default",
+    "column_name": "Column Name",
+    "current_family_id": "Current family_id",
+    "data_type": "Data Type",
+    "family_admin": "Family Admin",
+    "family_member": "Family Member",
+    "filter_family_id": "Filter family_id",
+    "no": "No",
+    "platform_admin_article_filter": "Platform admin: every family's articles are listed unless you filter.",
+    "primary_key": "Primary Key",
+    "yes": "Yes"
 }

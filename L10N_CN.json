@@ -15,7 +15,7 @@
     "adopted_parent": "养父母",
     "adoption": "收养",
     "alias": "别名",
-    "alive": "存活",
+    "alive": "在世",
     "all": "全部",
     "and": "和",
     "article": "文档",
@@ -299,5 +299,18 @@
     "user_created": "用户已创建",
     "user_error": "用户操作错误",
     "user_not_found": "找不到用户",
-    "visualization": "可视化"
+    "visualization": "可视化",
+    "all_families": "所有家族",
+    "allow_null": "允许 NULL",
+    "column_default": "默认值",
+    "column_name": "列名",
+    "current_family_id": "当前 family_id",
+    "data_type": "数据类型",
+    "family_admin": "家族管理员",
+    "family_member": "家族成员",
+    "filter_family_id": "筛选 family_id",
+    "no": "否",
+    "platform_admin_article_filter": "平台管理员：除非您筛选，否则会列出所有家族的文章。",
+    "primary_key": "主键",
+    "yes": "是"
 }

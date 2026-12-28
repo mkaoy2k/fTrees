@@ -299,5 +299,18 @@
     "user_created": "Utilisateur créé",
     "user_error": "Erreur d'opération utilisateur",
     "user_not_found": "Utilisateur non trouvé",
-    "visualization": "Visualisation"
+    "visualization": "Visualisation",
+    "all_families": "Toutes les familles",
+    "allow_null": "Autoriser NULL",
+    "column_default": "Valeur par défaut",
+    "column_name": "Nom de colonne",
+    "current_family_id": "family_id actuel",
+    "data_type": "Type de données",
+    "family_admin": "Administrateur familial",
+    "family_member": "Membre de la famille",
+    "filter_family_id": "Filtrer family_id",
+    "no": "Non",
+    "platform_admin_article_filter": "Administrateur de la plateforme : les articles de toutes les familles sont listés sauf si vous filtrez.",
+    "primary_key": "Clé primaire",
+    "yes": "Oui"
 }

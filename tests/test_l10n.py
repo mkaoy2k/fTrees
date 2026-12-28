@@ -59,6 +59,43 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("Editor", spanish["csv_editor"])
         self.assertIn("3GEN", spanish)
 
+    def test_admin_chinese_labels_and_new_keys(self):
+        tw = json.loads((ROOT / "L10N_TW.json").read_text(encoding="utf-8"))
+        cn = json.loads((ROOT / "L10N_CN.json").read_text(encoding="utf-8"))
+        us = json.loads((ROOT / "L10N_US.json").read_text(encoding="utf-8"))
+        self.assertEqual(tw["alive"], "在世")
+        self.assertEqual(cn["alive"], "在世")
+        self.assertNotEqual(tw["alive"], "活寶")
+        self.assertEqual(tw["date_placeholder"], "格式：YYYY-MM-DD")
+        self.assertEqual(us["date_placeholder"], "in YYYY-MM-DD format")
+        self.assertEqual(tw["family_admin"], "家族管理員")
+        self.assertEqual(tw["family_member"], "家族成員")
+        self.assertEqual(tw["danger_zone"], "危險區")
+        self.assertEqual(us["subscribe"], "Subscribe")
+        self.assertEqual(us["all_families"], "All families")
+        self.assertEqual(tw["all_families"], "所有家族")
+        self.assertEqual(us["column_name"], "Column Name")
+        self.assertEqual(tw["column_name"], "欄位名稱")
+        required = (
+            "all_families",
+            "allow_null",
+            "column_default",
+            "column_name",
+            "current_family_id",
+            "data_type",
+            "family_admin",
+            "family_member",
+            "filter_family_id",
+            "no",
+            "platform_admin_article_filter",
+            "primary_key",
+            "yes",
+        )
+        for name in CATALOGS:
+            data = json.loads((ROOT / name).read_text(encoding="utf-8"))
+            missing = [key for key in required if key not in data]
+            self.assertEqual(missing, [], name)
+
 
 class OpsSimplifiedChineseTests(unittest.TestCase):
     """简中 is Simplified Chinese (zh-CN), labelled CN. Same key as L10N.json."""

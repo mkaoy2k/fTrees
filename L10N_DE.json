@@ -300,5 +300,18 @@
     "user_created": "Benutzer erstellt",
     "user_error": "Benutzer-Operation fehlgeschlagen",
     "user_not_found": "Benutzer nicht gefunden",
-    "visualization": "Visualisierung"
+    "visualization": "Visualisierung",
+    "all_families": "Alle Familien",
+    "allow_null": "NULL zulassen",
+    "column_default": "Standard",
+    "column_name": "Spaltenname",
+    "current_family_id": "Aktuelle family_id",
+    "data_type": "Datentyp",
+    "family_admin": "Familienadministrator",
+    "family_member": "Familienmitglied",
+    "filter_family_id": "family_id filtern",
+    "no": "Nein",
+    "platform_admin_article_filter": "Plattformadministrator: Alle Familienartikel werden aufgelistet, sofern Sie nicht filtern.",
+    "primary_key": "Primärschlüssel",
+    "yes": "Ja"
 }
