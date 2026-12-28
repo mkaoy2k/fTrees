@@ -373,6 +373,7 @@ fTrees/
 │   ├── __init__.py
 │   ├── db_harness.py     # Test database setup
 │   ├── test_access.py    # Access control tests
+│   ├── test_admin_home_db_mgmt.py # Platform Admin Home and DB management gate
 │   ├── test_art_http.py  # Article HTTP editor tests
 │   ├── test_birthday_card.py # Birthday card template path
 │   ├── test_dates.py     # Date handling tests
@@ -409,7 +410,8 @@ fTrees/
 │   ├── 8_caseMgmt.py     # Case management
 │   ├── 9_birthday.py     # Birthday notifications
 │   ├── 10_newsletter.py  # Newsletter (family and platform admin)
-│   └── 11_family_media.py # Family Media grid (signed-in users)
+│   ├── 11_family_media.py # Family Media grid (signed-in users)
+│   └── 12_dbMgmt.py      # Database management (platform admin)
 └── uv.lock               # Lockfile
 ```
 

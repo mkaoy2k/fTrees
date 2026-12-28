@@ -139,8 +139,8 @@ class SettingsTests(unittest.TestCase):
         self.assertIn("update_data", source)
 
     def test_remove_column_is_imported_and_drops_the_column(self):
-        source = (ROOT / "fTrees.py").read_text()
-        self.assertIn("remove_column_if_exists,", source)
+        source = (ROOT / "pages" / "12_dbMgmt.py").read_text()
+        self.assertIn("remove_column_if_exists", source)
 
         harness = IsolatedSchema()
         harness.setUp()
