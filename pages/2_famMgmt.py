@@ -139,6 +139,76 @@ def _scoped_family_results(results):
     role, own = _family_role_context()
     return family_picker.scoped_families(role, own, results or [])
 
+
+def _member_picker(
+    key,
+    family_id,
+    *,
+    query_key,
+    allow_none=False,
+    default_id=None,
+    label=None,
+):
+    """Named member selector filtered by a name search box."""
+    texts = globals().get("UI_TEXTS") or {}
+    st.text_input(
+        texts.get("three_gen_search_name", "Search members by name"),
+        key=query_key,
+    )
+    if label is None:
+        label = texts.get("three_gen_pick_member", "Choose a member")
+    chosen = family_picker.render_member_select(
+        label,
+        key=key,
+        family_id=family_id,
+        query=st.session_state.get(query_key, ""),
+        texts=texts,
+        allow_none=allow_none,
+        default_id=default_id,
+    )
+    return 0 if chosen is None else chosen
+
+
+def _relation_type_select(
+    key,
+    *,
+    include_all=False,
+    current=None,
+    other_key=None,
+    label=None,
+):
+    """Dropdown of known relation types, with Other for free text."""
+    texts = globals().get("UI_TEXTS") or {}
+    choices = family_picker.relation_type_choices(
+        texts,
+        include_all=include_all,
+        include_other=True,
+        current=current,
+    )
+    if label is None:
+        label = texts.get("relation_type", "Relation Type")
+    if st.session_state.get(key) not in choices:
+        if current and current in choices:
+            st.session_state[key] = current
+        elif include_all:
+            st.session_state[key] = choices[0]
+        else:
+            st.session_state[key] = choices[0]
+    choice = st.selectbox(label, choices, key=key)
+    other_text = ""
+    other_label = texts.get("relation_type_other", "Other")
+    if choice == other_label:
+        other_text = st.text_input(
+            texts.get("relation_type_other_value", "Other relation type"),
+            key=other_key or f"{key}_other",
+        )
+    return family_picker.resolve_relation_type(
+        choice,
+        other_text,
+        texts,
+        include_all=include_all,
+    )
+
 def search_families_page() -> None:
     """
     Display the family search page with filters and results.
@@ -152,7 +222,7 @@ def search_families_page() -> None:
         st.session_state.family_search_results = []
     
     # Search form
-    with st.form("family_search_form"):
+    with st.form("family_search_form", enter_to_submit=False):
         st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['criteria']}")
         
         # Create two rows of search fields
@@ -263,7 +333,7 @@ def add_family_page() -> None:
     global UI_TEXTS
     st.subheader(f"{UI_TEXTS['add']} {UI_TEXTS['family']} {UI_TEXTS['page']}")
     
-    with st.form("add_family_form"):
+    with st.form("add_family_form", enter_to_submit=False):
         col1, col2 = st.columns(2)
         
         with col1:
@@ -357,7 +427,7 @@ def update_family_page() -> None:
         st.session_state.update_family_message = message
         st.rerun()
     
-    with st.form(f"update_family_form_{family_id}"):
+    with st.form(f"update_family_form_{family_id}", enter_to_submit=False):
         st.subheader(
             f"{UI_TEXTS['update']} {UI_TEXTS['family']} {UI_TEXTS['form']}: {family_id}")
         
@@ -464,8 +534,32 @@ def search_relations_page() -> None:
     if 'relation_search_results' not in st.session_state:
         st.session_state.relation_search_results = []
     
-    # Search form
-    with st.form("relation_search_form"):
+    role, own = _family_role_context()
+    family_id = _family_picker(
+        "search_relation_family_id",
+        include_all=role == dbm.User_State["p_admin"],
+        default_id=0 if role == dbm.User_State["p_admin"] else own,
+        disabled=role != dbm.User_State["p_admin"],
+        label=f"{UI_TEXTS['search']} {UI_TEXTS['family']}",
+    )
+    some_id = 0
+    if family_id:
+        some_id = _member_picker(
+            "search_relation_member",
+            family_id,
+            query_key="search_relation_member_query",
+            allow_none=True,
+            label=_ui("relation_member_or_partner_id", "Member or partner"),
+        )
+    relation_type = _relation_type_select(
+        "relation_type_2",
+        include_all=True,
+        other_key="relation_type_2_other",
+        label=_ui("relation_type_member_to_partner", "Relation Type that Member relates to Partner"),
+    )
+
+    # Search form. Pickers stay outside so Enter in the name box cannot submit.
+    with st.form("relation_search_form", enter_to_submit=False):
         st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['criteria']}")
         
         # Create two rows of search fields
@@ -473,21 +567,10 @@ def search_relations_page() -> None:
         row2_col1, row2_col2 = st.columns(2)
         
         with row1_col1:
-            some_id = st.number_input(
-                _ui("relation_member_or_partner_id", "ID of either member or partner"),
-                min_value=0,
-                step=1,
-                value=0,
-                key="search_some_id_2"
-            )
-        
-        with row2_col1:
-            relation_type = st.text_input(
-                _ui("relation_type_member_to_partner", "Relation Type that Member relates to Partner"),
-                value="",
-                placeholder=_ui("relation_type_placeholder", "e.g. spouse, parent, child, sibling"),
-                key="relation_type_2"
-            )
+            st.caption(_ui(
+                "relation_search_picker_help",
+                "Member and relation type are chosen above. Dates below are optional.",
+            ))
             
         with row1_col2:
             join_date_from = st.text_input(
@@ -598,27 +681,46 @@ def add_relation_page() -> None:
     """
     global UI_TEXTS
     st.subheader(f"{UI_TEXTS['add']} {UI_TEXTS['relation']} {UI_TEXTS['page']}")
+
+    role, own = _family_role_context()
+    pick_col1, pick_col2 = st.columns(2)
+    with pick_col1:
+        member_family_id = _family_picker(
+            "add_relation_member_family",
+            default_id=own,
+            disabled=role != dbm.User_State["p_admin"],
+            label=f"{UI_TEXTS['member']} {UI_TEXTS['family']}",
+        )
+        member_id = _member_picker(
+            "add_relation_member_id_2",
+            member_family_id,
+            query_key="add_relation_member_query",
+            label=f"{UI_TEXTS['member']}*",
+        )
+    with pick_col2:
+        partner_family_id = _family_picker(
+            "add_relation_partner_family",
+            default_id=own,
+            disabled=role != dbm.User_State["p_admin"],
+            label=f"{UI_TEXTS['partner']} {UI_TEXTS['family']}",
+        )
+        partner_id = _member_picker(
+            "add_relation_partner_id_2",
+            partner_family_id,
+            query_key="add_relation_partner_query",
+            label=f"{UI_TEXTS['partner']}*",
+        )
+    relation_type = _relation_type_select(
+        "add_relation_type_2",
+        other_key="add_relation_type_other",
+        label=f"{UI_TEXTS['relation_type']}*",
+    )
     
-    with st.form("add_relation_form"):
+    with st.form("add_relation_form", enter_to_submit=False):
 
         col1, col2 = st.columns(2)
         
         with col1:
-            member_id = st.number_input(
-                f"{UI_TEXTS['member']} {UI_TEXTS['id']}*",
-                min_value=1,
-                step=1,
-                help=_ui("relation_member_id_help", "ID of the first member in the relationship"),
-                key="add_relation_member_id_2"
-            )
-            rel_list = dbm.Relation_Type.keys()
-            relation_type = st.selectbox(
-                f"{UI_TEXTS['relation_type']}*",
-                rel_list,
-                help=_ui("relation_type_help", "Type of relationship between the members"),
-                key="add_relation_type_2"
-            )
-            
             join_date = st.text_input(
                 f"{UI_TEXTS['relation_join_date']}*",
                 value=date.today().strftime("%Y-%m-%d"),
@@ -628,15 +730,6 @@ def add_relation_page() -> None:
             )
             
         with col2:
-            partner_id = st.number_input(
-                f"{UI_TEXTS['partner']} {UI_TEXTS['id']}*",
-                min_value=1,
-                step=1,
-                value=1,
-                help=_ui("relation_partner_id_help", "ID of the second member in the relationship"),
-                key="add_relation_partner_id_2"
-            )
-            
             original_family_id = _family_picker(
                 "add_relation_original_family_id_2",
                 allow_none=True,
@@ -751,35 +844,51 @@ def update_relation_page() -> None:
     if st.session_state.relation_fetched:
         relation = st.session_state.update_relation
         relation_id = relation.get('id')
-        with st.form("update_relation_form"):
+        current_member = dbm.get_member(relation.get("member_id")) or {}
+        current_partner = dbm.get_member(relation.get("partner_id")) or {}
+        role, own = _family_role_context()
+        pick_col1, pick_col2 = st.columns(2)
+        with pick_col1:
+            member_family_id = _family_picker(
+                "update_relation_member_family",
+                default_id=current_member.get("family_id") or own,
+                disabled=role != dbm.User_State["p_admin"],
+                label=f"{UI_TEXTS['member']} {UI_TEXTS['family']}",
+            )
+            member_id = _member_picker(
+                "update_relation_member_id_2",
+                member_family_id,
+                query_key="update_relation_member_query",
+                default_id=relation.get("member_id"),
+                label=UI_TEXTS["member"],
+            )
+        with pick_col2:
+            partner_family_id = _family_picker(
+                "update_relation_partner_family",
+                default_id=current_partner.get("family_id") or own,
+                disabled=role != dbm.User_State["p_admin"],
+                label=f"{UI_TEXTS['partner']} {UI_TEXTS['family']}",
+            )
+            partner_id = _member_picker(
+                "update_relation_partner_id_2",
+                partner_family_id,
+                query_key="update_relation_partner_query",
+                default_id=relation.get("partner_id"),
+                label=UI_TEXTS["partner"],
+            )
+        relation_type = _relation_type_select(
+            "update_relation_type_2",
+            current=relation.get("relation", "spouse"),
+            other_key="update_relation_type_other",
+            label=UI_TEXTS["relation_type"],
+        )
+
+        with st.form("update_relation_form", enter_to_submit=False):
             st.subheader(f"{_ui('relation_details', 'Relation Details')}: {relation_id}")
             
             col1, col2 = st.columns(2)
             
             with col1:
-                member_id = st.number_input(
-                        f"{UI_TEXTS['member']} {UI_TEXTS['id']}",
-                        min_value=1,
-                        step=1,
-                        value=relation.get('member_id', 1),
-                        help=_ui("relation_member_id_help", "ID of the first member in the relationship"),
-                        key="update_relation_member_id_2"
-                    )
-                rel_list = list(dbm.Relation_Type.values())  # Convert dict_keys to list
-                current_relation = relation.get('relation', 'spouse')
-                try:
-                    default_index = rel_list.index(current_relation)
-                except ValueError:
-                    default_index = 0  # Default to first item if relation not found
-                    
-                relation_type = st.selectbox(
-                        f"{UI_TEXTS['relation_type']}",
-                        rel_list,
-                        index=default_index,
-                        help=_ui("relation_type_help", "Type of relationship between the members"),
-                        key="update_relation_type_2"
-                    )
-                    
                 # Additional fields
                 original_name = st.text_input(
                         f"{UI_TEXTS['original']} {UI_TEXTS['name']}",
@@ -800,15 +909,6 @@ def update_relation_page() -> None:
                     )
                 
             with col2:
-                partner_id = st.number_input(
-                        f"{UI_TEXTS['partner']} {UI_TEXTS['id']}",
-                        min_value=1,
-                        step=1,
-                        value=relation.get('partner_id', 1),
-                        help=_ui("relation_partner_id_help", "ID of the second member in the relationship"),
-                        key="update_relation_partner_id_2"
-                    )
-                    
                 original_family_id = _family_picker(
                         "update_relation_original_family_id_2",
                         allow_none=True,
@@ -897,7 +997,7 @@ def add_member_page() -> None:
         st.info(st.session_state.add_message)
         del st.session_state.add_message
  
-    with st.form("add_member_form"):
+    with st.form("add_member_form", enter_to_submit=False):
         col1, col2 = st.columns(2)
         
         with col1:
@@ -1093,7 +1193,7 @@ def update_member_page() -> None:
         member = st.session_state.current_member
         # Use the actual member ID from the data, not the input field
         actual_member_id = member.get('id')
-        with st.form(f"update_form_{actual_member_id}"):
+        with st.form(f"update_form_{actual_member_id}", enter_to_submit=False):
             st.subheader(f"{UI_TEXTS['update']} {UI_TEXTS['member']} {UI_TEXTS['form']}")
             
             # Three-column layout for better organization
@@ -1397,7 +1497,7 @@ def delete_member_page() -> None:
                     st.write(f"- {rel}")
             
             # Confirm deletion with a form to avoid button nesting
-            with st.form("confirm_delete_member_form"):
+            with st.form("confirm_delete_member_form", enter_to_submit=False):
                 confirm = st.checkbox(
                     f"{UI_TEXTS['delete']} {UI_TEXTS['confirm']}"
                 )
@@ -1538,7 +1638,7 @@ def delete_family_page() -> None:
                 st.write(f"**{UI_TEXTS['family']} {UI_TEXTS['member']}**", ", ".join(member_names) if member_names else UI_TEXTS.get('none', 'None'))
             
             # Confirm deletion with a form to avoid button nesting
-            with st.form("confirm_delete_family_form"):
+            with st.form("confirm_delete_family_form", enter_to_submit=False):
                 confirm = st.checkbox(f"{UI_TEXTS['delete']} {UI_TEXTS['confirm']}")
                 logger.debug(f"Checkbox state: {confirm}")
                 
@@ -1652,7 +1752,7 @@ def delete_relation_page() -> None:
             st.write(f"**{UI_TEXTS['relation_end_date']}:** {relation.get('end_date', 'N/A')}")
                 
             # Confirm deletion with a form to avoid button nesting
-            with st.form("confirm_delete_form"):
+            with st.form("confirm_delete_form", enter_to_submit=False):
                 confirm = st.checkbox(f"{UI_TEXTS['delete']} {UI_TEXTS['confirm']}")
                 logger.debug(f"Checkbox state: {confirm}")
                 

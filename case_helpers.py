@@ -28,6 +28,31 @@ def chosen_parents(father, mother):
     return [parent for parent in (father, mother) if parent]
 
 
+def family_id_from_parents(father, mother):
+    """Family id of the selected father, otherwise the mother, otherwise 0."""
+    for parent in (father, mother):
+        if not isinstance(parent, dict):
+            continue
+        try:
+            family_id = int(parent.get("family_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if family_id > 0:
+            return family_id
+    return 0
+
+
+def family_id_from_member(member):
+    """Positive family id stored on a member row, or 0."""
+    if not isinstance(member, dict):
+        return 0
+    try:
+        family_id = int(member.get("family_id") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return family_id if family_id > 0 else 0
+
+
 def lookup_members(member_id=None, name=None):
     """Members matching an id, or a name search.
 

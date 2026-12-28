@@ -22,6 +22,7 @@ import logging
 from typing import Dict, List, Any
 import db_utils as dbm
 import context_utils as cu
+import family_picker
 import funcUtils as fu
 from graph_layout import spread_nodes_across_iframe
 from graph_text import center_popup, generation_level, related_popup, relation_popup
@@ -52,7 +53,10 @@ def get_relationship_data(member_id: int, relations: List[str]) -> Dict[str, Any
         # Get the center member
         center = dbm.get_member(member_id)
         if not center:
-            st.error(f"❌ No member found with ID: {member_id}")
+            texts = UI_TEXTS if isinstance(UI_TEXTS, dict) else {}
+            st.error(
+                f"❌ {texts.get('member', 'Member')} {texts.get('not_found', 'Not Found')}: {member_id}"
+            )
             return {}
             
         # Get all relationships where this member is either member_id or partner_id
@@ -325,29 +329,74 @@ def main():
 
     # Main page --- from here
     st.header(f"{UI_TEXTS['family']} {UI_TEXTS['member']} {UI_TEXTS['relation']} {UI_TEXTS['visualization']}")
-    st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['family']} {UI_TEXTS['member']} {UI_TEXTS['relation']}")
-    
-    # Get member ID from URL parameters or input
-    member_id = int(st.query_params.get('id', 0))
-    
-    # Member ID input
-    col1, col2 = st.columns([1, 3])
-    with col1:
-        member_id = st.number_input(
-            f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}",
-            min_value=0,
-            value=member_id if member_id > 0 else 0,
-            step=1
+    st.caption(UI_TEXTS.get(
+        "related_view_help",
+        "Choose a family and a member, then show the relationship graph for that person.",
+    ))
+
+    role = st.session_state.get("user_state")
+    own_family = (st.session_state.get("app_context") or {}).get("family_id")
+    url_member_id = 0
+    try:
+        url_member_id = int(st.query_params.get("id", 0) or 0)
+    except (TypeError, ValueError):
+        url_member_id = 0
+    url_member = dbm.get_member(url_member_id) if url_member_id > 0 else None
+    default_family = (url_member or {}).get("family_id") or own_family
+
+    if role == dbm.User_State["p_admin"]:
+        family_id = family_picker.render_family_select(
+            UI_TEXTS.get("media_choose_family", "Choose a family"),
+            key="related_family",
+            texts=UI_TEXTS,
+            role=role,
+            own_family_id=own_family,
+            default_id=default_family,
         )
-    with col2:
-        relations = st.multiselect(
-            f"{UI_TEXTS['select']} {UI_TEXTS['relation_type']}",
-            dbm.Relation_Type.values(),
-            default=dbm.Relation_Type['parent'],
-            help=f"{UI_TEXTS['select']} {UI_TEXTS['multiple']} {UI_TEXTS['relation_type']}"
+    else:
+        family_id = family_picker.render_family_select(
+            UI_TEXTS.get("family", "Family"),
+            key="related_family_locked",
+            texts=UI_TEXTS,
+            role=role,
+            own_family_id=own_family,
+            default_id=own_family,
+            disabled=True,
         )
-    
-    if st.button(f"{UI_TEXTS['submit']}", type="primary") or member_id > 0:
+    if not family_id:
+        st.info(UI_TEXTS.get("family_picker_empty", "No families are available."))
+        return
+
+    name_query = st.text_input(
+        UI_TEXTS.get("three_gen_search_name", "Search members by name"),
+        key="related_name_query",
+    )
+    member_id = family_picker.render_member_select(
+        UI_TEXTS.get("three_gen_pick_member", "Choose a member"),
+        key="related_member_choice",
+        family_id=family_id,
+        query=name_query,
+        texts=UI_TEXTS,
+        default_id=url_member_id if url_member_id > 0 else None,
+    )
+    relations = st.multiselect(
+        f"{UI_TEXTS['select']} {UI_TEXTS['relation_type']}",
+        dbm.Relation_Type.values(),
+        default=dbm.Relation_Type['parent'],
+        help=f"{UI_TEXTS['select']} {UI_TEXTS['multiple']} {UI_TEXTS['relation_type']}",
+        key="related_relation_types",
+    )
+
+    if st.button(
+        UI_TEXTS.get("show_relation_graph", "Show relationship graph"),
+        type="primary",
+    ):
+        if not member_id:
+            st.warning(UI_TEXTS.get(
+                "related_pick_member",
+                "Choose a member before showing the relationship graph.",
+            ))
+            return
         with st.spinner(f"{UI_TEXTS['search']} {UI_TEXTS['relation']} {UI_TEXTS['in_progress']}..."):
             # Get relationship data
             relationship_data = get_relationship_data(member_id, relations)

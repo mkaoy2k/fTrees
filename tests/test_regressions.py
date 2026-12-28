@@ -39,6 +39,16 @@ class CaseHelperTests(unittest.TestCase):
         self.assertEqual(case_helpers.chosen_parents(dad, None), [dad])
         self.assertEqual(case_helpers.chosen_parents(None, None), [])
 
+    def test_family_id_comes_from_the_selected_parent_or_member(self):
+        dad = {"id": 1, "family_id": 4}
+        mom = {"id": 2, "family_id": 9}
+        self.assertEqual(case_helpers.family_id_from_parents(dad, mom), 4)
+        self.assertEqual(case_helpers.family_id_from_parents(None, mom), 9)
+        self.assertEqual(case_helpers.family_id_from_parents(None, None), 0)
+        self.assertEqual(case_helpers.family_id_from_member({"family_id": "7"}), 7)
+        self.assertEqual(case_helpers.family_id_from_member({"family_id": 0}), 0)
+        self.assertEqual(case_helpers.family_id_from_member(None), 0)
+
     def test_case_page_does_not_import_venv_logger_or_pages_env(self):
         source = (ROOT / "pages" / "8_caseMgmt.py").read_text()
         self.assertNotIn("from venv import logger", source)

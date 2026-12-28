@@ -205,7 +205,6 @@ class FamilyRelationWave3ATests(unittest.TestCase):
         for key in (
             "relation_member_or_partner_id",
             "relation_type_member_to_partner",
-            "relation_type_placeholder",
             "join_date_from",
             "join_date_to",
             "original_name_if_different",
@@ -215,7 +214,9 @@ class FamilyRelationWave3ATests(unittest.TestCase):
             self.assertIn(key, page)
         self.assertIn('_ui("relation_member_or_partner_id"', page)
         self.assertIn('_ui("relation_type_member_to_partner"', page)
-        self.assertIn('_ui("relation_type_placeholder"', page)
+        self.assertIn("_relation_type_select", page)
+        self.assertIn("_member_picker", page)
+        self.assertNotIn("st.number_input(\n                _ui(\"relation_member_or_partner_id\"", page)
         self.assertIn('_ui("join_date_from"', page)
         self.assertIn('_ui("join_date_to"', page)
         self.assertIn('_ui("original_name_if_different"', page)

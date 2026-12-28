@@ -196,6 +196,164 @@ def load_family_members(family_id, query="", *, search_members=None, limit=80):
     return filter_members(rows, query)
 
 
+def any_member_label(texts=None):
+    """Localized label for an optional member field left unset."""
+    return _text(texts, "any_member", "Any member")
+
+
+def known_relation_types(relation_map=None):
+    """Canonical relation strings already used in code and the database.
+
+    Values come first (what case forms and relation updates store), then
+    any keys that differ, so older rows written as ``child ai`` still match.
+    """
+    mapping = relation_map
+    if mapping is None:
+        try:
+            from db_connection import Relation_Type
+            mapping = Relation_Type
+        except Exception:
+            mapping = {}
+    ordered = []
+    seen = set()
+    items = []
+    if isinstance(mapping, dict):
+        items.extend(mapping.values())
+        items.extend(mapping.keys())
+    for item in items:
+        text = str(item or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            ordered.append(text)
+    return ordered
+
+
+def relation_type_choices(
+    texts=None,
+    *,
+    include_all=False,
+    include_other=True,
+    relation_map=None,
+    current=None,
+):
+    """Selectbox labels for a relation-type dropdown.
+
+    ``include_all`` prepends a blank-search choice. ``include_other``
+    appends Other so a stored free-text value can still be entered.
+    ``current`` is kept in the list when it is not already known.
+    """
+    choices = []
+    if include_all:
+        choices.append(_text(texts, "any_relation_type", "Any relation type"))
+    choices.extend(known_relation_types(relation_map))
+    current_text = str(current or "").strip()
+    if current_text and current_text not in choices:
+        choices.append(current_text)
+    if include_other:
+        other = _text(texts, "relation_type_other", "Other")
+        if other not in choices:
+            choices.append(other)
+    return choices
+
+
+def resolve_relation_type(choice, other_text="", texts=None, *, include_all=False):
+    """Stored relation string for a dropdown choice, or ``""`` for Any."""
+    selected = str(choice or "").strip()
+    if include_all and selected == _text(texts, "any_relation_type", "Any relation type"):
+        return ""
+    if selected == _text(texts, "relation_type_other", "Other"):
+        return str(other_text or "").strip()
+    return selected
+
+
+def ensure_member_row(rows, member_id, *, get_member=None):
+    """Keep ``member_id`` in the picker even when the name filter hides it."""
+    wanted = _as_family_id(member_id)
+    current = [row for row in (rows or []) if isinstance(row, dict)]
+    if wanted is None or wanted <= 0:
+        return current
+    if any(_as_family_id(row.get("id")) == wanted for row in current):
+        return current
+    loader = get_member
+    if loader is None:
+        try:
+            import db_utils as dbm
+            loader = dbm.get_member
+        except Exception:
+            return current
+    try:
+        member = loader(wanted)
+    except Exception:
+        return current
+    if isinstance(member, dict) and _as_family_id(member.get("id")) == wanted:
+        return [member] + current
+    return current
+
+
+def render_member_select(
+    label,
+    *,
+    key,
+    family_id,
+    query="",
+    texts=None,
+    allow_none=False,
+    default_id=None,
+    disabled=False,
+    search_members=None,
+    get_member=None,
+    limit=80,
+):
+    """Render a searchable member selectbox and return the chosen member id.
+
+    Returns a positive member id, ``0`` for Any member, or ``None`` when
+    no member can be chosen. The list is filtered by name and capped so a
+    large family stays usable.
+    """
+    import streamlit as st
+
+    rows = load_family_members(
+        family_id,
+        query,
+        search_members=search_members,
+        limit=limit,
+    )
+    rows = ensure_member_row(rows, default_id, get_member=get_member)
+    if limit and len(rows) >= limit and not str(query or "").strip():
+        st.caption(_text(
+            texts,
+            "member_picker_limit",
+            "Type a name to narrow this list. Only the first matches are shown.",
+        ))
+    # Rows are already name-filtered; keep a default member even when the
+    # current query would hide that person.
+    labels, ids, _picked = member_picker_choices(rows, "")
+    if allow_none:
+        labels = [any_member_label(texts)] + labels
+        ids = [ALL_FAMILIES] + ids
+    if not labels:
+        st.info(_text(
+            texts,
+            "three_gen_no_members",
+            "No members match that name in this family.",
+        ))
+        return ALL_FAMILIES if allow_none else None
+    if st.session_state.get(key) not in labels:
+        preferred = None
+        wanted = _as_family_id(default_id)
+        if wanted is not None:
+            for member_id, member_label_text in zip(ids, labels):
+                if member_id == wanted:
+                    preferred = member_label_text
+                    break
+        st.session_state[key] = preferred or labels[0]
+    choice = st.selectbox(label, labels, key=key, disabled=disabled)
+    try:
+        return ids[labels.index(choice)]
+    except ValueError:
+        return ids[0] if ids else None
+
+
 def render_family_select(
     label,
     *,
