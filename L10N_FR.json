@@ -312,5 +312,16 @@
     "no": "Non",
     "platform_admin_article_filter": "Administrateur de la plateforme : les articles de toutes les familles sont listés sauf si vous filtrez.",
     "primary_key": "Clé primaire",
-    "yes": "Oui"
+    "yes": "Oui",
+    "family_picker_empty": "Aucune famille n'est disponible.",
+    "media_depth_help": "1 affiche une génération au-dessus et en dessous du membre sélectionné. 4 en affiche quatre.",
+    "newsletter_ops_help": "Ouvre le site public de newsletter FamilyTreesOps dans un nouvel onglet.",
+    "newsletter_ops_link": "Ouvrir FamilyTreesOps",
+    "newsletter_preview_only": "Ceci n'est qu'un aperçu. Aucun e-mail n'est envoyé tant que vous n'avez pas cliqué sur Envoyer.",
+    "newsletter_send_help": "Envoyer adresse cet aperçu aux abonnés actifs de la famille.",
+    "three_gen_caption": "Le cadre mis en évidence est le membre choisi. Les rangées du haut sont les parents et grands-parents. Celles du bas sont les enfants et petits-enfants.",
+    "three_gen_no_members": "Aucun membre de cette famille ne correspond à ce nom.",
+    "three_gen_pick_member": "Choisir un membre",
+    "three_gen_search_name": "Rechercher des membres par nom",
+    "three_gen_view_help": "Choisissez une famille et un membre, puis dessinez les trois générations au-dessus et en dessous de cette personne."
 }

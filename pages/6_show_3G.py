@@ -23,6 +23,7 @@ import logging
 from typing import Dict, Any
 from dotenv import load_dotenv
 import context_utils as cu
+import family_picker
 import funcUtils as fu
 
 # Import database utilities
@@ -58,7 +59,11 @@ def get_family_members(member_id: int) -> Dict[str, Any]:
         # Get the center member
         center = dbm.get_member(member_id)
         if not center:
-            st.error(f"❌ No member found with ID: {member_id}")
+            texts = UI_TEXTS if isinstance(UI_TEXTS, dict) else {}
+            st.error(
+                f"❌ {texts.get('member', 'Member')} {texts.get('id', 'ID')} "
+                f"{texts.get('not_found', 'Not Found')}: {member_id}"
+            )
             return {}
             
         # Initialize result dictionary
@@ -290,6 +295,13 @@ def create_family_graph(family_data: Dict[str, Any], height: int = 12, width: in
     
     return spread_nodes_across_iframe(graph)
 
+def _session_family_scope():
+    """Family the signed-in role may graph, plus the role and login family."""
+    role = st.session_state.get("user_state")
+    own_family = (st.session_state.get("app_context") or {}).get("family_id")
+    return role, own_family
+
+
 def main():
     """Main function to render the Streamlit app."""
     global UI_TEXTS
@@ -299,19 +311,59 @@ def main():
     # Main content area --- from here
         
     st.header(f"{UI_TEXTS['3GEN']} {UI_TEXTS['visualization']}")
+    st.caption(UI_TEXTS.get(
+        "three_gen_view_help",
+        "Choose a family and a member, then draw the three generations above and below that person.",
+    ))
+
+    role, own_family = _session_family_scope()
+    if role == dbm.User_State["p_admin"]:
+        family_id = family_picker.render_family_select(
+            UI_TEXTS.get("media_choose_family", "Choose a family"),
+            key="three_gen_family",
+            texts=UI_TEXTS,
+            role=role,
+            own_family_id=own_family,
+            default_id=own_family,
+        )
+    else:
+        family_id = family_picker.render_family_select(
+            UI_TEXTS.get("family", "Family"),
+            key="three_gen_family_locked",
+            texts=UI_TEXTS,
+            role=role,
+            own_family_id=own_family,
+            default_id=own_family,
+            disabled=True,
+        )
+    if not family_id:
+        st.info(UI_TEXTS.get("family_picker_empty", "No families are available."))
+        return
+
+    name_query = st.text_input(
+        UI_TEXTS.get("three_gen_search_name", "Search members by name"),
+        key="three_gen_name_query",
+    )
+    members = family_picker.load_family_members(family_id, name_query)
+    labels, ids, _rows = family_picker.member_picker_choices(members, name_query)
+    if not labels:
+        st.info(UI_TEXTS.get(
+            "three_gen_no_members",
+            "No members match that name in this family.",
+        ))
+        return
+    if st.session_state.get("three_gen_member_choice") not in labels:
+        st.session_state.three_gen_member_choice = labels[0]
+    choice = st.selectbox(
+        UI_TEXTS.get("three_gen_pick_member", "Choose a member"),
+        labels,
+        key="three_gen_member_choice",
+    )
+    member_id = ids[labels.index(choice)]
     
     # Add a form for better user experience
     with st.form("family_tree_form"):
         st.subheader(f"{UI_TEXTS['search']} 3 {UI_TEXTS['gen_order']} {UI_TEXTS['up_and_down']}")
-
-        # Get member ID from user input
-        member_id = st.number_input(
-            f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}:",
-            min_value=1,
-            step=1,
-            value=1,
-            help=f"{UI_TEXTS['enter']} {UI_TEXTS['member']} {UI_TEXTS['id']}"
-        )
         
         # Add graph configuration options
         col1, col2 = st.columns(2)
@@ -352,10 +404,24 @@ def main():
                 if not family_data or 'center' not in family_data:
                     st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['family']} {UI_TEXTS['not_found']}!")
                     st.stop()
+
+                center = family_data.get("center") or {}
+                center_family = center.get("family_id")
+                if center_family not in (None, "") and not dbm.family_ids_equal(center_family, family_id):
+                    st.error(UI_TEXTS.get("media_other_family", "That member is in another family."))
+                    st.stop()
                 
                 # Display the tree in the container
                 with tree_container:
                     st.success(f"✅  {UI_TEXTS['draw']} {UI_TEXTS['family_tree']} {UI_TEXTS['successfully']}!")
+                    st.caption(UI_TEXTS.get(
+                        "three_gen_caption",
+                        "The highlighted box is the selected member. Upper rows are parents and grandparents. Lower rows are children and grandchildren.",
+                    ))
+                    st.subheader(
+                        f"{UI_TEXTS.get('center', 'Center')} {UI_TEXTS.get('member', 'Member')}: "
+                        f"{family_picker.member_label(center)}"
+                    )
                     
                     # Create and display the graph with user-specified settings
                     try:
@@ -379,45 +445,52 @@ def main():
                         logger.exception("Error in drawing family tree graph")
                     
                     # Display family information in an expandable section
-                    center = family_data.get('center', {})
-                    with st.expander(f"👨‍👩‍👧‍👦 {UI_TEXTS['search']} {UI_TEXTS['family']} {UI_TEXTS['details']}: {center.get('name', 'Unknown')} (ID: {center.get('id', 'N/A')})", expanded=True):
+                    with st.expander(
+                        f"{UI_TEXTS['search']} {UI_TEXTS['family']} {UI_TEXTS['details']}: "
+                        f"{family_picker.member_label(center)}",
+                        expanded=True,
+                    ):
+                        st.caption(UI_TEXTS.get(
+                            "three_gen_caption",
+                            "The highlighted box is the selected member. Upper rows are parents and grandparents. Lower rows are children and grandchildren.",
+                        ))
                         # Display family members in a structured way
                         cols = st.columns(3)
                         
                         with cols[0]:
+                            st.markdown(f"### {UI_TEXTS['grandparents']}")
                             if family_data.get('grandparents'):
-                                st.markdown(f"### 👴👵 {UI_TEXTS['grandparents']}")
                                 for gp in family_data['grandparents']:
-                                    st.write(f"- {gp.get('name', 'Unknown')} (ID: {gp.get('id', 'N/A')})")
+                                    st.write(f"- {family_picker.member_label(gp)}")
                                 st.write("")
                             else:
                                 st.info(f"{UI_TEXTS['grandparents']} {UI_TEXTS['not_found']}")
                         
                         with cols[1]:
+                            st.markdown(f"### {UI_TEXTS['parents']}")
                             if family_data.get('parents'):
-                                st.markdown(f"### 👨‍👩‍👦 {UI_TEXTS['parents']}")
                                 for p in family_data['parents']:
-                                    st.write(f"- {p.get('name', 'Unknown')} (ID: {p.get('id', 'N/A')})")
+                                    st.write(f"- {family_picker.member_label(p)}")
                                 st.write("")
                             else:
                                 st.info(f"{UI_TEXTS['parents']} {UI_TEXTS['not_found']}")
                             
-                            st.markdown(f"### 👤 {UI_TEXTS['center']} {UI_TEXTS['member']}")
-                            st.write(f"- {center.get('name', 'Unknown')} (ID: {center.get('id', 'N/A')})")
+                            st.markdown(f"### {UI_TEXTS['center']} {UI_TEXTS['member']}")
+                            st.write(f"- {family_picker.member_label(center)}")
                             
+                            st.markdown(f"### {UI_TEXTS['children']}")
                             if family_data.get('children'):
-                                st.markdown(f"### 👶 {UI_TEXTS['children']}")
                                 for c in family_data['children']:
-                                    st.write(f"- {c.get('name', 'Unknown')} (ID: {c.get('id', 'N/A')})")
+                                    st.write(f"- {family_picker.member_label(c)}")
                                 st.write("")
                             else:
                                 st.info(f"{UI_TEXTS['children']} {UI_TEXTS['not_found']}")
                         
                         with cols[2]:
+                            st.markdown(f"### {UI_TEXTS['grandchildren']}")
                             if family_data.get('grandchildren'):
-                                st.markdown(f"### 👶👶 {UI_TEXTS['grandchildren']}")
                                 for gc in family_data['grandchildren']:
-                                    st.write(f"- {gc.get('name', 'Unknown')} (ID: {gc.get('id', 'N/A')})")
+                                    st.write(f"- {family_picker.member_label(gc)}")
                                 st.write("")
                             else:
                                 st.info(f"{UI_TEXTS['grandchildren']} {UI_TEXTS['not_found']}")

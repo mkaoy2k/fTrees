@@ -312,5 +312,16 @@
     "no": "아니요",
     "platform_admin_article_filter": "플랫폼 관리자: 필터하지 않으면 모든 가족의 기사가 표시됩니다.",
     "primary_key": "기본 키",
-    "yes": "예"
+    "yes": "예",
+    "family_picker_empty": "선택할 수 있는 가족이 없습니다.",
+    "media_depth_help": "1은 초점 구성원의 위아래 1세대를 보여 줍니다. 4는 위아래 4세대를 보여 줍니다.",
+    "newsletter_ops_help": "공개 FamilyTreesOps 소식지 사이트를 새 탭에서 엽니다.",
+    "newsletter_ops_link": "FamilyTreesOps 열기",
+    "newsletter_preview_only": "미리보기일 뿐입니다. 보내기를 누르기 전에는 메일이 발송되지 않습니다.",
+    "newsletter_send_help": "이 미리보기를 해당 가족의 활성 구독자에게 보냅니다.",
+    "three_gen_caption": "강조된 상자가 선택한 구성원입니다. 위쪽 행은 부모와 조부모, 아래쪽 행은 자녀와 손자녀입니다.",
+    "three_gen_no_members": "이 가족에서 해당 이름과 일치하는 구성원이 없습니다.",
+    "three_gen_pick_member": "구성원 선택",
+    "three_gen_search_name": "이름으로 구성원 검색",
+    "three_gen_view_help": "가족과 구성원을 고른 뒤, 그 사람의 위아래 3세대를 그립니다."
 }

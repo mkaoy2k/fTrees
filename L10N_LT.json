@@ -311,5 +311,16 @@
     "no": "Ne",
     "platform_admin_article_filter": "Platformos administratorius: visų šeimų straipsniai rodomi, nebent filtruojate.",
     "primary_key": "Pirminis raktas",
-    "yes": "Taip"
+    "yes": "Taip",
+    "family_picker_empty": "Nėra galimų šeimų.",
+    "media_depth_help": "1 rodo vieną kartą virš ir žemiau pasirinkto nario. 4 rodo keturias kartas virš ir žemiau.",
+    "newsletter_ops_help": "Atidaro viešą FamilyTreesOps naujienlaiškio svetainę naujame skirtuke.",
+    "newsletter_ops_link": "Atidaryti FamilyTreesOps",
+    "newsletter_preview_only": "Tai tik peržiūra. Laiškas nesiunčiamas, kol nepaspausite Siųsti.",
+    "newsletter_send_help": "Siųsti išsiunčia šią peržiūrą aktyviems šeimos prenumeratoriams.",
+    "three_gen_caption": "Paryškintas langelis yra pasirinktas narys. Viršutinės eilutės yra tėvai ir seneliai. Apatinės eilutės yra vaikai ir anūkai.",
+    "three_gen_no_members": "Šioje šeimoje nėra narių, atitinkančių šį vardą.",
+    "three_gen_pick_member": "Pasirinkti narį",
+    "three_gen_search_name": "Ieškoti narių pagal vardą",
+    "three_gen_view_help": "Pasirinkite šeimą ir narį, tada nupieškite tris kartas virš ir žemiau to asmens."
 }

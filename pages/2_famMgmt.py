@@ -10,6 +10,7 @@ import context_utils as cu
 import auth_utils as au
 import streamlit as st
 import db_utils as dbm
+import family_picker
 import member_links_ui as links_ui
 from fTrees import search_members_page
 from media_grid import can_manage_member_links
@@ -82,6 +83,46 @@ def _date_placeholder():
     value = texts.get("date_placeholder") if isinstance(texts, dict) else None
     return value if isinstance(value, str) and value else "in YYYY-MM-DD format"
 
+
+def _family_role_context():
+    role = st.session_state.get("user_state")
+    own = (st.session_state.get("app_context") or {}).get("family_id")
+    return role, own
+
+
+def _family_picker(
+    key,
+    *,
+    include_all=False,
+    allow_none=False,
+    default_id=None,
+    disabled=False,
+    label=None,
+):
+    """Human-readable family selector scoped to the signed-in role."""
+    texts = globals().get("UI_TEXTS") or {}
+    role, own = _family_role_context()
+    if label is None:
+        label = f"{texts.get('select', 'Select')} {texts.get('family', 'Family')}"
+    chosen = family_picker.render_family_select(
+        label,
+        key=key,
+        texts=texts,
+        role=role,
+        own_family_id=own,
+        include_all=include_all,
+        allow_none=allow_none,
+        default_id=default_id,
+        disabled=disabled,
+    )
+    return 0 if chosen is None else chosen
+
+
+def _scoped_family_results(results):
+    """Keep family-admin search hits inside the signed-in family."""
+    role, own = _family_role_context()
+    return family_picker.scoped_families(role, own, results or [])
+
 def search_families_page() -> None:
     """
     Display the family search page with filters and results.
@@ -109,12 +150,11 @@ def search_families_page() -> None:
             )
         
         with row1_col1:
-            family_id = st.number_input(
-                f"{UI_TEXTS['search']} {UI_TEXTS['family']} {UI_TEXTS['id']}",
-                min_value=0,
-                value=0,
-                step=1,
-                key="search_family_id"
+            family_id = _family_picker(
+                "search_family_id",
+                include_all=True,
+                default_id=0,
+                label=f"{UI_TEXTS['search']} {UI_TEXTS['family']}",
             )
             
         with row2_col2:
@@ -140,34 +180,26 @@ def search_families_page() -> None:
                 if family_id > 0:
                     # Get family by ID
                     family = dbm.get_family(family_id)
-                    if family:
-                        st.session_state.family_search_results = [family]
-                    else:
-                        st.session_state.family_search_results = []
+                    st.session_state.family_search_results = _scoped_family_results(
+                        [family] if family else []
+                    )
                 elif name:
                     # Get families by name-like
                     results = dbm.get_families_by_name(name)
-                    if results:
-                        st.session_state.family_search_results = results
-                    else:
-                        st.session_state.family_search_results = []
+                    st.session_state.family_search_results = _scoped_family_results(results)
                 elif background:
                     # Get families by background
                     results = dbm.get_families_by_background(background)
-                    if results:
-                        st.session_state.family_search_results = results
-                    else:
-                        st.session_state.family_search_results = []
+                    st.session_state.family_search_results = _scoped_family_results(results)
                 elif url:
                     # Get families by url-like
                     results = dbm.get_families_by_url(url)
-                    if results:
-                        st.session_state.family_search_results = results
-                    else:
-                        st.session_state.family_search_results = []
+                    st.session_state.family_search_results = _scoped_family_results(results)
                 else:
-                    # Get all families
-                    st.session_state.family_search_results = dbm.get_families()
+                    # Get all families the signed-in role may see
+                    st.session_state.family_search_results = _scoped_family_results(
+                        dbm.get_families() or []
+                    )
             
             # display search results if available
             if st.session_state.family_search_results:
@@ -276,20 +308,18 @@ def update_family_page() -> None:
     st.subheader(f"{UI_TEXTS['update']} {UI_TEXTS['family']} {UI_TEXTS['page']}")
     
     if st.session_state.user_state == dbm.User_State['p_admin']:
-        # Get family ID to update
-        family_id = st.number_input(
-            f"{UI_TEXTS['update']} {UI_TEXTS['family']} {UI_TEXTS['id']}",
-            min_value=1,
-            step=1,
-        key="update_family_id_2"
-    )
+        family_id = _family_picker(
+            "update_family_id_2",
+            label=f"{UI_TEXTS['update']} {UI_TEXTS['family']}",
+        )
     
     elif st.session_state.user_state == dbm.User_State['f_admin']:
         family_id = st.session_state.app_context.get('family_id', 0)
         if family_id == 0:
             st.error(f"❌ {UI_TEXTS['unauthorized']} {UI_TEXTS['update']} {UI_TEXTS['family']} {UI_TEXTS['page']}")
             st.stop()
-        st.write(f"**{UI_TEXTS['family']} {UI_TEXTS['id']}:** {family_id}")
+        family = dbm.get_family(family_id) or {"id": family_id, "name": ""}
+        st.write(f"**{UI_TEXTS['family']}:** {family_picker.family_label(family, UI_TEXTS)}")
     else:
         st.error(f"❌ {UI_TEXTS['unauthorized']} {UI_TEXTS['update']} {UI_TEXTS['family']} {UI_TEXTS['page']}")
         st.stop()
@@ -579,13 +609,11 @@ def add_relation_page() -> None:
                 key="add_relation_partner_id_2"
             )
             
-            original_family_id = st.number_input(
-                f"{UI_TEXTS['original']} {UI_TEXTS['family']} {UI_TEXTS['id']}",
-                min_value=0,
-                step=1,
-                value=0,
-                help="Original family ID if applicable",
-                key="add_relation_original_family_id_2"
+            original_family_id = _family_picker(
+                "add_relation_original_family_id_2",
+                allow_none=True,
+                default_id=0,
+                label=f"{UI_TEXTS['original']} {UI_TEXTS['family']}",
             )
             
             end_date = st.text_input(
@@ -741,13 +769,11 @@ def update_relation_page() -> None:
                         key="update_relation_partner_id_2"
                     )
                     
-                original_family_id = st.number_input(
-                        f"{UI_TEXTS['original']} {UI_TEXTS['family']} {UI_TEXTS['id']}",
-                        min_value=0,
-                        step=1,
-                        value=relation.get('original_family_id', 0),
-                        help="Original family ID if applicable",
-                        key="update_relation_original_family_id_2"
+                original_family_id = _family_picker(
+                        "update_relation_original_family_id_2",
+                        allow_none=True,
+                        default_id=relation.get('original_family_id', 0),
+                        label=f"{UI_TEXTS['original']} {UI_TEXTS['family']}",
                     )
 
                 join_date = st.text_input(
@@ -878,12 +904,11 @@ def add_member_page() -> None:
                 format_func=lambda code: UI_TEXTS.get(f"precision_{code}", code),
                 key="add_death_precision_2",
             )
-            family_id = st.number_input(
-                f"{UI_TEXTS['add']} {UI_TEXTS['family']} {UI_TEXTS['id']}",
-                min_value=0,
-                step=1,
-                value=0,
-                key="add_member_family_id_2"
+            family_id = _family_picker(
+                "add_member_family_id_2",
+                default_id=(st.session_state.get("app_context") or {}).get("family_id"),
+                disabled=st.session_state.get("user_state") == dbm.User_State["f_admin"],
+                label=f"{UI_TEXTS['add']} {UI_TEXTS['family']}",
             )
             gen_order = st.number_input(
                 f"{UI_TEXTS['add']} {UI_TEXTS['gen_order']}",
@@ -1122,12 +1147,11 @@ def update_member_page() -> None:
                     key=f"update_death_precision_{actual_member_id}",
                 )
                 
-                family_id = st.number_input(
-                    f"{UI_TEXTS['family']} {UI_TEXTS['id']}",
-                    min_value=0,
-                    step=1,
-                    value=member.get('family_id', 0),
-                    key="update_member_family_id_2"
+                family_id = _family_picker(
+                    "update_member_family_id_2",
+                    default_id=member.get('family_id', 0),
+                    disabled=st.session_state.get("user_state") == dbm.User_State["f_admin"],
+                    label=f"{UI_TEXTS['family']}",
                 )
                 
                 # Ensure gen_order is an integer
@@ -1393,19 +1417,18 @@ def delete_family_page() -> None:
         st.session_state.delete_family_confirmation = False
 
     if st.session_state.user_state == dbm.User_State['p_admin']:
-        # Get family ID to delete
-        family_id = st.number_input(
-            f"{UI_TEXTS['delete']} {UI_TEXTS['family']} {UI_TEXTS['id']}",
-            min_value=1,
-            step=1,
-            value=st.session_state.get('delete_family_id', 1)
+        family_id = _family_picker(
+            "delete_family_id_picker",
+            default_id=st.session_state.get('delete_family_id'),
+            label=f"{UI_TEXTS['delete']} {UI_TEXTS['family']}",
         )
     elif st.session_state.user_state == dbm.User_State['f_admin']:
         family_id = st.session_state.app_context.get('family_id', 0)
         if family_id == 0:
             st.error(f"❌ {UI_TEXTS['unauthorized']} {UI_TEXTS['delete']} {UI_TEXTS['family']} {UI_TEXTS['page']}")
             st.stop()
-        st.write(f"Family ID: {family_id}")
+        family = dbm.get_family(family_id) or {"id": family_id, "name": ""}
+        st.write(f"**{UI_TEXTS['family']}:** {family_picker.family_label(family, UI_TEXTS)}")
     else:
         st.error(f"❌ {UI_TEXTS['unauthorized']} {UI_TEXTS['delete']} {UI_TEXTS['family']} {UI_TEXTS['page']}")
         st.stop()

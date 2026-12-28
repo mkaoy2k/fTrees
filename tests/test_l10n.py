@@ -90,7 +90,22 @@ class CatalogTests(unittest.TestCase):
             "platform_admin_article_filter",
             "primary_key",
             "yes",
+            "family_picker_empty",
+            "media_depth_help",
+            "newsletter_ops_help",
+            "newsletter_ops_link",
+            "newsletter_preview_only",
+            "newsletter_send_help",
+            "three_gen_caption",
+            "three_gen_no_members",
+            "three_gen_pick_member",
+            "three_gen_search_name",
+            "three_gen_view_help",
         )
+        self.assertEqual(tw["newsletter_ops_link"], "開啟 FamilyTreesOps")
+        self.assertEqual(cn["newsletter_ops_link"], "打开 FamilyTreesOps")
+        self.assertEqual(tw["three_gen_pick_member"], "選擇成員")
+        self.assertEqual(cn["three_gen_pick_member"], "选择成员")
         for name in CATALOGS:
             data = json.loads((ROOT / name).read_text(encoding="utf-8"))
             missing = [key for key in required if key not in data]
