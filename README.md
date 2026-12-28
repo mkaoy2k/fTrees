@@ -143,13 +143,13 @@ A GET or HEAD for the configured public host (`OPS_SVR` / `ART_HTTP_URL` with an
 
 The article editor's `/login` page is indexable. Its title and description come from the operations catalogs. Forgot password links to `{FT_SVR}/?forgot=1`, which opens the portal's existing reset request. The password is the same `users` row. The signed-in editor grid still has a `noindex` meta tag. That screen is an admin tool.
 
-The editor serves `/robots.txt` (`User-agent: *`, `Allow: /`). An anonymous request for `/` redirects to `/login`; the signed-in editor page is marked `noindex`. The editor also serves `/favicon.ico`. `/login`, `/logout`, `/static/`, `/robots.txt`, and `/favicon.ico` do not require a session. A path with no route is HTTP 404. The session cookie stays unmarked on `http://127.0.0.1` and `http://localhost`, because the CSRF token lives in that cookie and a `Secure` cookie would be dropped. The cookie is `Secure` when the request is HTTPS (`X-Forwarded-Proto`, `Forwarded`, or `CF-Visitor`), and also when `ART_HTTP_URL` is https and the host is not local. `Secure` on a real HTTP response breaks login.
+The editor serves `/robots.txt` (`User-agent: *`, `Allow: /`, and a `Sitemap:` line for `{ART_HTTP_URL}/sitemap.xml`, for example `Sitemap: https://db.ftrees.app/sitemap.xml`) and `/sitemap.xml`. The sitemap lists the public login page (`{ART_HTTP_URL}/login`). An anonymous request for `/` redirects to `/login`; the signed-in editor page is marked `noindex`. The editor also serves `/favicon.ico`. `/login`, `/logout`, `/static/`, `/robots.txt`, `/sitemap.xml`, and `/favicon.ico` do not require a session. A path with no route is HTTP 404. The session cookie stays unmarked on `http://127.0.0.1` and `http://localhost`, because the CSRF token lives in that cookie and a `Secure` cookie would be dropped. The cookie is `Secure` when the request is HTTPS (`X-Forwarded-Proto`, `Forwarded`, or `CF-Visitor`), and also when `ART_HTTP_URL` is https and the host is not local. `Secure` on a real HTTP response breaks login.
 
 The Streamlit portal sets `page_title` from `APP_NAME` and the catalog's `family_tree` phrase, and starts with the sidebar collapsed so it does not cover the login form on a phone. `[client] showSidebarNavigation` is false, so the file names under `pages/` are not a menu. After sign-in, `nav.py` still draws the links for that role, and each page still calls `require_role`.
 
 Streamlit answers every path, including `/robots.txt` and `/sitemap.xml`, with the app shell (HTTP 200). `enableStaticServing` only publishes files under `/app/static/`, which is not the `/robots.txt` a crawler requests. This repo does not add a portal `robots.txt` or sitemap for that reason.
 
-After deploying, restart the three processes. If Cloudflare still serves a managed `robots.txt` for the journal host or the editor host, turn that off so crawlers receive the app's file. In Google Search Console, submit the journal sitemap (`OPS_SVR` + `/sitemap.xml`, for example `https://owon.ftrees.app/sitemap.xml` when that variable has the production value). The portal and the editor do not publish a sitemap.
+After deploying, restart the three processes. If Cloudflare still serves a managed `robots.txt` for the journal host or the editor host, turn that off so crawlers receive the app's file. In Google Search Console, submit the journal sitemap (`OPS_SVR` + `/sitemap.xml`, for example `https://owon.ftrees.app/sitemap.xml` when that variable has the production value). The article editor also publishes `/sitemap.xml` (`ART_HTTP_URL` + `/sitemap.xml`, for example `https://db.ftrees.app/sitemap.xml`), which can be submitted in Google Search Console if desired. The Streamlit portal does not publish a sitemap.
 
 ## How It Works
 
@@ -258,11 +258,15 @@ fTrees/
 ├── .agents/              # Devin agent skills
 ├── .github/              # GitHub workflows
 │   └── workflows/
+│       └── ci.yml        # Lint and unit tests
 ├── .streamlit/           # Streamlit configuration
 │   └── config.toml       # Streamlit settings
 ├── .gitignore            # Git ignore patterns
 ├── .dockerignore         # Docker ignore patterns
 ├── archive/              # Archived files
+│   └── personal-edition/ # Retired personal-edition samples
+│       ├── me.sample.csv
+│       └── template.csv
 ├── auth_utils.py         # Authentication utilities
 ├── case_helpers.py       # Case-form helpers
 ├── context_utils.py      # Context management
@@ -329,20 +333,28 @@ fTrees/
 ├── ops_L10N_US.json      # Operations-server US English
 ├── ops_menu.json         # Operations-server menu
 ├── page_category.json    # Which article categories fill each public page
+├── portal_meta.py        # Portal page title and login sidebar state
 ├── prod_push.sh          # Production deployment script
 ├── public_urls.py        # Public URL utilities
 ├── pyproject.toml        # Direct dependencies
+├── README.md             # Project documentation
 ├── requirements.txt      # Locked dependencies
 ├── ruff.toml             # Ruff linting configuration
 ├── scripts/              # Migration scripts
+│   ├── add_article_translation_group.sql
 │   └── migrate_ngrok_to_ftrees_app.sql
-├── static/               # Operations-server CSS
-│   └── main.css
+├── seo.py                # Public SEO, sitemap, robots, and response headers
+├── static/               # Journal and editor static files
+│   ├── favicon.ico
+│   ├── main.css
+│   └── og-cover.png
 ├── template.env.txt      # Environment template
 ├── templates/            # Operations-server pages and email bodies
 │   ├── about.html
 │   ├── art_batch.html
 │   ├── art_batch_login.html
+│   ├── article.html      # Public journal article page
+│   ├── articles.html     # Public journal article list
 │   ├── bday.html         # Birthday email template
 │   ├── contact.html
 │   ├── email/            # Email templates
@@ -368,16 +380,22 @@ fTrees/
 │   ├── test_editor_paths.py # Editor path tests
 │   ├── test_family_accounts.py # Family account tests
 │   ├── test_family_subscribe_smoke.py # Subscribe gate and article family scope
+│   ├── test_feedback_input.py # Feedback plain text and URL checks
+│   ├── test_https_redirect.py # HTTP to HTTPS redirects on journal and editor
 │   ├── test_l10n.py      # Localization tests
 │   ├── test_log_activity.py # Login/logout activity log tests
 │   ├── test_media.py     # Family Media links, grid, and previews
 │   ├── test_newsletter.py # Newsletter role, subscribers, and snapshot
+│   ├── test_owon_a11y.py # Journal accessibility tests
 │   ├── test_packaging.py # Packaging tests
 │   ├── test_password_auth.py # Password authentication tests
 │   ├── test_public_navbar.py # Public navbar tests
+│   ├── test_public_seo.py # Public SEO, sitemap, and robots tests
 │   ├── test_public_urls.py # Public URL tests
 │   ├── test_regressions.py # Regression tests
-│   └── test_review_email.py # Review email tests
+│   ├── test_reset_password_page.py # Reset-password success message
+│   ├── test_review_email.py # Review email tests
+│   └── test_security_headers.py # CSP Report-Only and Permissions-Policy tests
 ├── tools/                # Database tools
 │   └── migrate_sqlite_to_pg.py  # Load a SQLite family.db into PostgreSQL
 ├── pages/                # Multipage screens for fTrees.py
