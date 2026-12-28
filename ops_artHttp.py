@@ -1143,7 +1143,7 @@ def create_app(family_id=None, table_name=None):
 
     @app.after_request
     def add_security_headers(response):
-        return seo.apply_public_security_headers(response, request)
+        return seo.apply_public_security_headers(response, request, site="editor")
 
     def render_editor(
         rows, baseline, pending, messages, status_code=200, columns=None,
