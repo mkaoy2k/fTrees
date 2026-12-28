@@ -214,8 +214,6 @@ def show_reset_password_page():
         # Show back to login link
         if st.button(f"← {UI_TEXTS['back_to_login']}"):
             _abandon_reset_page()
-            
-        st.markdown("<h2 style='text-align: center;'>Reset Password</h2>", unsafe_allow_html=True)
 
         # The reset already deleted the token. Painting this screen must not
         # validate that token again: the check fails and draws the expired-token
