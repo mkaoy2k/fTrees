@@ -299,5 +299,18 @@
     "user_created": "Bruger oprettet",
     "user_error": "Brugerhandlingsfejl",
     "user_not_found": "Bruger ikke fundet",
-    "visualization": "Visualisering"
+    "visualization": "Visualisering",
+    "all_families": "Alle familier",
+    "allow_null": "Tillad NULL",
+    "column_default": "Standard",
+    "column_name": "Kolonnenavn",
+    "current_family_id": "Nuværende family_id",
+    "data_type": "Datatype",
+    "family_admin": "Familieadministrator",
+    "family_member": "Familiemedlem",
+    "filter_family_id": "Filtrer family_id",
+    "no": "Nej",
+    "platform_admin_article_filter": "Platformadministrator: alle familiers artikler vises, medmindre du filtrerer.",
+    "primary_key": "Primærnøgle",
+    "yes": "Ja"
 }

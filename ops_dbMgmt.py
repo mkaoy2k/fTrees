@@ -191,6 +191,41 @@ def remove_column_if_exists(table_name, column_name):
         log.error(f"Error removing column: {e}")
         return False
 
+def _schema_label(texts, key, fallback):
+    """Localized schema label, or the English default when the catalog is missing it."""
+    if not isinstance(texts, dict):
+        return fallback
+    value = texts.get(key)
+    return value if isinstance(value, str) and value else fallback
+
+
+def structure_display_rows(columns, texts=None):
+    """Format PRAGMA-style table_info rows for the admin schema table.
+
+    Headers use L10N keys when present: column_name, data_type, allow_null,
+    column_default, primary_key, yes, no, and none. English defaults keep the
+    current admin table readable when a catalog has not been loaded.
+    """
+    name_h = _schema_label(texts, "column_name", "Column Name")
+    type_h = _schema_label(texts, "data_type", "Data Type")
+    null_h = _schema_label(texts, "allow_null", "Allow NULL")
+    default_h = _schema_label(texts, "column_default", "Default")
+    pk_h = _schema_label(texts, "primary_key", "Primary Key")
+    yes = _schema_label(texts, "yes", "Yes")
+    no = _schema_label(texts, "no", "No")
+    none = _schema_label(texts, "none", "None")
+    rows = []
+    for col in columns or []:
+        rows.append({
+            name_h: col[1],
+            type_h: col[2],
+            null_h: no if col[3] else yes,
+            default_h: col[4] or none,
+            pk_h: yes if col[5] else no,
+        })
+    return rows
+
+
 def get_tables():
     """Get list of all tables in the database"""
     try:

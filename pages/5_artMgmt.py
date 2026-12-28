@@ -35,6 +35,16 @@ def _ops_texts():
     return catalogs.get(language) or {}
 
 
+def _admin_label(key, fallback):
+    """Streamlit admin label for the signed-in language, else the English fallback."""
+    try:
+        texts = fu.session_texts() or {}
+    except Exception:
+        texts = {}
+    value = texts.get(key)
+    return value if isinstance(value, str) and value else fallback
+
+
 def format_timestamps(df):
     """Show created_at and updated_at in the owner's timezone."""
     for col in ("created_at", "updated_at"):
@@ -172,18 +182,21 @@ def main():
     is_platform = st.session_state.get("user_state") == dbm.User_State["p_admin"]
     ops_svr = os.getenv("OPS_SVR", "http://127.0.0.1:5566")
     st.header(f"{UI_TEXTS['ARTICLE']} {UI_TEXTS['MANAGEMENT']}")
-    st.markdown(f"### Current family_id: {own_family_id}")
+    st.markdown(f"### {_admin_label('current_family_id', 'Current family_id')}: {own_family_id}")
 
     filter_all = False
     filter_family = own_family_id
     if is_platform:
-        st.caption("Platform admin: every family's articles are listed unless you filter.")
+        st.caption(_admin_label(
+            "platform_admin_article_filter",
+            "Platform admin: every family's articles are listed unless you filter.",
+        ))
         filter_col, id_col = st.columns([2, 2])
         with filter_col:
-            filter_all = st.checkbox("All families", value=True)
+            filter_all = st.checkbox(_admin_label("all_families", "All families"), value=True)
         with id_col:
             filter_family = st.number_input(
-                "Filter family_id",
+                _admin_label("filter_family_id", "Filter family_id"),
                 min_value=0,
                 value=int(own_family_id or 0),
                 step=1,

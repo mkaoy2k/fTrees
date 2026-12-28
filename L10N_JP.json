@@ -299,5 +299,18 @@
     "user_created": "ユーザーを作成しました",
     "user_error": "ユーザーエラー",
     "user_not_found": "ユーザーが見つかりません",
-    "visualization": "可視化"
+    "visualization": "可視化",
+    "all_families": "すべての家族",
+    "allow_null": "NULL を許可",
+    "column_default": "デフォルト",
+    "column_name": "列名",
+    "current_family_id": "現在の family_id",
+    "data_type": "データ型",
+    "family_admin": "家族管理者",
+    "family_member": "家族メンバー",
+    "filter_family_id": "family_id で絞り込み",
+    "no": "いいえ",
+    "platform_admin_article_filter": "プラットフォーム管理者：絞り込まない限り、すべての家族の記事が表示されます。",
+    "primary_key": "主キー",
+    "yes": "はい"
 }

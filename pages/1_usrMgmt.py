@@ -186,7 +186,7 @@ def show_page():
                 
                 btn41, btn42, btn43 = st.columns([1,1,1])
                 with btn41:
-                    if st.button("Subscribe", type="secondary", key="subscribe_btn"):
+                    if st.button(UI_TEXTS.get("subscribe", "Subscribe"), type="secondary", key="subscribe_btn"):
                         success, message = dbm.add_subscriber(email, "By Platform Admin", lang=l10n)
                         if success:
                             cu.update_context({'language': l10n})
@@ -194,13 +194,13 @@ def show_page():
                         else:
                             st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['add']} {UI_TEXTS['subscriber']} {email} {UI_TEXTS['failed']}: {message}")
                 with btn42:
-                    if st.button("Unsubscribe", type="secondary", key="unsubscribe_btn"):
+                    if st.button(UI_TEXTS.get("unsubscribe", "Unsubscribe"), type="secondary", key="unsubscribe_btn"):
                         if dbm.remove_subscriber(email):
                             st.success(f"✅ {UI_TEXTS['unsubscribed']} {email} {UI_TEXTS['successfully']}")
                         else:
                             st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['unsubscribe']} {email} {UI_TEXTS['failed']}")
                 with btn43:
-                    with st.expander("Danger Zone", expanded=False):
+                    with st.expander(UI_TEXTS.get("danger_zone", "Danger Zone"), expanded=False):
                         st.warning(f"⚠️ {UI_TEXTS['cannot_be_undone']}!")
                         if st.button("Delete Subscriber by Email", type="secondary", key="delete_subscriber_btn"):
                             if dbm.delete_subscriber(email):
@@ -262,9 +262,14 @@ def show_page():
             with col1:
                 role = st.radio(
                     f':blue[{UI_TEXTS["role"]}]:', 
-                    ["Family Admin", "Family Member"],
+                    ["f_admin", "f_member"],
                     index=0,
                     horizontal=True,
+                    format_func=lambda code: (
+                        UI_TEXTS.get("family_admin", "Family Admin")
+                        if code == "f_admin"
+                        else UI_TEXTS.get("family_member", "Family Member")
+                    ),
                     key="new_member_role")
                 new_email = st.text_input(
                     f':blue[{UI_TEXTS["email"]}]:',
@@ -316,7 +321,7 @@ def show_page():
                 elif len(new_password) < 8:
                     st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['password']} {UI_TEXTS['at_least_eight_characters']}")
                 else:
-                    if role == "Family Admin":
+                    if role == "f_admin":
                         role = dbm.User_State['f_admin']
                     else:
                         # Default to Family Member
