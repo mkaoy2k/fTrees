@@ -101,6 +101,11 @@ class CatalogTests(unittest.TestCase):
             "three_gen_pick_member",
             "three_gen_search_name",
             "three_gen_view_help",
+            "birthday_publish_confirm",
+            "overwrite_file_confirm",
+            "show_family_details",
+            "relation_member_or_partner_id",
+            "original_name_if_different",
         )
         self.assertEqual(tw["newsletter_ops_link"], "開啟 FamilyTreesOps")
         self.assertEqual(cn["newsletter_ops_link"], "打开 FamilyTreesOps")

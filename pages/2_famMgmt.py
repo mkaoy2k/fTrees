@@ -84,6 +84,22 @@ def _date_placeholder():
     return value if isinstance(value, str) and value else "in YYYY-MM-DD format"
 
 
+def _ui(key, fallback):
+    """Catalog text for ``key``, or ``fallback`` when the catalog has no value."""
+    texts = globals().get("UI_TEXTS") or {}
+    value = texts.get(key) if isinstance(texts, dict) else None
+    return value if isinstance(value, str) and value else fallback
+
+
+def _positive_id(value):
+    """Positive integer id, or None when the value is missing or not usable."""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
 def _family_role_context():
     role = st.session_state.get("user_state")
     own = (st.session_state.get("app_context") or {}).get("family_id")
@@ -327,15 +343,19 @@ def update_family_page() -> None:
     if 'update_message' in st.session_state:
         st.info(st.session_state.update_message)
         del st.session_state.update_message
+
+    family_id = _positive_id(family_id)
+    if family_id is None:
+        st.warning(_ui("family_picker_empty", "No families are available."))
+        return
     
-    if family_id:
-        # Get family data
-        family = dbm.get_family(family_id)
-        
-        if not family:
-            message = f"⚠️ {fu.get_function_name()} {UI_TEXTS['family']} {UI_TEXTS['not_found']}"
-            st.session_state.update_message = message
-            st.rerun()
+    # Get family data
+    family = dbm.get_family(family_id)
+    
+    if not family:
+        message = f"⚠️ {fu.get_function_name()} {UI_TEXTS['family']} {UI_TEXTS['not_found']}"
+        st.session_state.update_message = message
+        st.rerun()
     
     with st.form(f"update_family_form_{family_id}"):
         st.subheader(
@@ -354,8 +374,8 @@ def update_family_page() -> None:
             created_at = family.get('created_at', 'N/A')
             updated_at = family.get('updated_at', 'N/A')
             
-            st.caption(f"Created: {created_at}")
-            st.caption(f"Last Updated: {updated_at}")
+            st.caption(f"{_ui('created_at', 'Created')}: {created_at}")
+            st.caption(f"{_ui('last_updated', 'Last Updated')}: {updated_at}")
             
         with col2:
             url = st.text_input(
@@ -373,9 +393,17 @@ def update_family_page() -> None:
             key=f"update_background_{family_id}"
         )
         
+        confirm_update = st.checkbox(_ui(
+            "update_family_confirm",
+            "I confirm updating this family.",
+        ))
         submitted = st.form_submit_button(f"{UI_TEXTS['update']}", type="primary")
         
         if submitted:
+                if not confirm_update:
+                    message = f"❌ {_ui('update_family_need_confirm', 'Check the confirmation box before updating this family.')}"
+                    st.session_state.update_message = message
+                    st.rerun()
                 # Validate required fields
                 if not name.strip():
                     message = f"❌ {fu.get_function_name()} {UI_TEXTS['name']} {UI_TEXTS['required']}"
@@ -446,7 +474,7 @@ def search_relations_page() -> None:
         
         with row1_col1:
             some_id = st.number_input(
-                "ID of either member or partner",
+                _ui("relation_member_or_partner_id", "ID of either member or partner"),
                 min_value=0,
                 step=1,
                 value=0,
@@ -455,27 +483,27 @@ def search_relations_page() -> None:
         
         with row2_col1:
             relation_type = st.text_input(
-                "Relation Type that Member relates to Partner",
+                _ui("relation_type_member_to_partner", "Relation Type that Member relates to Partner"),
                 value="",
-                placeholder="e.g. spouse, parent, child, sibling",
+                placeholder=_ui("relation_type_placeholder", "e.g. spouse, parent, child, sibling"),
                 key="relation_type_2"
             )
             
         with row1_col2:
             join_date_from = st.text_input(
-                "Join Date From (YYYY-MM-DD)",
+                _ui("join_date_from", "Join Date From (YYYY-MM-DD)"),
                 value="",
                 placeholder=_date_placeholder(),
-                help="Enter the join date in the format YYYY-MM-DD",
+                help=_ui("join_date_help", "Enter the join date in the format YYYY-MM-DD"),
                 key="join_date_from_2"
             )
         
         with row2_col2:
             join_date_to = st.text_input(
-                "Join Date To (YYYY-MM-DD)",
+                _ui("join_date_to", "Join Date To (YYYY-MM-DD)"),
                 value="",
                 placeholder=_date_placeholder(),
-                help="Enter the join date in the format YYYY-MM-DD",
+                help=_ui("join_date_help", "Enter the join date in the format YYYY-MM-DD"),
                 key="join_date_to_2"
             )
         
@@ -503,11 +531,11 @@ def search_relations_page() -> None:
                         st.session_state.relation_search_results = relations
                     else:
                         st.session_state.relation_search_results = []
-                        st.info("No matching relations found")
+                        st.info(_ui("relation_search_none", "No matching relations found"))
                 
                 except Exception as e:
                     st.session_state.relation_search_results = []
-                    fu.show_user_error("❌ Error searching relations", e)
+                    fu.show_user_error(f"❌ {_ui('relation_search_error', 'Error searching relations')}", e)
     
             # Display search results if available
             if st.session_state.relation_search_results:
@@ -539,16 +567,16 @@ def search_relations_page() -> None:
                     st.dataframe(
                         df,
                         column_config={
-                            'id': 'ID',
-                            'member_id': 'Member ID',
-                            'partner_id': 'Related Member ID',
-                            'relation': 'Relation Type',
-                            'original_family_id': 'Original Family ID',
-                            'original_name': 'Original Name',
-                            'join_date': 'Start Date',
-                            'end_date': 'End Date',
-                            'created_at': 'Created At',
-                            'updated_at': 'Updated At'
+                            'id': UI_TEXTS.get('id', 'ID'),
+                            'member_id': f"{UI_TEXTS['member']} {UI_TEXTS['id']}",
+                            'partner_id': _ui("related_member_id", "Related Member ID"),
+                            'relation': UI_TEXTS.get('relation_type', 'Relation Type'),
+                            'original_family_id': f"{UI_TEXTS['original']} {UI_TEXTS['family']} {UI_TEXTS['id']}",
+                            'original_name': f"{UI_TEXTS['original']} {UI_TEXTS['name']}",
+                            'join_date': _ui("start_date", "Start Date"),
+                            'end_date': _ui("end_date", "End Date"),
+                            'created_at': _ui("created_at", "Created"),
+                            'updated_at': _ui("updated_at", "Updated At"),
                         },
                         hide_index=True,
                         width="stretch",
@@ -580,14 +608,14 @@ def add_relation_page() -> None:
                 f"{UI_TEXTS['member']} {UI_TEXTS['id']}*",
                 min_value=1,
                 step=1,
-                help="ID of the first member in the relationship",
+                help=_ui("relation_member_id_help", "ID of the first member in the relationship"),
                 key="add_relation_member_id_2"
             )
             rel_list = dbm.Relation_Type.keys()
             relation_type = st.selectbox(
                 f"{UI_TEXTS['relation_type']}*",
                 rel_list,
-                help="Type of relationship between the members",
+                help=_ui("relation_type_help", "Type of relationship between the members"),
                 key="add_relation_type_2"
             )
             
@@ -595,7 +623,7 @@ def add_relation_page() -> None:
                 f"{UI_TEXTS['relation_join_date']}*",
                 value=date.today().strftime("%Y-%m-%d"),
                 placeholder=_date_placeholder(),
-                help="When this relationship began",
+                help=_ui("relation_join_help", "When this relationship began"),
                 key="add_relation_join_date_2"
             )
             
@@ -605,7 +633,7 @@ def add_relation_page() -> None:
                 min_value=1,
                 step=1,
                 value=1,
-                help="ID of the second member in the relationship",
+                help=_ui("relation_partner_id_help", "ID of the second member in the relationship"),
                 key="add_relation_partner_id_2"
             )
             
@@ -617,22 +645,34 @@ def add_relation_page() -> None:
             )
             
             end_date = st.text_input(
-                f"{UI_TEXTS['relation_end_date']})",
+                f"{UI_TEXTS['relation_end_date']}",
                 value=None,
                 placeholder=_date_placeholder(),
-                help="If this relationship has ended, when it ended",
+                help=_ui("relation_end_help", "If this relationship has ended, when it ended"),
                 key="add_end_date_2"
             )
             
             # Validate date range if end date is provided
             if end_date and end_date < join_date:
-                st.error("❌ End date cannot be before start date")
+                st.error(f"❌ {_ui('relation_end_before_start', 'End date cannot be before start date')}")
                 st.stop()
         
         # Additional fields
-        original_name = st.text_input("Original Name (if different)", "", key="add_original_name_2")
-        dad_name = st.text_input("Father's Name (if applicable)", "", key="add_dad_name_2")
-        mom_name = st.text_input("Mother's Name (if applicable)", "", key="add_mom_name_2")
+        original_name = st.text_input(
+            _ui("original_name_if_different", "Original Name (if different)"),
+            "",
+            key="add_original_name_2",
+        )
+        dad_name = st.text_input(
+            _ui("father_name_if_applicable", "Father's Name (if applicable)"),
+            "",
+            key="add_dad_name_2",
+        )
+        mom_name = st.text_input(
+            _ui("mother_name_if_applicable", "Mother's Name (if applicable)"),
+            "",
+            key="add_mom_name_2",
+        )
         
         submitted = st.form_submit_button(f"{UI_TEXTS['add']} {UI_TEXTS['relation']}", type="primary")
         
@@ -712,7 +752,7 @@ def update_relation_page() -> None:
         relation = st.session_state.update_relation
         relation_id = relation.get('id')
         with st.form("update_relation_form"):
-            st.subheader(f"Relation Details: {relation_id}")
+            st.subheader(f"{_ui('relation_details', 'Relation Details')}: {relation_id}")
             
             col1, col2 = st.columns(2)
             
@@ -722,7 +762,7 @@ def update_relation_page() -> None:
                         min_value=1,
                         step=1,
                         value=relation.get('member_id', 1),
-                        help="ID of the first member in the relationship",
+                        help=_ui("relation_member_id_help", "ID of the first member in the relationship"),
                         key="update_relation_member_id_2"
                     )
                 rel_list = list(dbm.Relation_Type.values())  # Convert dict_keys to list
@@ -736,7 +776,7 @@ def update_relation_page() -> None:
                         f"{UI_TEXTS['relation_type']}",
                         rel_list,
                         index=default_index,
-                        help="Type of relationship between the members",
+                        help=_ui("relation_type_help", "Type of relationship between the members"),
                         key="update_relation_type_2"
                     )
                     
@@ -765,7 +805,7 @@ def update_relation_page() -> None:
                         min_value=1,
                         step=1,
                         value=relation.get('partner_id', 1),
-                        help="ID of the second member in the relationship",
+                        help=_ui("relation_partner_id_help", "ID of the second member in the relationship"),
                         key="update_relation_partner_id_2"
                     )
                     
@@ -780,7 +820,7 @@ def update_relation_page() -> None:
                         f"{UI_TEXTS['relation_join_date']}*",
                         value=relation.get('join_date', date.today()),
                         placeholder=_date_placeholder(),
-                        help="When this relationship began",
+                        help=_ui("relation_join_help", "When this relationship began"),
                         key=f"update_join_date_{relation_id}"
                     )
                 
@@ -788,13 +828,13 @@ def update_relation_page() -> None:
                         f"{UI_TEXTS['relation_end_date']}",
                         value=relation.get('end_date', None),
                         placeholder=_date_placeholder(),
-                        help="If this relationship has ended, when it ended",
+                        help=_ui("relation_end_help", "If this relationship has ended, when it ended"),
                         key=f"update_end_date_{relation_id}"
                         )
                     
                 # Display timestamps
                 created_at = relation.get('created_at', 'N/A')
-                st.caption(f"Created: {created_at}")
+                st.caption(f"{_ui('created_at', 'Created')}: {created_at}")
 
                 # Validate required fields for relation update
                 if not member_id or not partner_id or not relation_type:
@@ -1417,14 +1457,24 @@ def delete_family_page() -> None:
         st.session_state.delete_family_confirmation = False
 
     if st.session_state.user_state == dbm.User_State['p_admin']:
-        family_id = _family_picker(
-            "delete_family_id_picker",
-            default_id=st.session_state.get('delete_family_id'),
-            label=f"{UI_TEXTS['delete']} {UI_TEXTS['family']}",
+        # The previous numeric 家族 編號 box used value=None after a delete
+        # (session key present, value None). Streamlit then rendered an empty
+        # input with both + and - disabled. Keep an enabled named picker and
+        # treat a missing choice as "no family selected".
+        role, own = _family_role_context()
+        family_id = family_picker.render_family_select(
+            f"{UI_TEXTS['select']} {UI_TEXTS['family']}",
+            key="delete_family_id_picker",
+            texts=UI_TEXTS,
+            role=role,
+            own_family_id=own,
+            default_id=_positive_id(st.session_state.get('delete_family_id')),
+            disabled=False,
         )
+        family_id = _positive_id(family_id)
     elif st.session_state.user_state == dbm.User_State['f_admin']:
-        family_id = st.session_state.app_context.get('family_id', 0)
-        if family_id == 0:
+        family_id = _positive_id(st.session_state.app_context.get('family_id', 0))
+        if family_id is None:
             st.error(f"❌ {UI_TEXTS['unauthorized']} {UI_TEXTS['delete']} {UI_TEXTS['family']} {UI_TEXTS['page']}")
             st.stop()
         family = dbm.get_family(family_id) or {"id": family_id, "name": ""}
@@ -1442,14 +1492,21 @@ def delete_family_page() -> None:
     
     # First button to show confirmation
     if not st.session_state.delete_family_confirmation:
-        if st.button("Show Family Details", type="primary"):
+        if st.button(
+            _ui("show_family_details", "Show Family Details"),
+            type="primary",
+            disabled=family_id is None,
+        ):
             st.session_state.delete_family_confirmation = True
             st.rerun()
     
     # Show confirmation UI if requested
     if st.session_state.delete_family_confirmation:
         try:
-            family_id = int(st.session_state.delete_family_id)
+            family_id = _positive_id(st.session_state.delete_family_id)
+            if family_id is None:
+                st.session_state.delete_family_confirmation = False
+                st.rerun()
             # Check if family exists before showing confirmation
             family = dbm.get_family(family_id)
             if not family:
@@ -1478,7 +1535,7 @@ def delete_family_page() -> None:
             if member_count > 0:
                 st.warning(f"⚠️ {UI_TEXTS['family']} {UI_TEXTS['count']}: {member_count}")
                 member_names = [f"{m.get('name', 'Unknown')} (ID: {m['id']})" for m in members]
-                st.write(f"**{UI_TEXTS['family']} {UI_TEXTS['member']}**", ", ".join(member_names) if member_names else "None")
+                st.write(f"**{UI_TEXTS['family']} {UI_TEXTS['member']}**", ", ".join(member_names) if member_names else UI_TEXTS.get('none', 'None'))
             
             # Confirm deletion with a form to avoid button nesting
             with st.form("confirm_delete_family_form"):
@@ -1487,14 +1544,16 @@ def delete_family_page() -> None:
                 
                 col1, col2 = st.columns(2)
                 with col1:
-                    if st.form_submit_button("Cancel"):
+                    if st.form_submit_button(UI_TEXTS.get('cancel', 'Cancel')):
                         st.session_state.delete_family_confirmation = False
                         st.rerun()
                 
                 with col2:
                     submit_button = st.form_submit_button(f"{UI_TEXTS['delete']} {UI_TEXTS['confirm']}", type="primary")
                     logger.debug(f"Submit button state - Confirm: {confirm}, Button Clicked: {submit_button}")
-                    
+
+                if submit_button and not confirm:
+                    st.error(f"❌ {UI_TEXTS['delete']} {UI_TEXTS['confirm']}")
                 if confirm and submit_button:
                     try:
                         logger.debug(f"Delete form submitted for family ID: {family_id}")
@@ -1545,7 +1604,7 @@ def delete_relation_page() -> None:
         f"{UI_TEXTS['enter']} {UI_TEXTS['relation']} {UI_TEXTS['id']}",
         min_value=1,
         step=1,
-        value=st.session_state.get('delete_relation_id', 1)
+        value=_positive_id(st.session_state.get('delete_relation_id')) or 1
     )
     
     # Store the relation ID in session state

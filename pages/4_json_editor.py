@@ -20,6 +20,7 @@ import db_utils as dbm
 from nav import render_sidebar, require_role
 import funcUtils as fu
 import editor_paths
+import editor_guard
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 
@@ -124,11 +125,23 @@ def main():
             st.sidebar.write(f"{texts.get('editing', 'Editing')}: `{Path(file_path).name}`")
 
     st.subheader(texts.get("editing_area", "Editing Area"))
+    target_label = editor_guard.target_label(file_path)
+    if target_label:
+        st.info(f"{texts.get('editing_file', 'File that Save Changes will write')}: `{target_label}`")
+        st.caption(texts.get(
+            "overwrite_file_warning",
+            "Save Changes overwrites the file shown above.",
+        ))
+    else:
+        st.warning(texts.get(
+            "no_file_selected",
+            "No file is selected or loaded. Save Changes is disabled.",
+        ))
     if not isinstance(st.session_state.file_content, str):
         st.session_state.file_content = "{\n    \"key\": \"value\"\n}"
 
     edited_json = st.text_area(
-        "Edit JSON content:",
+        texts.get("edit_json_content", "Edit JSON content"),
         value=st.session_state.file_content,
         height=600,
         key="json_editor"
@@ -139,9 +152,29 @@ def main():
     col1, col2, col3 = st.columns(3)
 
     with col1:
-        if st.button(texts.get("save_changes", "Save Changes"), type="primary") and file_path:
+        with st.form("json_save_form"):
+            confirm_overwrite = st.checkbox(texts.get(
+                "overwrite_file_confirm",
+                "I understand Save Changes will overwrite this file.",
+            ))
+            save_clicked = st.form_submit_button(
+                texts.get("save_changes", "Save Changes"),
+                type="primary",
+                disabled=not editor_guard.has_target(file_path),
+            )
+        if save_clicked:
             try:
-                if _contained(file_path) is None:
+                if not editor_guard.has_target(file_path):
+                    st.error(texts.get(
+                        "save_needs_file",
+                        "Select or create a file before saving.",
+                    ))
+                elif not editor_guard.overwrite_allowed(file_path, confirm_overwrite):
+                    st.error(texts.get(
+                        "overwrite_file_confirm",
+                        "I understand Save Changes will overwrite this file.",
+                    ))
+                elif _contained(file_path) is None:
                     st.error(texts.get(
                         "invalid_filename",
                         "That file name is not allowed. Use a simple file name in the data folder.",
@@ -170,7 +203,7 @@ def main():
                 mime="application/json"
             )
 
-    with st.expander("View Formatted JSON"):
+    with st.expander(texts.get("view_formatted_json", "View Formatted JSON")):
         try:
             parsed = json.loads(edited_json)
             st.json(parsed)

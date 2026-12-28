@@ -6,10 +6,10 @@ import os
 import context_utils as cu
 import streamlit as st
 import db_utils as dbm
-import pandas as pd
 from datetime import datetime
 import funcUtils as fu
 import email_utils as eu
+import birthday_helpers
 import logging
 from nav import render_sidebar, require_role
 
@@ -65,25 +65,8 @@ def birthday_of_the_month_page():
         st.warning(message)
         return
 
-    member_data = []
-    for m in members:
-        if m.get('sex') == 'M':
-            gender = UI_TEXTS['sex_male']
-        elif m.get('sex') == 'F':
-            gender = UI_TEXTS['sex_female']
-        else:
-            gender = UI_TEXTS['unknown']
-        member_data.append({
-            'ID': m.get('id', ''),
-            'Name': m.get('name', ''),
-            'Gender': gender,
-            'Birthday': fu.format_timestamp(m.get('born')),
-            'Email': m.get('email', '')
-        })
-
-    df = pd.DataFrame(member_data)
-    if 'Birthday' in df.columns:
-        df['Birthday'] = df['Birthday'].astype(str)
+    df = birthday_helpers.birthday_frame(members, UI_TEXTS)
+    headers = birthday_helpers.display_headers(UI_TEXTS)
 
     page_size = int(st.session_state.app_context.get("items_per_page") or cu.ITEMS_PER_PAGE)
     page = int(query.get("page") or 0)
@@ -94,11 +77,11 @@ def birthday_of_the_month_page():
         width="stretch",
         hide_index=True,
         column_config={
-            'ID': st.column_config.NumberColumn('ID'),
-            'Name': st.column_config.TextColumn('Name'),
-            'Gender': st.column_config.TextColumn('Gender'),
-            'Birthday': st.column_config.TextColumn('Birthday'),
-            'Email': st.column_config.TextColumn('Email')
+            'ID': st.column_config.NumberColumn(headers['ID']),
+            'Name': st.column_config.TextColumn(headers['Name']),
+            'Gender': st.column_config.TextColumn(headers['Gender']),
+            'Birthday': st.column_config.TextColumn(headers['Birthday']),
+            'Email': st.column_config.TextColumn(headers['Email'])
         }
     )
     st.markdown(f"### {UI_TEXTS['page']} {page + 1} — {UI_TEXTS['count']}: {len(view)}")
@@ -109,16 +92,6 @@ def birthday_of_the_month_page():
     if start + page_size < len(df) and next_col.button(UI_TEXTS['next'], key="birthday_next"):
         query["page"] = page + 1
         st.rerun()
-
-    csv_file = f"{st.session_state.app_context['fss']['dir_path']}/birthday_list_{selected_label.lower()}_{datetime.now().year}.csv"
-    try:
-        df.to_csv(csv_file, index=False, encoding='utf-8-sig')
-        message = f"✅ {UI_TEXTS['birthday']} {UI_TEXTS['list']} {UI_TEXTS['saved']}: {csv_file}"
-        st.info(message)
-    except Exception as e:
-        message = f"❌ {fu.get_function_name()} {UI_TEXTS['birthday']} {UI_TEXTS['list']} {UI_TEXTS['error']}"
-        log.error(message, exc_info=e)
-        st.error(message)
 
     if not df.empty:
         st.write("")
@@ -163,11 +136,11 @@ def birthday_of_the_month_page():
 
         def on_download():
             try:
-                csv_data = df.to_csv(index=False, encoding='utf-8-sig')
+                csv_data = birthday_helpers.csv_text(df)
                 st.download_button(
                     label=f"⬇️ {UI_TEXTS['download']} CSV",
                     data=csv_data,
-                    file_name=f"birthday_list_{selected_label.lower()}_{datetime.now().year}.csv",
+                    file_name=birthday_helpers.csv_filename(selected_label, datetime.now().year),
                     mime="text/csv",
                     key="download_csv"
                 )
@@ -175,13 +148,25 @@ def birthday_of_the_month_page():
             except Exception as e:
                 fu.show_user_error(f"❌ {fu.get_function_name()} {UI_TEXTS['birthday']} {UI_TEXTS['list']} {UI_TEXTS['download_error']}", e)
 
+        confirm_publish = st.checkbox(
+            UI_TEXTS.get(
+                "birthday_publish_confirm",
+                "I confirm sending this birthday list email to the listed members.",
+            ),
+            key="birthday_publish_confirm",
+        )
         col1, col2 = st.columns(2)
         with col1:
             if st.button(f"📧 {UI_TEXTS['publish']} {UI_TEXTS['birthday']} {UI_TEXTS['list']}",
                        width="stretch",
-                       type="primary",
-                       on_click=on_publish):
-                pass
+                       type="primary"):
+                if birthday_helpers.publish_confirmed(confirm_publish):
+                    on_publish()
+                else:
+                    st.error(UI_TEXTS.get(
+                        "birthday_publish_need_confirm",
+                        "Check the confirmation box before publishing the birthday list.",
+                    ))
         with col2:
             if st.button(f"💾 {UI_TEXTS['download']} {UI_TEXTS['birthday']} {UI_TEXTS['list']}",
                        width="stretch",
