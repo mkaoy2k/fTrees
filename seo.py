@@ -237,13 +237,73 @@ def https_redirect_url(req, public_url):
     return origin + _request_path(req) + _request_query_suffix(req)
 
 
-def apply_public_security_headers(response, req):
-    """Headers for a public site. Does not set ``X-Robots-Tag``."""
+# Report-Only so a mismatch is logged and nothing on the page is blocked.
+# Journal: Bootstrap 4, jQuery, and Popper from the CDNs in layout.html;
+# inline style and script already on those pages; Google Fonts on /feedback;
+# article images and leftover iframes may be any http(s) URL; YouTube plays
+# from youtube.com or youtube-nocookie.com after the click-to-play control.
+JOURNAL_CSP_REPORT_ONLY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://code.jquery.com https://cdnjs.cloudflare.com https://maxcdn.bootstrapcdn.com; "
+    "style-src 'self' 'unsafe-inline' https://maxcdn.bootstrapcdn.com https://fonts.googleapis.com; "
+    "font-src 'self' data: https://fonts.gstatic.com https://fonts.googleapis.com; "
+    "img-src 'self' data: http: https:; "
+    "media-src 'self' http: https:; "
+    "frame-src 'self' http: https:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'self'"
+)
+
+# Editor pages load no CDN, font, or third-party frame. Inline style, JSON-LD,
+# the editor script, and the delete confirm handler still need 'unsafe-inline'.
+EDITOR_CSP_REPORT_ONLY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "font-src 'self'; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'self'"
+)
+
+# Features neither site uses. fullscreen, autoplay, encrypted-media,
+# picture-in-picture, accelerometer, and gyroscope stay unrestricted so a
+# YouTube embed on the journal can still use them.
+PERMISSIONS_POLICY = (
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), "
+    "midi=(), magnetometer=(), display-capture=(), "
+    "interest-cohort=(), browsing-topics=()"
+)
+
+_CSP_BY_SITE = {
+    "journal": JOURNAL_CSP_REPORT_ONLY,
+    "editor": EDITOR_CSP_REPORT_ONLY,
+}
+
+
+def apply_public_security_headers(response, req, site="journal"):
+    """Headers for a public site. Does not set ``X-Robots-Tag``.
+
+    ``site`` is ``journal`` (FamilyTreesOps) or ``editor`` (article editor).
+    CSP is Report-Only. Permissions-Policy is enforced.
+    """
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     if request_is_https(req):
         response.headers["Strict-Transport-Security"] = HSTS_VALUE
+    try:
+        csp = _CSP_BY_SITE[site]
+    except KeyError as exc:
+        raise ValueError(f"unknown security-header site {site!r}") from exc
+    response.headers["Content-Security-Policy-Report-Only"] = csp
+    response.headers["Permissions-Policy"] = PERMISSIONS_POLICY
     return response
 
 

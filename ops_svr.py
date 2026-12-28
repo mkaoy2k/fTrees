@@ -616,7 +616,7 @@ def persist_language_cookie(response):
 @app.after_request
 def add_security_headers(response):
     """Public-site headers. Does not send X-Robots-Tag."""
-    return seo.apply_public_security_headers(response, request)
+    return seo.apply_public_security_headers(response, request, site="journal")
 
 
 @app.after_request
