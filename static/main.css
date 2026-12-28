@@ -130,6 +130,57 @@ a:focus {
   color: #004085;
 }
 
+/* In-text links: #0056b3 vs surrounding #333333 is 1.79:1, so color alone
+   cannot meet WCAG 1.4.1. Underline body links; keep nav, buttons, and
+   footer chrome without a default underline. #0056b3 on white is 7.04:1. */
+.content-block a,
+.article-content a,
+.article-nav a,
+.articles-pager a,
+main p a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.site-header a,
+footer a,
+a.btn,
+a.btn:hover,
+a.btn:focus {
+  text-decoration: none;
+}
+
+.site-header .navbar-nav .nav-link:hover,
+.site-header .navbar-nav .nav-link:focus {
+  text-decoration: underline;
+}
+
+/* White text on Bootstrap #007bff is 3.98:1. #0069d9 is 5.22:1; hover,
+   focus, and active states stay at or above that. */
+.btn-primary,
+.btn-primary:disabled,
+.btn-primary.disabled {
+  color: #ffffff;
+  background-color: #0069d9;
+  border-color: #0062cc;
+}
+
+.btn-primary:hover,
+.btn-primary:focus,
+.btn-primary.focus {
+  color: #ffffff;
+  background-color: #0062cc;
+  border-color: #005cbf;
+}
+
+.btn-primary:not(:disabled):not(.disabled):active,
+.btn-primary:not(:disabled):not(.disabled).active,
+.show > .btn-primary.dropdown-toggle {
+  color: #ffffff;
+  background-color: #005cbf;
+  border-color: #0056b3;
+}
+
 /* Keep the previous article-title look after moving home titles to h3. */
 h3.home-article-title {
   color: #0000ff;

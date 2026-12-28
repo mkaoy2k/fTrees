@@ -17,7 +17,21 @@
         color: black; /* Black text for better contrast */
     }
     .form-control-label, .form-text {
-        color: rgba(29, 18, 227, 0.41) !important; /* Ensure form labels are visible */
+        color: #333333 !important; /* #333333 on khaki #e8e4a7 is 9.68:1 */
+    }
+    .content-section .text-muted {
+        color: #495057 !important; /* #495057 on khaki #e8e4a7 is 6.26:1 */
+    }
+    .content-section .btn-outline-info {
+        color: #0c5460; /* #0c5460 on khaki #e8e4a7 is 6.56:1 */
+        border-color: #0c5460;
+    }
+    .content-section .btn-outline-info:hover,
+    .content-section .btn-outline-info:focus,
+    .content-section .btn-outline-info:not(:disabled):not(.disabled):active {
+        color: #ffffff; /* #ffffff on #0c5460 is 8.56:1 */
+        background-color: #0c5460;
+        border-color: #0c5460;
     }
 </style>
 <div class="content-section">

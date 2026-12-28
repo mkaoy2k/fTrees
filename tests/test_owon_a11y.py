@@ -1,4 +1,4 @@
-"""Owon journal accessibility: contrast, headings, skip link, and feedback H1."""
+"""Owon journal accessibility: contrast, headings, skip link, feedback H1, and in-text links."""
 import os
 import re
 import sys
@@ -23,15 +23,26 @@ CSS = (ROOT / "static" / "main.css").read_text(encoding="utf-8")
 LAYOUT = (ROOT / "templates" / "layout.html").read_text(encoding="utf-8")
 HOME = (ROOT / "templates" / "home.html").read_text(encoding="utf-8")
 FEEDBACK = (ROOT / "templates" / "feedback.html").read_text(encoding="utf-8")
+ABOUT = (ROOT / "templates" / "about.html").read_text(encoding="utf-8")
+FAQ = (ROOT / "templates" / "faq.html").read_text(encoding="utf-8")
 
 STEEL = "#5f788a"
 NAV_LINK = "#ffffff"
 BODY_LINK = "#0056b3"
 BODY_LINK_HOVER = "#004085"
+BODY_TEXT = "#333333"
 WHITE = "#ffffff"
 PAGE = "#fafafa"
 CARD = "#ffffff"
 KHAKI = "#e8e4a7"
+BTN_PRIMARY = "#0069d9"
+BTN_PRIMARY_HOVER = "#0062cc"
+BTN_PRIMARY_ACTIVE = "#005cbf"
+FOOTER_MUTED = "#666666"
+AUTHOR = "#5f6b6c"
+FEEDBACK_LABEL = "#333333"
+FEEDBACK_HELPER = "#495057"
+FEEDBACK_SUBMIT = "#0c5460"
 AA_NORMAL = 4.5
 
 
@@ -95,6 +106,43 @@ class ContrastMathTests(unittest.TestCase):
         self.assertGreaterEqual(contrast_ratio(BODY_LINK_HOVER, PAGE), AA_NORMAL)
         self.assertGreaterEqual(contrast_ratio(BODY_LINK_HOVER, KHAKI), AA_NORMAL)
 
+    def test_in_text_link_color_cannot_meet_contrast_against_body_text(self):
+        self.assertAlmostEqual(contrast_ratio(BODY_LINK, BODY_TEXT), 1.794, places=3)
+        self.assertLess(contrast_ratio(BODY_LINK, BODY_TEXT), 3.0)
+        self.assertGreaterEqual(contrast_ratio(BODY_LINK, WHITE), AA_NORMAL)
+
+    def test_remaining_owon_contrast_pairs_meet_wcag_aa(self):
+        self.assertAlmostEqual(contrast_ratio(WHITE, "#007bff"), 3.979, places=3)
+        self.assertLess(contrast_ratio(WHITE, "#007bff"), AA_NORMAL)
+        self.assertAlmostEqual(contrast_ratio(WHITE, BTN_PRIMARY), 5.221, places=3)
+        self.assertGreaterEqual(contrast_ratio(WHITE, BTN_PRIMARY), AA_NORMAL)
+        self.assertGreaterEqual(contrast_ratio(WHITE, BTN_PRIMARY_HOVER), AA_NORMAL)
+        self.assertGreaterEqual(contrast_ratio(WHITE, BTN_PRIMARY_ACTIVE), AA_NORMAL)
+
+        self.assertAlmostEqual(contrast_ratio("#999999", PAGE), 2.730, places=3)
+        self.assertLess(contrast_ratio("#999999", PAGE), AA_NORMAL)
+        self.assertAlmostEqual(contrast_ratio(FOOTER_MUTED, PAGE), 5.501, places=3)
+        self.assertGreaterEqual(contrast_ratio(FOOTER_MUTED, PAGE), AA_NORMAL)
+
+        self.assertAlmostEqual(contrast_ratio("#7f8c8d", PAGE), 3.332, places=3)
+        self.assertLess(contrast_ratio("#7f8c8d", PAGE), AA_NORMAL)
+        self.assertAlmostEqual(contrast_ratio(AUTHOR, PAGE), 5.286, places=3)
+        self.assertGreaterEqual(contrast_ratio(AUTHOR, PAGE), AA_NORMAL)
+        self.assertGreaterEqual(contrast_ratio(AUTHOR, WHITE), AA_NORMAL)
+
+        self.assertAlmostEqual(contrast_ratio("#958ec0", KHAKI), 2.329, places=3)
+        self.assertLess(contrast_ratio("#958ec0", KHAKI), AA_NORMAL)
+        self.assertGreaterEqual(contrast_ratio(FEEDBACK_LABEL, KHAKI), AA_NORMAL)
+        self.assertAlmostEqual(contrast_ratio("#6c757d", KHAKI), 3.592, places=3)
+        self.assertLess(contrast_ratio("#6c757d", KHAKI), AA_NORMAL)
+        self.assertAlmostEqual(contrast_ratio(FEEDBACK_HELPER, KHAKI), 6.263, places=3)
+        self.assertGreaterEqual(contrast_ratio(FEEDBACK_HELPER, KHAKI), AA_NORMAL)
+        self.assertAlmostEqual(contrast_ratio("#17a2b8", KHAKI), 2.332, places=3)
+        self.assertLess(contrast_ratio("#17a2b8", KHAKI), AA_NORMAL)
+        self.assertAlmostEqual(contrast_ratio(FEEDBACK_SUBMIT, KHAKI), 6.559, places=3)
+        self.assertGreaterEqual(contrast_ratio(FEEDBACK_SUBMIT, KHAKI), AA_NORMAL)
+        self.assertGreaterEqual(contrast_ratio(WHITE, FEEDBACK_SUBMIT), AA_NORMAL)
+
 
 class StylesheetContrastTests(unittest.TestCase):
     def test_navbar_links_use_white_on_steel(self):
@@ -122,6 +170,49 @@ class StylesheetContrastTests(unittest.TestCase):
         self.assertNotRegex(CSS, r"(?m)^a \{\s*color: #007bff;")
         self.assertNotIn("#0b5ed7", CSS)
 
+    def test_in_text_links_are_underlined_without_changing_chrome(self):
+        self.assertRegex(
+            CSS,
+            r"\.content-block a,\s*"
+            r"\.article-content a,\s*"
+            r"\.article-nav a,\s*"
+            r"\.articles-pager a,\s*"
+            r"main p a \{\s*"
+            r"text-decoration: underline;\s*"
+            r"text-underline-offset: 0\.15em;",
+        )
+        self.assertRegex(
+            CSS,
+            r"\.site-header a,\s*"
+            r"footer a,\s*"
+            r"a\.btn,\s*"
+            r"a\.btn:hover,\s*"
+            r"a\.btn:focus \{\s*"
+            r"text-decoration: none;",
+        )
+        self.assertIn(".site-header .navbar-nav .nav-link:hover", CSS)
+        self.assertNotRegex(CSS, r"(?m)^a \{\s*[^}]*text-decoration: underline;")
+
+    def test_primary_buttons_use_aa_blue_in_each_state(self):
+        self.assertRegex(
+            CSS,
+            r"\.btn-primary,\s*"
+            r"\.btn-primary:disabled,\s*"
+            r"\.btn-primary\.disabled \{\s*"
+            r"color: #ffffff;\s*"
+            r"background-color: #0069d9;",
+        )
+        self.assertRegex(
+            CSS,
+            r"\.btn-primary:hover,\s*"
+            r"\.btn-primary:focus,\s*"
+            r"\.btn-primary\.focus \{\s*"
+            r"color: #ffffff;\s*"
+            r"background-color: #0062cc;",
+        )
+        self.assertIn("background-color: #005cbf;", CSS)
+        self.assertNotRegex(CSS, r"\.btn-primary[^{]*\{[^}]*background-color: #007bff;")
+
     def test_skip_link_is_hidden_until_focused(self):
         self.assertIn(".skip-link {", CSS)
         self.assertIn("left: -10000px;", CSS)
@@ -146,6 +237,10 @@ class TemplateAccessibilityTests(unittest.TestCase):
         self.assertLess(header_at, main_at)
         self.assertEqual(LAYOUT.count('id="main-content"'), 1)
         self.assertIn('onchange="window.location.href=this.value"', LAYOUT)
+        self.assertIn("color: #5f6b6c;", LAYOUT)
+        self.assertNotIn(".author {\n            text-align: right;\n            color: #7f8c8d;", LAYOUT)
+        self.assertIn('color: #666;">', LAYOUT)
+        self.assertNotIn("color: #999;", LAYOUT)
         self.assertNotIn("<h5>", LAYOUT)
         self.assertIn('<h2> {{ settings }}</h2>', LAYOUT)
         self.assertIn('<h3 class="sidebar-heading"> {{ your_language }}</h3>', LAYOUT)
@@ -165,9 +260,20 @@ class TemplateAccessibilityTests(unittest.TestCase):
         self.assertIn('<h1 class="spencerian-header border-bottom mb-4">{{ header }}</h1>', FEEDBACK)
         self.assertIn('<legend class="sr-only">{{ header }}</legend>', FEEDBACK)
         self.assertNotIn('<legend class="border-bottom mb-4 spencerian-header">', FEEDBACK)
+        self.assertIn("color: #333333 !important;", FEEDBACK)
+        self.assertIn("color: #495057 !important;", FEEDBACK)
+        self.assertIn("color: #0c5460;", FEEDBACK)
+        self.assertNotIn("rgba(29, 18, 227, 0.41)", FEEDBACK)
+        self.assertIn('{{ form.submit(class="btn btn-outline-info") }}', FEEDBACK)
         h1_at = FEEDBACK.index("<h1 ")
         form_at = FEEDBACK.index("<form ")
         self.assertLess(h1_at, form_at)
+
+    def test_optional_heading_and_language_switcher_changes_are_absent(self):
+        self.assertIn('<h3 class="article-note">{{ introduction }}</h3>', ABOUT)
+        self.assertIn('<h3 class="article-note">{{ repository }}</h3>', ABOUT)
+        self.assertIn('<h3 class="article-title">{{ questions[i] }}</h3>', FAQ)
+        self.assertIn('onchange="window.location.href=this.value"', LAYOUT)
 
 
 class RenderedPageAccessibilityTests(unittest.TestCase):
@@ -240,11 +346,25 @@ class RenderedPageAccessibilityTests(unittest.TestCase):
         self.assertRegex(feedback, r"<h1\b[^>]*>")
         self.assertIn('class="spencerian-header border-bottom mb-4"', feedback)
         self.assertIn('<a class="skip-link" href="#main-content">Skip to content</a>', feedback)
+        self.assertIn("color: #333333 !important;", feedback)
+        self.assertIn("color: #495057 !important;", feedback)
+        self.assertIn("color: #0c5460;", feedback)
+        self.assertNotIn("rgba(29, 18, 227, 0.41)", feedback)
         assert_heading_hierarchy(self, feedback, "rendered feedback")
+
+        article_href = re.search(r'href="(/article/\d+)"', home)
+        self.assertIsNotNone(article_href)
+        article = self._get(article_href.group(1))
+        self.assertIn('class="author"', article)
+        self.assertIn("color: #5f6b6c;", article)
+        self.assertIn("color: #666;", article)
+        self.assertNotIn("color: #999;", article)
 
         css = self.ops_svr.app.test_client().get("/static/main.css", base_url="https://localhost")
         self.assertEqual(css.status_code, 200)
         stylesheet = css.get_data(as_text=True)
         self.assertIn("color: #ffffff;", stylesheet)
         self.assertIn("color: #0056b3;", stylesheet)
+        self.assertIn("text-decoration: underline;", stylesheet)
+        self.assertIn("background-color: #0069d9;", stylesheet)
         css.close()
