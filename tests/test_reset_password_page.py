@@ -352,6 +352,8 @@ class ResetPasswordPageTests(unittest.TestCase):
         self.assertNotIn("_reset_password_heading", source)
         self.assertEqual(painted["forms"], ["request_reset_form"])
         self.assertTrue(any(BACK in label for label in painted["buttons"]))
+        intro = "This web-based service is part of the FamilyTrees Platform."
+        self.assertFalse(any(intro in text for text in painted["markdowns"] + painted["writes"]))
 
     def test_reset_token_page_shows_one_reset_password_heading(self):
         self.qp["token"] = TOKEN
@@ -362,6 +364,8 @@ class ResetPasswordPageTests(unittest.TestCase):
         self.assertFalse(
             any("Reset Your Password" in text for text in painted["writes"])
         )
+        intro = "This web-based service is part of the FamilyTrees Platform."
+        self.assertFalse(any(intro in text for text in painted["markdowns"] + painted["writes"]))
 
     def test_us_catalog_uses_the_reset_sentences(self):
         import json

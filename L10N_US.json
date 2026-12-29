@@ -412,5 +412,9 @@
     "birthday_email_skipped": "No listed member has an email address. The email was skipped.",
     "birthday_email_skipped_short": "skipped",
     "birthday_email_result": "Email",
-    "birthday_articles_result": "News articles"
+    "birthday_articles_result": "News articles",
+    "login_intro": "This web-based service is part of the FamilyTrees Platform. It is designed for registered family members and administrators to manage front-end users and the back-end database. With this service:",
+    "login_intro_member": "Registered members can view their family data and explore their own family tree.",
+    "login_intro_family_admin": "Family administrators can manage their family members' information.",
+    "login_intro_platform_admin": "Platform administrators can manage all family trees."
 }

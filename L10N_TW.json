@@ -413,5 +413,9 @@
     "birthday_email_skipped": "列出的成員都沒有電子郵件，已略過寄信。",
     "birthday_email_skipped_short": "已略過",
     "birthday_email_result": "電子郵件",
-    "birthday_articles_result": "新聞文章"
+    "birthday_articles_result": "新聞文章",
+    "login_intro": "本網站服務是 FamilyTrees 平台的一部分，提供已註冊的家族成員與管理員管理前端使用者和後端資料庫。透過這項服務：",
+    "login_intro_member": "已註冊的成員可以查看家族資料，並瀏覽自己的族譜。",
+    "login_intro_family_admin": "家族管理員可以管理家族成員的資料。",
+    "login_intro_platform_admin": "平台管理員可以管理所有族譜。"
 }

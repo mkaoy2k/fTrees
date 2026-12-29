@@ -412,5 +412,9 @@
     "birthday_email_skipped": "Nė vienas nurodytas narys neturi el. pašto adreso. Laiškas praleistas.",
     "birthday_email_skipped_short": "praleista",
     "birthday_email_result": "El. paštas",
-    "birthday_articles_result": "Naujienų straipsniai"
+    "birthday_articles_result": "Naujienų straipsniai",
+    "login_intro": "Ši žiniatinklio paslauga yra FamilyTrees platformos dalis. Ji skirta registruotiems šeimos nariams ir administratoriams, kad jie galėtų tvarkyti front-end naudotojus ir back-end duomenų bazę. Naudodamiesi šia paslauga:",
+    "login_intro_member": "Registruoti nariai gali peržiūrėti savo šeimos duomenis ir naršyti savo giminės medį.",
+    "login_intro_family_admin": "Šeimos administratoriai gali tvarkyti savo šeimos narių informaciją.",
+    "login_intro_platform_admin": "Platformos administratoriai gali tvarkyti visus giminės medžius."
 }

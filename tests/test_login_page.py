@@ -1,5 +1,6 @@
 """Signed-out login page: heading, form, email input, and identifier lookup."""
 import inspect
+import json
 import os
 import sys
 import unittest
@@ -155,6 +156,8 @@ class LoginPageRenderTests(unittest.TestCase):
         self.buttons = []
         self.submits = []
         self.errors = []
+        self.markdowns = []
+        self.events = []
         self.login_clicked = False
         self.forgot_clicked = False
         self.email_value = EMAIL
@@ -179,9 +182,9 @@ class LoginPageRenderTests(unittest.TestCase):
         self.stack.enter_context(patch.object(st, "empty", lambda *a, **k: None))
         self.stack.enter_context(patch.object(st, "title", self._title))
         self.stack.enter_context(patch.object(st, "header", self._header))
-        self.stack.enter_context(patch.object(st, "markdown", lambda *a, **k: None))
+        self.stack.enter_context(patch.object(st, "markdown", self._markdown))
         self.stack.enter_context(patch.object(st, "html", lambda *a, **k: None))
-        self.stack.enter_context(patch.object(st, "error", self.errors.append))
+        self.stack.enter_context(patch.object(st, "error", self._error))
         self.stack.enter_context(patch.object(st, "container", lambda *a, **k: _CM()))
         self.stack.enter_context(patch.object(st, "columns", self._columns))
         self.stack.enter_context(patch.object(st, "form", self._form))
@@ -201,6 +204,14 @@ class LoginPageRenderTests(unittest.TestCase):
 
     def _header(self, text, **kwargs):
         self.headers.append(str(text))
+
+    def _markdown(self, text, **kwargs):
+        self.markdowns.append(str(text))
+        self.events.append(("markdown", str(text)))
+
+    def _error(self, message):
+        self.errors.append(message)
+        self.events.append(("error", message))
 
     def _columns(self, spec):
         count = len(spec) if isinstance(spec, (list, tuple)) else int(spec)
@@ -309,3 +320,174 @@ class LoginPageRenderTests(unittest.TestCase):
         ]
         self.assertNotIn("st.title(", member)
         self.assertNotIn("st.title(", admin)
+
+    def _intro_markdown(self):
+        matches = [
+            text for text in self.markdowns
+            if ft._LOGIN_INTRO in text or "\n- " in text
+        ]
+        self.assertTrue(matches, self.markdowns)
+        return matches[-1]
+
+    def test_login_screen_shows_intro_paragraph_and_role_list_below_the_form(self):
+        ft.show_login_page()
+        intro = self._intro_markdown()
+        self.assertIn(ft._LOGIN_INTRO, intro)
+        self.assertIn(f"- {ft._LOGIN_INTRO_MEMBER}", intro)
+        self.assertIn(f"- {ft._LOGIN_INTRO_FAMILY_ADMIN}", intro)
+        self.assertIn(f"- {ft._LOGIN_INTRO_PLATFORM_ADMIN}", intro)
+        self.assertEqual(intro.count("\n- "), 3)
+        self.assertFalse(intro.lstrip().startswith("#"))
+        self.assertEqual(self.titles, ["FamilyTrees"])
+        self.assertEqual(self.headers, [])
+        heading_at = next(i for i, event in enumerate(self.events) if event[0] == "markdown")
+        intro_at = next(
+            i for i, event in enumerate(self.events)
+            if event[0] == "markdown" and ft._LOGIN_INTRO in event[1]
+        )
+        self.assertLess(heading_at, intro_at)
+        source = (ROOT / "fTrees.py").read_text(encoding="utf-8")
+        page = source[source.index("def show_login_page()"):source.index("def show_fmember_sidebar()")]
+        form_at = page.index('with st.form("login_form"')
+        intro_src = page.index("_show_login_intro()")
+        self.assertLess(form_at, intro_src)
+        self.assertLess(page.index("st.error("), intro_src)
+        form_block = page[form_at:page.index("if forgot_clicked:")]
+        self.assertNotIn("_show_login_intro()", form_block)
+        self.assertEqual(page.count("st.title("), 1)
+        self.assertNotIn("st.header(", page)
+        self.assertNotIn("st.subheader(", page)
+
+    def test_login_intro_uses_the_active_language(self):
+        ft.UI_TEXTS = {
+            **ft.UI_TEXTS,
+            "login_intro": "TW_INTRO",
+            "login_intro_member": "TW_MEMBER",
+            "login_intro_family_admin": "TW_FAMILY_ADMIN",
+            "login_intro_platform_admin": "TW_PLATFORM_ADMIN",
+        }
+        ft.show_login_page()
+        intro = "\n".join(self.markdowns)
+        self.assertIn("TW_INTRO", intro)
+        self.assertIn("- TW_MEMBER", intro)
+        self.assertIn("- TW_FAMILY_ADMIN", intro)
+        self.assertIn("- TW_PLATFORM_ADMIN", intro)
+        self.assertNotIn(ft._LOGIN_INTRO, intro)
+
+    def test_missing_login_intro_keys_fall_back_to_english(self):
+        ft.show_login_page()
+        intro = self._intro_markdown()
+        self.assertIn(ft._LOGIN_INTRO, intro)
+        self.assertIn(ft._LOGIN_INTRO_MEMBER, intro)
+        self.assertIn(ft._LOGIN_INTRO_FAMILY_ADMIN, intro)
+        self.assertIn(ft._LOGIN_INTRO_PLATFORM_ADMIN, intro)
+
+    def test_login_error_stays_above_the_intro(self):
+        self.login_clicked = True
+        with patch.object(ft.au, "login_allowed", return_value=True), patch.object(
+            ft.au, "verify_padmin", return_value=False
+        ), patch.object(ft.au, "verify_fadmin", return_value=False), patch.object(
+            ft.au, "verify_fmember", return_value=False
+        ), patch.object(ft.au, "record_auth_attempt"):
+            ft.show_login_page()
+        error_at = next(i for i, event in enumerate(self.events) if event[0] == "error")
+        intro_at = next(
+            i for i, event in enumerate(self.events)
+            if event[0] == "markdown" and ft._LOGIN_INTRO in event[1]
+        )
+        self.assertLess(error_at, intro_at)
+        self.assertTrue(self.errors)
+
+    def test_reset_password_screen_does_not_show_the_login_intro(self):
+        self.ss.show_forgot_password = True
+        with patch.object(ft, "show_reset_password_page") as reset:
+            ft.show_login_page()
+        reset.assert_called_once_with()
+        self.assertFalse(any(ft._LOGIN_INTRO in text for text in self.markdowns))
+        source = (ROOT / "fTrees.py").read_text(encoding="utf-8")
+        reset_fn = source[
+            source.index("def show_reset_password_page()"):source.index("def show_login_page()")
+        ]
+        self.assertNotIn("_show_login_intro", reset_fn)
+        self.assertNotIn("login_intro", reset_fn)
+
+
+LOGIN_INTRO_KEYS = (
+    "login_intro",
+    "login_intro_member",
+    "login_intro_family_admin",
+    "login_intro_platform_admin",
+)
+CATALOGS = (
+    "L10N_US.json",
+    "L10N_CN.json",
+    "L10N_TW.json",
+    "L10N_JP.json",
+    "L10N_KR.json",
+    "L10N_DE.json",
+    "L10N_DK.json",
+    "L10N_FR.json",
+    "L10N_LT.json",
+    "L10N_PL.json",
+    "L10N_ES.json",
+)
+LEAKED_PAGE_NAMES = ("family media", "csv editor", "json editor")
+ROLE_TERMS = {
+    "L10N_US.json": ("family tree", "Family administrators", "Platform administrators"),
+    "L10N_TW.json": ("族譜", "家族管理員", "平台管理員"),
+    "L10N_CN.json": ("家谱", "家族管理员", "平台管理员"),
+    "L10N_JP.json": ("家系図", "家族管理者", "プラットフォーム管理者"),
+    "L10N_KR.json": ("가계도", "가족 관리자", "플랫폼 관리자"),
+    "L10N_DK.json": ("familie træ", "Familieadministrator", "Platformsadministrator"),
+    "L10N_DE.json": ("Familienstammbaum", "Familienadministrator", "Plattform-Administrator"),
+    "L10N_FR.json": ("arbre généalogique", "administrateur", "plateforme"),
+    "L10N_LT.json": ("giminės med", "Šeimos administrator", "Platformos administrator"),
+    "L10N_PL.json": ("drzewo genealogiczne", "Administratorzy rodziny", "Administratorzy platformy"),
+    "L10N_ES.json": ("árbol genealógico", "administradores familiares", "administradores de la plataforma"),
+}
+
+
+class LoginIntroCatalogTests(unittest.TestCase):
+    def test_us_and_tw_use_the_requested_sentences(self):
+        us = json.loads((ROOT / "L10N_US.json").read_text(encoding="utf-8"))
+        tw = json.loads((ROOT / "L10N_TW.json").read_text(encoding="utf-8"))
+        self.assertEqual(us["login_intro"], ft._LOGIN_INTRO)
+        self.assertEqual(us["login_intro_member"], ft._LOGIN_INTRO_MEMBER)
+        self.assertEqual(us["login_intro_family_admin"], ft._LOGIN_INTRO_FAMILY_ADMIN)
+        self.assertEqual(us["login_intro_platform_admin"], ft._LOGIN_INTRO_PLATFORM_ADMIN)
+        self.assertEqual(tw["family_tree"], "族譜")
+        self.assertEqual(
+            tw["login_intro"],
+            "本網站服務是 FamilyTrees 平台的一部分，提供已註冊的家族成員與管理員管理前端使用者和後端資料庫。透過這項服務：",
+        )
+        self.assertEqual(
+            tw["login_intro_member"],
+            "已註冊的成員可以查看家族資料，並瀏覽自己的族譜。",
+        )
+        self.assertEqual(tw["login_intro_family_admin"], "家族管理員可以管理家族成員的資料。")
+        self.assertEqual(tw["login_intro_platform_admin"], "平台管理員可以管理所有族譜。")
+        self.assertNotIn("家族樹", tw["login_intro_member"])
+        self.assertNotIn("家族樹", tw["login_intro_platform_admin"])
+
+    def test_every_catalog_appends_fluent_login_intro_copy(self):
+        us = json.loads((ROOT / "L10N_US.json").read_text(encoding="utf-8"))
+        for leaked in LEAKED_PAGE_NAMES:
+            for key in LOGIN_INTRO_KEYS:
+                self.assertNotIn(leaked, us[key].lower())
+        for name in CATALOGS:
+            data = json.loads((ROOT / name).read_text(encoding="utf-8"))
+            keys = list(data)
+            self.assertEqual(keys[-4:], list(LOGIN_INTRO_KEYS), name)
+            for key in LOGIN_INTRO_KEYS:
+                self.assertTrue(data[key].strip(), f"{name} {key}")
+                self.assertNotEqual(data[key], key)
+            self.assertIn("FamilyTrees", data["login_intro"], name)
+            tree, family_admin, platform_admin = ROLE_TERMS[name]
+            blob = " ".join(data[key] for key in LOGIN_INTRO_KEYS)
+            self.assertIn(tree, blob, name)
+            self.assertIn(family_admin, blob, name)
+            self.assertIn(platform_admin, blob, name)
+            if name != "L10N_US.json":
+                self.assertNotEqual(data["login_intro"], us["login_intro"], name)
+                self.assertNotEqual(data["login_intro_member"], us["login_intro_member"], name)
+

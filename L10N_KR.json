@@ -413,5 +413,9 @@
     "birthday_email_skipped": "표시된 구성원에게 이메일 주소가 없어 메일 발송을 건너뛰었습니다.",
     "birthday_email_skipped_short": "건너뜀",
     "birthday_email_result": "이메일",
-    "birthday_articles_result": "뉴스 기사"
+    "birthday_articles_result": "뉴스 기사",
+    "login_intro": "이 웹 서비스는 FamilyTrees 플랫폼의 일부입니다. 등록된 가족 구성원과 관리자가 프론트엔드 사용자와 백엔드 데이터베이스를 관리하도록 설계되었습니다. 이 서비스를 통해:",
+    "login_intro_member": "등록된 구성원은 가족 자료를 보고 자신의 가계도를 살펴볼 수 있습니다.",
+    "login_intro_family_admin": "가족 관리자는 가족 구성원의 정보를 관리할 수 있습니다.",
+    "login_intro_platform_admin": "플랫폼 관리자는 모든 가계도를 관리할 수 있습니다."
 }

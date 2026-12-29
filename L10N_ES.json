@@ -413,5 +413,9 @@
     "birthday_email_skipped": "Ningún miembro indicado tiene correo electrónico. El envío se omitió.",
     "birthday_email_skipped_short": "omitido",
     "birthday_email_result": "Correo",
-    "birthday_articles_result": "Artículos de noticias"
+    "birthday_articles_result": "Artículos de noticias",
+    "login_intro": "Este servicio web forma parte de la plataforma FamilyTrees. Está pensado para que los miembros de la familia registrados y los administradores gestionen los usuarios del front-end y la base de datos del back-end. Con este servicio:",
+    "login_intro_member": "Los miembros registrados pueden ver los datos de su familia y explorar su propio árbol genealógico.",
+    "login_intro_family_admin": "Los administradores familiares pueden gestionar la información de los miembros de su familia.",
+    "login_intro_platform_admin": "Los administradores de la plataforma pueden gestionar todos los árboles genealógicos."
 }

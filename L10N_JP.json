@@ -413,5 +413,9 @@
     "birthday_email_skipped": "表示されているメンバーにメールアドレスがないため、メール送信を省略しました。",
     "birthday_email_skipped_short": "省略",
     "birthday_email_result": "メール",
-    "birthday_articles_result": "ニュース記事"
+    "birthday_articles_result": "ニュース記事",
+    "login_intro": "このウェブサービスは FamilyTrees プラットフォームの一部です。登録済みの家族メンバーと管理者が、フロントエンドのユーザーとバックエンドのデータベースを管理するためのものです。このサービスでは：",
+    "login_intro_member": "登録済みのメンバーは家族のデータを閲覧し、自分の家系図を見ることができます。",
+    "login_intro_family_admin": "家族管理者は家族メンバーの情報を管理できます。",
+    "login_intro_platform_admin": "プラットフォーム管理者はすべての家系図を管理できます。"
 }
