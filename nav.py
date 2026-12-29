@@ -8,6 +8,7 @@ import html
 
 import streamlit as st
 
+import birthday_news
 import db_utils as dbm
 import funcUtils as fu
 from public_urls import portal_url
@@ -71,12 +72,19 @@ def _label(texts, keys, fallback):
     return " ".join(parts)
 
 
-def navigation_links(role, texts=None):
-    """Links this role may open. ``texts`` is one language dictionary."""
+def navigation_links(role, texts=None, family_id=None):
+    """Links this role may open. ``texts`` is one language dictionary.
+
+    When ``family_id`` is known, the birthday page is omitted for a family
+    admin whose family is not the owon birthday family.
+    """
     links = []
     for page, keys, fallback, icon, roles in _LINKS:
         if role not in roles:
             continue
+        if page == "pages/9_birthday.py" and family_id is not None:
+            if not birthday_news.birthday_access_allowed(role, family_id):
+                continue
         links.append({
             "page": page,
             "label": _label(texts, keys, fallback),
@@ -133,11 +141,12 @@ def render_sidebar():
     hide_default_navigation()
     texts = _ui_texts()
     role = st.session_state.get("user_state")
+    family_id = (st.session_state.get("app_context") or {}).get("family_id")
     with st.sidebar:
         st.title(_sidebar_title(role, texts))
         _email_banner()
         st.subheader(texts.get("navigation", "Navigation"))
-        for link in navigation_links(role, texts):
+        for link in navigation_links(role, texts, family_id=family_id):
             st.page_link(link["page"], label=link["label"], icon=link["icon"])
         if st.button(
             texts.get("logout", "Logout"),

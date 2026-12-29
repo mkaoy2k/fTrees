@@ -325,7 +325,7 @@
     "three_gen_pick_member": "Elegir un miembro",
     "three_gen_search_name": "Buscar miembros por nombre",
     "three_gen_view_help": "Elija una familia y un miembro, y luego dibuje las tres generaciones por encima y por debajo de esa persona.",
-    "birthday_publish_confirm": "Confirmo el envío de esta lista de cumpleaños por correo a los miembros indicados.",
+    "birthday_publish_confirm": "Confirmo el envío de esta lista de cumpleaños por correo y la publicación de los artículos públicos de noticias.",
     "birthday_publish_need_confirm": "Marque la casilla de confirmación antes de publicar la lista de cumpleaños.",
     "created_at": "Creado",
     "edit_json_content": "Editar contenido JSON",
@@ -407,5 +407,11 @@
     "relation_id": "ID de relación",
     "relation_since": "Desde",
     "relation_ended": "Finalizado",
-    "choose_an_option": "Elija una opción"
+    "choose_an_option": "Elija una opción",
+    "birthday_family_denied": "Esta lista de cumpleaños solo está disponible para los administradores de la familia owon.",
+    "birthday_email_already_sent": "El correo de cumpleaños de esta lista ya se envió. Solo se reintentan los artículos de noticias.",
+    "birthday_email_skipped": "Ningún miembro indicado tiene correo electrónico. El envío se omitió.",
+    "birthday_email_skipped_short": "omitido",
+    "birthday_email_result": "Correo",
+    "birthday_articles_result": "Artículos de noticias"
 }

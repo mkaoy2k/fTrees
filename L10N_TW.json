@@ -325,7 +325,7 @@
     "three_gen_pick_member": "選擇成員",
     "three_gen_search_name": "依姓名搜尋成員",
     "three_gen_view_help": "先選擇家族與成員，再繪製該成員上下三代。",
-    "birthday_publish_confirm": "我確認要將此生日清單以電子郵件寄給列出的成員。",
+    "birthday_publish_confirm": "我確認要寄出此生日清單郵件，並在公開期刊發佈新聞文章。",
     "birthday_publish_need_confirm": "發佈生日清單前，請先勾選確認。",
     "created_at": "建立時間",
     "edit_json_content": "編輯 JSON 內容",
@@ -407,5 +407,11 @@
     "relation_id": "關係編號",
     "relation_since": "開始於",
     "relation_ended": "結束於",
-    "choose_an_option": "請選擇"
+    "choose_an_option": "請選擇",
+    "birthday_family_denied": "此生日清單僅供 owon 家族管理員使用。",
+    "birthday_email_already_sent": "此清單的生日郵件已寄出。這次只重試新聞文章。",
+    "birthday_email_skipped": "列出的成員都沒有電子郵件，已略過寄信。",
+    "birthday_email_skipped_short": "已略過",
+    "birthday_email_result": "電子郵件",
+    "birthday_articles_result": "新聞文章"
 }

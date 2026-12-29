@@ -326,7 +326,7 @@
     "three_gen_pick_member": "Mitglied wählen",
     "three_gen_search_name": "Mitglieder nach Namen suchen",
     "three_gen_view_help": "Wählen Sie eine Familie und ein Mitglied und zeichnen Sie dann die drei Generationen darüber und darunter.",
-    "birthday_publish_confirm": "Ich bestätige, dass diese Geburtstagsliste per E-Mail an die aufgeführten Mitglieder gesendet wird.",
+    "birthday_publish_confirm": "Ich bestätige, dass diese Geburtstagsliste per E-Mail gesendet und die öffentlichen News-Artikel veröffentlicht werden.",
     "birthday_publish_need_confirm": "Aktivieren Sie das Bestätigungsfeld, bevor Sie die Geburtstagsliste veröffentlichen.",
     "created_at": "Erstellt",
     "edit_json_content": "JSON-Inhalt bearbeiten",
@@ -408,5 +408,11 @@
     "relation_id": "Beziehungs-ID",
     "relation_since": "Seit",
     "relation_ended": "Beendet",
-    "choose_an_option": "Option wählen"
+    "choose_an_option": "Option wählen",
+    "birthday_family_denied": "Diese Geburtstagsliste steht nur den Administratoren der Familie owon zur Verfügung.",
+    "birthday_email_already_sent": "Die Geburtstags-E-Mail für diese Liste wurde bereits gesendet. Es werden nur die News-Artikel erneut versucht.",
+    "birthday_email_skipped": "Kein aufgeführtes Mitglied hat eine E-Mail-Adresse. Der Versand wurde übersprungen.",
+    "birthday_email_skipped_short": "übersprungen",
+    "birthday_email_result": "E-Mail",
+    "birthday_articles_result": "News-Artikel"
 }

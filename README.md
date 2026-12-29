@@ -269,6 +269,7 @@ fTrees/
 │       └── template.csv
 ├── auth_utils.py         # Authentication utilities
 ├── birthday_helpers.py   # Birthday rows, headers, and in-memory CSV
+├── birthday_news.py      # Multilingual birthday News articles for the owon journal
 ├── case_helpers.py       # Case-form helpers
 ├── context_utils.py      # Context management
 ├── data/                 # Local data (mostly untracked)
@@ -379,6 +380,7 @@ fTrees/
 │   ├── test_admin_home_db_mgmt.py # Platform Admin Home and DB management gate
 │   ├── test_art_http.py  # Article HTTP editor tests
 │   ├── test_birthday_card.py # Birthday card template path
+│   ├── test_birthday_news.py # Owon birthday filter, access, and News articles
 │   ├── test_wave3a_safety_i18n.py # Birthday, editor, and family/relation safety i18n
 │   ├── test_dates.py     # Date handling tests
 │   ├── test_db_layer.py  # Database layer tests
@@ -450,6 +452,14 @@ streamlit run fTrees.py
 ```
 
 Streamlit serves the login page at `http://localhost:8501`.
+
+### Birthday of the month
+
+`pages/9_birthday.py` lists living members of the owon family (`family_id` 1, or `BIRTHDAY_FAMILY_ID` when that environment variable is a positive integer) whose birth date is exact and falls in the chosen month. A platform admin can open the page. A family admin can open it only when their login `family_id` is that birthday family; another family's admin does not see the sidebar link and the page refuses access before it reads the list.
+
+Querying a month is read-only. The table and CSV keep the existing columns, including the full stored birthday and email for the administrator. Publishing still requires the confirmation checkbox, and the publish button stays disabled until that box is checked. One confirmed publish sends the existing birthday email when at least one listed member has an address, then writes one approved `News` article per journal language (`繁中`, `简中`, `日本語`, `한국어`, `Danish`, `German`, `French`, `Lithuanian`, `Polish`, `Spanish`, `US`) for `family_id` 1. If nobody on the list has an email, the email is skipped and the articles are still published. Email and article results are reported separately. A retry after a successful send does not email the same list again.
+
+Each article title includes the month and year in that language. The body lists each name with month and day only, sorted by day, then a greeting card based on `templates/bday.html`. Names are HTML-escaped. Birth year, age, email, and member id are left out. Republishing the same month and year updates those eleven articles. The public journal homepage loads News for the article window (`ARTICLE_WINDOW`, default 7 days) into process memory at startup. After a publish, restart FamilyTreesOps, or open a language switch (`/setL10N`), so the homepage picks up the new articles. The newsletter snapshot reads articles from the database on each render.
 
 ### Article management
 

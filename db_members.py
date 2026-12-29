@@ -1,4 +1,5 @@
 """Family-member records."""
+import os
 from typing import Any, Dict, List, Optional
 import funcUtils as fu
 from db_connection import (
@@ -12,6 +13,7 @@ from db_connection import (
     get_db_connection,
     log,
     nullable_fk,
+    parse_family_id,
     quote_ident,
 )
 from db_dates import death_from_legacy, normalize_member_payload
@@ -19,6 +21,27 @@ from db_dates import death_from_legacy, normalize_member_payload
 # A living member is one who is not marked deceased. Unknown death dates
 # are NULL with is_deceased false, not the old '0000-00-00' sentinel.
 ALIVE_SQL = "NOT is_deceased"
+
+# The owon family. The monthly birthday list is limited to this family.
+# BIRTHDAY_FAMILY_ID may override the number; a blank or invalid value keeps 1.
+OWON_FAMILY_ID = 1
+
+
+def birthday_family_id():
+    """Family id used by the birthday list. Defaults to ``OWON_FAMILY_ID``."""
+    raw = os.getenv("BIRTHDAY_FAMILY_ID", "")
+    if raw is None:
+        return OWON_FAMILY_ID
+    text = str(raw).strip()
+    if not text:
+        return OWON_FAMILY_ID
+    try:
+        number = parse_family_id(text)
+    except ValueError:
+        return OWON_FAMILY_ID
+    if number is None or number <= 0:
+        return OWON_FAMILY_ID
+    return number
 
 
 def insert_member(member_data: Dict[str, Any]) -> int:
@@ -632,15 +655,17 @@ def delete_member(member_id: int) -> bool:
         log.error(error_msg, exc_info=True)
         raise
 
-def get_members_when_born_in(month: int) -> List[Dict[str, Any]]:
+def get_members_when_born_in(month: int, family_id=None) -> List[Dict[str, Any]]:
     """
-    Query all living members born in a specific month.
+    Query living members of one family born in a specific month.
     
     This function only includes members with full birth dates (YYYY-MM-DD) where
     the month can be accurately determined. Year-only dates (YYYY) are excluded.
+    ``family_id`` defaults to ``birthday_family_id()`` (owon, family 1).
     
     Args:
         month (int): The month to query (1-12)
+        family_id: Family whose members to return. Omit to use the birthday family.
         
     Returns:
         List[Dict[str, Any]]: A list of dictionaries containing member data that matches the query,
@@ -651,6 +676,12 @@ def get_members_when_born_in(month: int) -> List[Dict[str, Any]]:
     """
     if not 1 <= month <= 12:
         raise ValueError("Month must be between 1 and 12")
+    if family_id is None:
+        family_id = birthday_family_id()
+    else:
+        family_id = parse_family_id(family_id)
+        if family_id is None or family_id <= 0:
+            raise ValueError("family_id must be a positive integer")
     
     try:
         with get_db_connection() as conn:
@@ -664,11 +695,15 @@ def get_members_when_born_in(month: int) -> List[Dict[str, Any]]:
                 AND born_date_precision = 'exact'
                 AND EXTRACT(MONTH FROM born) = %s
                 AND {ALIVE_SQL}
+                AND family_id = %s
                 ORDER BY born ASC
             """
-            cursor.execute(query, (month,))
+            cursor.execute(query, (month, family_id))
             members = [dict(row) for row in cursor.fetchall()]
-            log.debug(f"Found {len(members)} members with birthdays in month of {month:02d}")
+            log.debug(
+                f"Found {len(members)} members with birthdays in month of {month:02d} "
+                f"for family_id={family_id}"
+            )
             return members
             
     except DatabaseError:

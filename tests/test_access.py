@@ -195,6 +195,9 @@ class QueryAndAttemptTests(IsolatedSchema, unittest.TestCase):
     def setUp(self):
         IsolatedSchema.setUp(self)
         dbm.init_db()
+        with dbm.get_db_connection() as conn:
+            conn.execute("INSERT INTO families (id, name) VALUES (1, 'Owon')")
+            conn.commit()
 
     def tearDown(self):
         IsolatedSchema.tearDown(self)
@@ -209,9 +212,9 @@ class QueryAndAttemptTests(IsolatedSchema, unittest.TestCase):
                 INSERT INTO members (
                     name, born, born_date_precision,
                     death_date, is_deceased, death_date_precision,
-                    sex, gen_order
+                    sex, gen_order, family_id
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, 'M', %s)
+                VALUES (%s, %s, %s, %s, %s, %s, 'M', %s, 1)
                 """,
                 (name, born_date, born_precision, death_date, is_deceased, precision, gen_order),
             )

@@ -325,7 +325,7 @@
     "three_gen_pick_member": "구성원 선택",
     "three_gen_search_name": "이름으로 구성원 검색",
     "three_gen_view_help": "가족과 구성원을 고른 뒤, 그 사람의 위아래 3세대를 그립니다.",
-    "birthday_publish_confirm": "이 생일 목록을 표시된 구성원에게 이메일로 보내는 것을 확인합니다.",
+    "birthday_publish_confirm": "이 생일 목록 이메일을 보내고 공개 저널에 뉴스 기사를 게시하는 것을 확인합니다.",
     "birthday_publish_need_confirm": "생일 목록을 게시하기 전에 확인란을 선택하세요.",
     "created_at": "생성 시각",
     "edit_json_content": "JSON 내용 편집",
@@ -407,5 +407,11 @@
     "relation_id": "관계 번호",
     "relation_since": "시작",
     "relation_ended": "종료",
-    "choose_an_option": "선택하세요"
+    "choose_an_option": "선택하세요",
+    "birthday_family_denied": "이 생일 목록은 owon 가족 관리자만 이용할 수 있습니다.",
+    "birthday_email_already_sent": "이 목록의 생일 이메일은 이미 발송되었습니다. 뉴스 기사만 다시 시도합니다.",
+    "birthday_email_skipped": "표시된 구성원에게 이메일 주소가 없어 메일 발송을 건너뛰었습니다.",
+    "birthday_email_skipped_short": "건너뜀",
+    "birthday_email_result": "이메일",
+    "birthday_articles_result": "뉴스 기사"
 }
