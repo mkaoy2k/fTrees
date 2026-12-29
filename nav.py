@@ -28,18 +28,18 @@ _PLATFORM = (dbm.User_State["p_admin"],)
 # Keys that a language file does not have yet fall back to the English label.
 _LINKS = (
     ("fTrees.py", ("home",), "Home", "🏠", _ALL),
-    ("pages/1_usrMgmt.py", ("user", "management"), "User Management", "👤", _PLATFORM),
+    ("pages/1_usrMgmt.py", ("user", "management"), "User Management", "👥", _PLATFORM),
     ("pages/12_dbMgmt.py", ("DB", "management"), "Database Management", "🗄️", _PLATFORM),
-    ("pages/2_famMgmt.py", ("family_tree", "management"), "Family Tree Management", "🌲", _ADMINS),
-    ("pages/5_artMgmt.py", ("article","management"), "Article Management", "📰", _ADMINS),
-    ("pages/10_newsletter.py", ("newsletter",), "Newsletter", "📰", _ADMINS),
-    ("pages/8_caseMgmt.py", ("case_mgmt",), "Case Management", "📋", _ADMINS),
+    ("pages/2_famMgmt.py", ("family_tree", "management"), "Family Tree Management", "🌳", _ADMINS),
+    ("pages/5_artMgmt.py", ("article","management"), "Article Management", "📝", _ADMINS),
+    ("pages/10_newsletter.py", ("newsletter",), "Newsletter", "📧", _ADMINS),
+    ("pages/8_caseMgmt.py", ("case_mgmt",), "Case Management", "📁", _ADMINS),
     ("pages/9_birthday.py", ("birthday",), "Birthday", "🎂", _ADMINS),
-    ("pages/6_show_3G.py", ("3GEN", "visualization"), "Show 3 Generations", "👥", _ALL),
-    ("pages/7_show_related.py", ("relation", "visualization"), "Relation", "👨‍👩‍👧‍👦", _ALL),
-    ("pages/11_family_media.py", ("family_media",), "Family Media", "🎬", _ALL),
-    ("pages/3_csv_editor.py", ("csv_editor",), "CSV", "🔧", _ALL),
-    ("pages/4_json_editor.py", ("json_editor",), "JSON", "🪛", _ALL),
+    ("pages/6_show_3G.py", ("3GEN", "visualization"), "Show 3 Generations", "👨‍👩‍👧", _ALL),
+    ("pages/7_show_related.py", ("relation", "visualization"), "Relation", "🔗", _ALL),
+    ("pages/11_family_media.py", ("family_media",), "Family Media", "🖼️", _ALL),
+    ("pages/3_csv_editor.py", ("csv_editor",), "CSV", "📊", _ALL),
+    ("pages/4_json_editor.py", ("json_editor",), "JSON", "⚙️", _ALL),
 )
 
 _HIDE_DEFAULT_NAV = """
