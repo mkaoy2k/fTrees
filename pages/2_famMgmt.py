@@ -200,7 +200,7 @@ def _relation_type_select(
         label,
         choices,
         key=key,
-        format_func=lambda value: family_picker.relation_display_label(value, texts),
+        format_func=lambda value: family_picker.relation_choice_label(value, texts),
     )
     other_text = ""
     other_label = texts.get("relation_type_other", "Other")

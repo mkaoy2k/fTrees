@@ -67,14 +67,14 @@ class RelationDropdownDedupTests(unittest.TestCase):
             relation_map=Relation_Type,
             canonical_only=True,
         )
-        skip = {self.tw["any_relation_type"], self.tw["relation_type_other"]}
         for choices in (search, add):
             labels = [
-                family_picker.relation_display_label(value, self.tw)
+                family_picker.relation_choice_label(value, self.tw)
                 for value in choices
-                if value not in skip
             ]
             self.assertEqual(labels, list(dict.fromkeys(labels)))
+            self.assertEqual(labels.count("其他"), 1)
+            self.assertIn("其他關係類型", labels)
         for legacy in (
             "child ai",
             "child ao",
@@ -161,6 +161,12 @@ class DisplayMappingTests(unittest.TestCase):
         self.assertEqual(display.loc[0, "born"], "未提供")
         self.assertEqual(display.loc[0, "dad_id"], "未提供")
         self.assertEqual(display.loc[1, "name"], "Ben")
+        precision = family_picker.member_search_display_frame(
+            pd.DataFrame([{"born_date_precision": "exact", "death_date_precision": "unknown"}]),
+            self.tw,
+        )
+        self.assertEqual(precision.loc[0, "born_date_precision"], "確切日期")
+        self.assertEqual(precision.loc[0, "death_date_precision"], "未知")
         self.assertEqual(family_picker.column_display_label("family_id", self.tw), "家族 編號")
         self.assertEqual(family_picker.column_display_label("sex", self.us), "Gender")
         self.assertEqual(family_picker.sex_display_label("O", self.tw), "其他")

@@ -422,6 +422,15 @@ def relation_display_label(value, texts=None):
     return _text(texts, key, raw)
 
 
+def relation_choice_label(value, texts=None):
+    """Dropdown label for a relation choice, including the free-text Other row."""
+    raw = "" if value is None else str(value)
+    other = _text(texts, "relation_type_other", "Other")
+    if raw == other:
+        return _text(texts, "relation_type_other_value", "Other relation type")
+    return relation_display_label(raw, texts)
+
+
 _MISSING_MARKERS = {"", "none", "nat", "nan", "<na>", "null"}
 
 # Member-table and CSV columns whose on-screen headers can be localized
@@ -477,6 +486,14 @@ def shown_missing_value(value, texts=None, *, blank=False):
     if blank:
         return ""
     return _text(texts, "not_provided", "Not provided")
+
+
+def _precision_display_label(value, texts=None):
+    """Localized date-precision label for a stored precision code."""
+    if is_missing_display_value(value):
+        return _text(texts, "not_provided", "Not provided")
+    code = str(value).strip()
+    return _text(texts, f"precision_{code}", code)
 
 
 def sex_display_label(value, texts=None):
@@ -545,6 +562,11 @@ def member_search_display_frame(frame, texts=None):
         if column == "sex":
             display[column] = display[column].map(
                 lambda value: sex_display_label(value, texts)
+            )
+            continue
+        if column in {"born_date_precision", "death_date_precision"}:
+            display[column] = display[column].map(
+                lambda value: _precision_display_label(value, texts)
             )
             continue
         display[column] = display[column].map(

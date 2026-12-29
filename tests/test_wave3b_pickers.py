@@ -80,11 +80,11 @@ class RelationTypeHelperTests(unittest.TestCase):
             canonical_only=True,
         )
         search_labels = [
-            family_picker.relation_display_label(value, texts)
+            family_picker.relation_choice_label(value, texts)
             for value in search
-            if value not in {texts["any_relation_type"], texts["relation_type_other"]}
         ]
         self.assertEqual(len(search_labels), len(set(search_labels)))
+        self.assertEqual(search_labels.count("其他"), 1)
         self.assertNotIn("child ai", search)
         self.assertIn("child adopted within the family", search)
         self.assertNotIn("child ai", add)
