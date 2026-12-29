@@ -166,8 +166,11 @@ The Streamlit portal sets `page_title` from `APP_NAME` and the catalog's `family
 Trial, cutover, and rollback:
 
 ```bash
+# Trial on port 8511
 streamlit run www_app.py --server.port 8511
+# Cut over on port 8501
 streamlit run www_app.py --server.port 8501
+# Rollback
 streamlit run fTrees.py
 ```
 

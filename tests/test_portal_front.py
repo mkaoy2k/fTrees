@@ -3,7 +3,9 @@ import asyncio
 import gzip
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -50,7 +52,7 @@ def _scope(path="/", method="GET", headers=None, scheme="http", query=b""):
         "method": method,
         "scheme": scheme,
         "path": path,
-        "raw_path": path.encode("latin-1"),
+        "raw_path": path.encode("utf-8"),
         "query_string": query,
         "headers": raw,
         "client": ("127.0.0.1", 12345),
@@ -169,7 +171,12 @@ class PortalFrontHelperTests(unittest.TestCase):
         payload = json.loads(rewritten[start:end])
         self.assertEqual(payload["@type"], "WebApplication")
         self.assertEqual(payload["url"], PORTAL + "/")
-        self.assertEqual(payload["name"], "FamilyTrees — Family Tree")
+        self.assertEqual(payload["name"], "FamilyTrees")
+        self.assertEqual(payload["applicationCategory"], "LifestyleApplication")
+        description = portal_front.portal_page_description()
+        self.assertGreaterEqual(len(description), 120)
+        self.assertLessEqual(len(description), 150)
+        self.assertIn(description, rewritten)
 
     def test_rewrite_escapes_values_and_drops_noindex(self):
         dirty = (
@@ -182,6 +189,13 @@ class PortalFrontHelperTests(unittest.TestCase):
         self.assertNotIn("noindex", rewritten.lower())
         self.assertIn("Family &quot;Trees&quot;", rewritten)
         self.assertEqual(rewritten.count("<title>"), 1)
+
+    def test_rewrite_keeps_backslashes_in_inserted_tags(self):
+        markup = "<html><head></head><body></body></html>"
+        with patch.dict(os.environ, {"APP_NAME": r"Family\Trees", "FT_SVR": PORTAL, "L10N": "US"}, clear=False):
+            rewritten = portal_front.rewrite_portal_html(markup)
+        self.assertIn(r"<title>Family\Trees — Family Tree</title>", rewritten)
+        self.assertIn(r'og:site_name" content="Family\Trees"', rewritten)
 
     def test_gzip_body_is_rewritten_to_plain_html(self):
         compressed = gzip.compress(SHELL.encode("utf-8"))
@@ -257,6 +271,81 @@ class PortalFrontHelperTests(unittest.TestCase):
         with patch.dict(os.environ, {"FT_SVR": PORTAL}, clear=False):
             self.assertIsNone(portal_front.portal_https_redirect_url(ws))
 
+    def test_https_redirect_keeps_percent_encoded_path(self):
+        scope = _scope(
+            path="/中",
+            headers={"X-Forwarded-Proto": "http", "host": "www.ftrees.app"},
+        )
+        scope["raw_path"] = "/%E4%B8%AD".encode("ascii")
+        with patch.dict(os.environ, {"FT_SVR": PORTAL}, clear=False):
+            target = portal_front.portal_https_redirect_url(scope)
+        self.assertEqual(target, "https://www.ftrees.app/%E4%B8%AD")
+        spaced = _scope(
+            path="/a b",
+            headers={"X-Forwarded-Proto": "http", "host": "www.ftrees.app"},
+        )
+        spaced["raw_path"] = b"/a%20b"
+        with patch.dict(os.environ, {"FT_SVR": PORTAL}, clear=False):
+            self.assertEqual(
+                portal_front.portal_https_redirect_url(spaced),
+                "https://www.ftrees.app/a%20b",
+            )
+        marked = _scope(
+            path="/foo?bar",
+            headers={"X-Forwarded-Proto": "http", "host": "www.ftrees.app"},
+        )
+        marked["raw_path"] = b"/foo%3Fbar"
+        with patch.dict(os.environ, {"FT_SVR": PORTAL}, clear=False):
+            self.assertEqual(
+                portal_front.portal_https_redirect_url(marked),
+                "https://www.ftrees.app/foo%3Fbar",
+            )
+        decoded_only = _scope(
+            path="/中",
+            headers={"X-Forwarded-Proto": "http", "host": "www.ftrees.app"},
+        )
+        decoded_only.pop("raw_path", None)
+        with patch.dict(os.environ, {"FT_SVR": PORTAL}, clear=False):
+            self.assertEqual(
+                portal_front.portal_https_redirect_url(decoded_only),
+                "https://www.ftrees.app/%E4%B8%AD",
+            )
+
+    def test_importing_portal_front_does_not_load_dotenv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path = Path(tmp) / ".env"
+            env_path.write_text("FT_SVR=https://from-dotenv.test\nAPP_NAME=FromDotenv\n", encoding="utf-8")
+            script = (
+                "import os, sys\n"
+                f"sys.path.insert(0, {str(ROOT)!r})\n"
+                "os.environ.pop('FT_SVR', None)\n"
+                "os.environ.pop('APP_NAME', None)\n"
+                "import portal_front\n"
+                "print(os.environ.get('FT_SVR', ''))\n"
+                "print(os.environ.get('APP_NAME', ''))\n"
+                f"portal_front.load_portal_env({str(env_path)!r})\n"
+                "print(os.environ.get('FT_SVR', ''))\n"
+                "print(os.environ.get('APP_NAME', ''))\n"
+                "os.environ['FT_SVR'] = 'https://already-set.test'\n"
+                f"portal_front.load_portal_env({str(env_path)!r})\n"
+                "print(os.environ.get('FT_SVR', ''))\n"
+            )
+            proc = subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+                env={key: value for key, value in os.environ.items() if key not in {"FT_SVR", "APP_NAME"}},
+            )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = proc.stdout.splitlines()
+        self.assertEqual(lines[0], "")
+        self.assertEqual(lines[1], "")
+        self.assertEqual(lines[2], "https://from-dotenv.test")
+        self.assertEqual(lines[3], "FromDotenv")
+        self.assertEqual(lines[4], "https://already-set.test")
+
     def test_csp_allows_streamlit_websockets_and_family_media(self):
         policy = portal_front.PORTAL_CSP_REPORT_ONLY
         self.assertIn("wss:", policy)
@@ -325,6 +414,7 @@ class PortalFrontMiddlewareTests(unittest.TestCase):
         cached = call(self.app, _scope("/", headers={"If-None-Match": etag}))
         self.assertEqual(cached[0], 304)
         self.assertEqual(cached[2], b"")
+        self.assertNotIn("content-length", cached[1])
         headed = call(self.app, _scope("/", method="HEAD"))
         self.assertEqual(headed[0], 200)
         self.assertEqual(headed[2], b"")
@@ -342,6 +432,8 @@ class PortalFrontMiddlewareTests(unittest.TestCase):
         self.assertEqual(headers["content-length"], str(len(body)))
         inner_headers = self.inner.calls[-1]["headers"]
         self.assertFalse(any(key == b"range" for key, _ in inner_headers))
+        encodings = [value for key, value in inner_headers if key == b"accept-encoding"]
+        self.assertEqual(encodings, [b"identity"])
 
     def test_robots_sitemap_get_and_head(self):
         status, headers, body, _cookies = call(self.app, _scope("/robots.txt"))
@@ -369,6 +461,7 @@ class PortalFrontMiddlewareTests(unittest.TestCase):
         browser = call(self.app, _scope("/no-such-page", headers={"Accept": "text/html"}))
         self.assertEqual(browser[0], 404)
         self.assertIn(b"<html", browser[2])
+        self.assertIn(b'href="/"', browser[2])
         self.assertEqual(len(self.inner.calls), 0)
 
     def test_known_pages_and_health_pass_through(self):
@@ -391,6 +484,14 @@ class PortalFrontMiddlewareTests(unittest.TestCase):
         self.assertEqual(redirected[0], 301)
         self.assertEqual(redirected[1]["location"], "https://www.ftrees.app/")
         self.assertEqual(len(self.inner.calls), 0)
+        encoded = _scope(
+            path="/中",
+            headers={"X-Forwarded-Proto": "http", "host": "www.ftrees.app"},
+        )
+        encoded["raw_path"] = b"/%E4%B8%AD"
+        redirected_encoded = call(self.app, encoded)
+        self.assertEqual(redirected_encoded[0], 301)
+        self.assertEqual(redirected_encoded[1]["location"], "https://www.ftrees.app/%E4%B8%AD")
         secure = call(
             self.app,
             _scope("/", headers={"X-Forwarded-Proto": "https", "host": "www.ftrees.app"}),
@@ -410,6 +511,14 @@ class PortalFrontMiddlewareTests(unittest.TestCase):
         self.assertIn(b"<title>Streamlit</title>", body)
         self.assertNotIn(b"canonical", body)
 
+    def test_static_assets_keep_streamlit_headers(self):
+        status, headers, body, _cookies = call(self.app, _scope("/static/js/index.js"))
+        self.assertEqual(status, 200)
+        self.assertIn(b"Streamlit", body)
+        self.assertNotIn("x-frame-options", headers)
+        self.assertNotIn("content-security-policy-report-only", headers)
+        self.assertEqual(headers["etag"], '"streamlit-shell"')
+
 
 class PortalFrontPackagingTests(unittest.TestCase):
     def test_www_app_wraps_ftrees_and_rollback_entry_remains(self):
@@ -417,12 +526,18 @@ class PortalFrontPackagingTests(unittest.TestCase):
         self.assertIn("st.App", wrapper)
         self.assertIn("fTrees.py", wrapper)
         self.assertIn("PortalFrontMiddleware", wrapper)
+        self.assertIn("load_portal_env()", wrapper)
+        front = (ROOT / "portal_front.py").read_text(encoding="utf-8")
+        self.assertNotIn("load_portal_env()", front)
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("www_app.py", dockerfile)
         self.assertIn("_stcore/health", dockerfile)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("streamlit run www_app.py --server.port 8511", readme)
         self.assertIn("streamlit run fTrees.py", readme)
+        self.assertIn("# Trial on port 8511", readme)
+        self.assertIn("# Cut over on port 8501", readme)
+        self.assertIn("# Rollback", readme)
         self.assertIn("8511", readme)
         config = (ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8")
         self.assertIn("showSidebarNavigation = false", config)

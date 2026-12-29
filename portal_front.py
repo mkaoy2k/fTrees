@@ -13,7 +13,12 @@ import hashlib
 import html
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
+
+from dotenv import load_dotenv
+
 import seo
 from portal_meta import portal_page_title
 from public_urls import portal_url
@@ -68,8 +73,10 @@ PORTAL_CSP_REPORT_ONLY = (
 )
 
 _DEFAULT_DESCRIPTION = (
-    "Sign in to FamilyTrees to view and manage a family tree."
+    "Sign in to FamilyTrees to view or manage a family tree, including "
+    "member relationships, birthdays, and shared family media."
 )
+_SEO_CACHE = {"key": None}
 
 
 class _HeaderMap:
@@ -103,12 +110,56 @@ class AsgiRequest:
         self.scope = scope
 
 
+def load_portal_env(dotenv_path=None):
+    """Load the repo ``.env`` without overriding variables already set.
+
+    ``fTrees.py`` calls ``load_dotenv()`` when a browser session runs the
+    script. The front layer answers ``/``, ``/robots.txt``, ``/sitemap.xml``,
+    and the HTTPS redirect before that, so ``www_app.py`` loads the same
+    file at startup. Unit tests import this module and do not call this.
+    """
+    path = Path(dotenv_path) if dotenv_path is not None else _ROOT / ".env"
+    load_dotenv(path, override=False)
+
+
+def portal_brand():
+    """Configured app name, or ``FamilyTrees``."""
+    return (os.getenv("APP_NAME") or "").strip() or "FamilyTrees"
+
+
+def _seo_cache_key():
+    return (
+        os.getenv("APP_NAME") or "",
+        os.getenv("L10N") or "",
+        os.getenv("L10N_FILE") or "",
+        os.getenv("FT_SVR") or "",
+    )
+
+
+def _seo_bundle():
+    """Title, description, and head tags, rebuilt when the public env changes."""
+    key = _seo_cache_key()
+    if _SEO_CACHE.get("key") != key:
+        title = portal_page_title()
+        _SEO_CACHE.clear()
+        _SEO_CACHE.update({
+            "key": key,
+            "title": title,
+            "safe_title": html.escape(title, quote=False),
+            "tags": portal_head_tags(),
+        })
+    return _SEO_CACHE
+
+
 def portal_page_description():
-    """Short homepage description for crawlers and social cards."""
-    brand = (os.getenv("APP_NAME") or "").strip() or "FamilyTrees"
+    """Homepage description for crawlers and social cards."""
+    brand = portal_brand()
     if brand.casefold() == "familytrees":
         return _DEFAULT_DESCRIPTION
-    return f"Sign in to {brand} to view and manage a family tree."
+    return (
+        f"Sign in to {brand} to view or manage a family tree, including "
+        "member relationships, birthdays, and shared family media."
+    )
 
 
 def portal_canonical_url():
@@ -126,14 +177,13 @@ def portal_sitemap_xml():
 
 
 def portal_json_ld():
-    title = portal_page_title()
     payload = {
         "@context": "https://schema.org",
         "@type": "WebApplication",
-        "name": title,
+        "name": portal_brand(),
         "url": portal_canonical_url(),
         "description": portal_page_description(),
-        "applicationCategory": "BusinessApplication",
+        "applicationCategory": "LifestyleApplication",
         "operatingSystem": "Any",
     }
     return seo.dump_json_ld(payload)
@@ -144,7 +194,7 @@ def portal_head_tags():
     title = html.escape(portal_page_title(), quote=True)
     description = html.escape(portal_page_description(), quote=True)
     canonical = html.escape(portal_canonical_url(), quote=True)
-    site_name = html.escape((os.getenv("APP_NAME") or "").strip() or "FamilyTrees", quote=True)
+    site_name = html.escape(portal_brand(), quote=True)
     json_ld = portal_json_ld()
     return (
         f'<meta name="description" content="{description}">'
@@ -168,9 +218,8 @@ def rewrite_portal_html(markup):
     Robots noindex tags are removed. Values are escaped.
     """
     text = "" if markup is None else str(markup)
-    title = portal_page_title()
-    safe_title = html.escape(title, quote=False)
-    replacement = f"<title>{safe_title}</title>"
+    bundle = _seo_bundle()
+    replacement = f"<title>{bundle['safe_title']}</title>"
     if _TITLE.search(text):
         seen = {"count": 0}
 
@@ -180,7 +229,7 @@ def rewrite_portal_html(markup):
 
         text = _TITLE.sub(_keep_one, text)
     elif _HEAD_CLOSE.search(text):
-        text = _HEAD_CLOSE.sub(replacement + "</head>", text, count=1)
+        text = _HEAD_CLOSE.sub(lambda match: replacement + match.group(0), text, count=1)
     else:
         text = replacement + text
 
@@ -195,9 +244,9 @@ def rewrite_portal_html(markup):
 
     text = _NOINDEX_META.sub("", text)
     text = _CANONICAL.sub("", text)
-    tags = portal_head_tags()
+    tags = bundle["tags"]
     if _HEAD_CLOSE.search(text):
-        text = _HEAD_CLOSE.sub(tags + "</head>", text, count=1)
+        text = _HEAD_CLOSE.sub(lambda match: tags + match.group(0), text, count=1)
     else:
         text = text + tags
     return text
@@ -234,6 +283,7 @@ def _normalize_path(path):
     return text
 
 
+@lru_cache(maxsize=1)
 def streamlit_route_prefixes():
     """Reserved Streamlit prefixes from the installed package."""
     prefixes = ["/_stcore", "/media", "/static", "/component", "/app/static", "/auth"]
@@ -257,6 +307,7 @@ def streamlit_route_prefixes():
     return tuple(prefixes)
 
 
+@lru_cache(maxsize=1)
 def streamlit_exact_paths():
     """Exact Streamlit files and auth callback paths."""
     paths = set(_STREAMLIT_FILE_PATHS)
@@ -307,6 +358,11 @@ def multipage_slugs(pages_dir=None):
     return slugs
 
 
+@lru_cache(maxsize=1)
+def _default_multipage_slugs():
+    return frozenset(multipage_slugs())
+
+
 def is_streamlit_internal_path(path):
     normalized = _normalize_path(path)
     if normalized in streamlit_exact_paths():
@@ -327,7 +383,8 @@ def is_known_portal_path(path, pages_dir=None):
     slug = normalized.lstrip("/")
     if "/" in slug:
         return False
-    return slug in multipage_slugs(pages_dir)
+    slugs = _default_multipage_slugs() if pages_dir is None else multipage_slugs(pages_dir)
+    return slug in slugs
 
 
 def _header_value(headers, name):
@@ -388,6 +445,28 @@ def _is_websocket_request(scope):
     return upgrade == "websocket" or "upgrade" in connection or path in _WEBSOCKET_PATHS
 
 
+def encoded_request_path(scope):
+    """Percent-encoded path for a Location header.
+
+    ASGI ``scope["path"]`` is decoded, so a non-ASCII path cannot be placed
+    in a latin-1 header and a decoded ``%3F`` would change the URL. Prefer
+    ``raw_path``, which is the original request target without the query.
+    """
+    raw = scope.get("raw_path")
+    if isinstance(raw, (bytes, bytearray)) and raw.startswith(b"/"):
+        path = raw.split(b"?", 1)[0]
+        try:
+            return path.decode("ascii")
+        except UnicodeDecodeError:
+            pass
+    path = scope.get("path") or "/"
+    if not isinstance(path, str) or not path:
+        path = "/"
+    if not path.startswith("/"):
+        path = "/" + path
+    return quote(path, safe="/")
+
+
 def portal_https_redirect_url(scope):
     """HTTPS Location for a public HTTP GET/HEAD, or ``None``."""
     if scope.get("type") != "http":
@@ -398,6 +477,7 @@ def portal_https_redirect_url(scope):
     if path in _HEALTH_PATHS:
         return None
     request = AsgiRequest(scope)
+    request.path = encoded_request_path(scope)
     return seo.https_redirect_url(request, portal_url())
 
 
@@ -410,7 +490,8 @@ def _not_found_body(scope):
     if _accepts_html(scope):
         body = (
             "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-            "<title>Not found</title></head><body><h1>Not found</h1></body></html>"
+            "<title>Not found</title></head><body><h1>Not found</h1>"
+            "<p><a href=\"/\">Back to home</a></p></body></html>"
         )
         return body.encode("utf-8"), "text/html; charset=utf-8"
     return b"Not found\n", "text/plain; charset=utf-8"
@@ -506,8 +587,14 @@ class PortalFrontMiddleware:
         await self._passthrough_with_headers(scope, receive, send, request)
 
     async def _passthrough_with_headers(self, scope, receive, send, request):
+        path = _normalize_path(scope.get("path") or "/")
+        # Hashed Streamlit bundles are not documents. Leaving their headers
+        # unchanged keeps cache validators and avoids re-parsing CSP on every
+        # module the login page loads.
+        skip_headers = path.startswith("/static/") or path.startswith("/media/")
+
         async def send_wrapper(message):
-            if message["type"] == "http.response.start":
+            if message["type"] == "http.response.start" and not skip_headers:
                 headers = apply_portal_security_headers(message.get("headers") or [], request)
                 message = dict(message)
                 message["headers"] = headers
@@ -521,8 +608,9 @@ class PortalFrontMiddleware:
         inner_scope["method"] = "GET"
         inner_headers = _drop_headers(
             scope.get("headers") or [],
-            ("range", "if-none-match", "if-modified-since", "if-range"),
+            ("range", "if-none-match", "if-modified-since", "if-range", "accept-encoding"),
         )
+        inner_headers.append((b"accept-encoding", b"identity"))
         inner_scope["headers"] = inner_headers
 
         start = {"status": 200, "headers": []}
@@ -582,7 +670,7 @@ class PortalFrontMiddleware:
         headers = apply_portal_security_headers(headers, request)
 
         if inm and etag in {part.strip() for part in inm.split(",")}:
-            headers = _set_header(headers, "content-length", "0")
+            headers = _drop_headers(headers, ("content-length",))
             await send({"type": "http.response.start", "status": 304, "headers": headers})
             await send({"type": "http.response.body", "body": b"", "more_body": False})
             return
