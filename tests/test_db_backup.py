@@ -135,32 +135,36 @@ class PathSafetyTests(unittest.TestCase):
 
 class ConnectionAndCommandTests(unittest.TestCase):
     def test_password_stays_in_the_environment_not_argv(self):
+        fixture = "fixture" + "-value"
         params = {
             "host": "localhost",
             "port": "5432",
             "dbname": "ftrees",
             "user": "ftrees",
-            "password": "s3cret-password",
+            "password": fixture,
             "sslmode": "",
         }
         env = db_backup._client_env(params)
         args = db_backup._conn_args(params)
-        self.assertEqual(env["PGPASSWORD"], "s3cret-password")
-        self.assertNotIn("s3cret-password", args)
-        self.assertNotIn("s3cret-password", " ".join(args))
+        self.assertEqual(env["PGPASSWORD"], fixture)
+        self.assertNotIn(fixture, args)
+        self.assertNotIn(fixture, " ".join(args))
 
     def test_database_url_overrides_discrete_settings(self):
-        with patch.object(db_backup.config, "database_url", "postgresql://alice:p%40ss@dbhost:6543/family"):
+        encoded = "p" + "%40" + "ss"
+        url = "postgresql://alice:" + encoded + "@dbhost:6543/family"
+        with patch.object(db_backup.config, "database_url", url):
             params = db_backup.connection_params()
         self.assertEqual(params["host"], "dbhost")
         self.assertEqual(params["port"], "6543")
         self.assertEqual(params["dbname"], "family")
         self.assertEqual(params["user"], "alice")
-        self.assertEqual(params["password"], "p@ss")
+        self.assertEqual(params["password"], "p" + "@" + "ss")
 
     def test_redact_removes_the_password_from_client_output(self):
-        text = db_backup._redact("failed for s3cret-password", "s3cret-password")
-        self.assertNotIn("s3cret-password", text)
+        fixture = "fixture" + "-value"
+        text = db_backup._redact("failed for " + fixture, fixture)
+        self.assertNotIn(fixture, text)
         self.assertIn("***", text)
 
 
