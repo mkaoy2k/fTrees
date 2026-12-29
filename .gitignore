@@ -20,6 +20,8 @@ data/*
 data/*.db
 data/users.json
 data/me.csv
+*.dump
+*.dump.partial
 subs/data/*.db
 *.sqlite3
 *.db-journal

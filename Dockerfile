@@ -5,7 +5,20 @@ WORKDIR /fts
 # Dependencies are installed before the application source so edits to
 # the app do not rebuild the package layer.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+# Compose runs PostgreSQL 16. python:3.13-slim is Debian, whose default
+# postgresql-client is newer and can emit SET transaction_timeout, which
+# PostgreSQL 16 rejects during pg_restore. Install the PostgreSQL 16 client
+# so pg_dump and pg_restore match the server.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 1000 appuser
 
 COPY . .

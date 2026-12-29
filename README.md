@@ -192,6 +192,7 @@ The application is licensed under the MIT License. See `LICENSE`.
 
 - Python 3.12 or newer (CI runs 3.12; the container image is Python 3.13)
 - PostgreSQL 16 (Docker Compose starts it, or use a server you already run)
+- PostgreSQL client tools (`pg_dump`, `pg_restore`, and `psql`) on the machine that runs FamilyTrees, for whole-database backup. The container image installs `postgresql-client-16`, matching Compose `postgres:16`. On Ubuntu/Debian: `sudo apt-get install postgresql-client`. On macOS, Homebrew often installs the newest client: `brew install libpq` and put its `bin` directory on `PATH`, or install the client that matches the server (`brew install postgresql@16`). The client major version must be at least the server version. A newer client can back up and restore PostgreSQL 16; restore drops settings the server does not recognize and keeps the restore in one transaction.
 - An SMTP account if you send password-reset or birthday mail
 
 ### Installation
@@ -276,6 +277,21 @@ ruff check --select F,E
 python -m unittest discover -s tests -t . -v
 ```
 
+### Whole-database backup and restore
+
+A platform admin can back up and restore the whole PostgreSQL database from Database Management, in the Back-end Database Backup Settings area next to the per-table export. The section stays available when the database has no tables, so a restore is still possible. Backups are custom-format `ftrees-backup-*.dump` files in the data folder (`FSS_DIR_PATH`, default `./data`). The same work is available from the command line:
+
+```bash
+python backup_db.py
+python restore_db.py --list
+python restore_db.py --latest
+python restore_db.py data/ftrees-backup-YYYY-MM-DD.dump
+```
+
+`backup_db.py` writes `ftrees-backup-YYYY-MM-DD.dump` through a temporary file with owner-only permissions. If that day's file already exists, the new backup adds a time suffix and keeps the earlier file. A failed run leaves the previous backup in place. After a successful backup, files older than 30 days are removed. Restore checks that the selected file is a readable dump, then takes a safety backup of the current database and aborts if that backup fails. Restore runs in a single transaction and stops if a lock is not available within 15 seconds, leaving the current data unchanged. The UI restores only files listed from the backup folder and asks the admin to type the backup file name before the restore button is enabled. After a restore, restart FamilyTreesOps and the article editor so those processes reconnect.
+
+Connection settings are the same ones the app uses (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, or `DATABASE_URL`). The password is passed to `pg_dump` and `pg_restore` through the environment, never on the command line.
+
 ## Directory Structure
 
 ```text
@@ -293,6 +309,7 @@ fTrees/
 │       ├── me.sample.csv
 │       └── template.csv
 ├── auth_utils.py         # Authentication utilities
+├── backup_db.py          # CLI: dump the whole PostgreSQL database
 ├── birthday_helpers.py   # Birthday rows, headers, and in-memory CSV
 ├── birthday_news.py      # Multilingual birthday News articles for the owon journal
 ├── case_helpers.py       # Case-form helpers
@@ -300,6 +317,8 @@ fTrees/
 ├── data/                 # Local data (mostly untracked)
 │   └── family.db         # Old SQLite file, if you still have one to migrate
 ├── db_articles.py        # Article records, scoped by family_id
+├── db_backup.py          # Shared dump, list, and restore helpers
+├── db_backup_ui.py       # Whole-database backup controls on Database Management
 ├── db_connection.py      # PostgreSQL connection management
 ├── db_dates.py           # Death-date and sentinel mapping
 ├── db_exchange.py        # Data import/export
@@ -369,6 +388,7 @@ fTrees/
 ├── pyproject.toml        # Direct dependencies
 ├── README.md             # Project documentation
 ├── requirements.txt      # Locked dependencies
+├── restore_db.py         # CLI: list dumps and restore the database
 ├── ruff.toml             # Ruff linting configuration
 ├── scripts/              # Migration scripts
 │   ├── add_article_translation_group.sql
@@ -405,6 +425,7 @@ fTrees/
 │   ├── db_harness.py     # Test database setup
 │   ├── test_access.py    # Access control tests
 │   ├── test_admin_home_db_mgmt.py # Platform Admin Home and DB management gate
+│   ├── test_db_backup.py # Whole-database dump, restore, and path checks
 │   ├── test_art_http.py  # Article HTTP editor tests
 │   ├── test_birthday_card.py # Birthday card template path
 │   ├── test_birthday_news.py # Owon birthday filter, access, and News articles

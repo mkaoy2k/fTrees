@@ -59,6 +59,9 @@ def show_db_management():
     available_tables = init_db_management()
     if not available_tables:
         st.info(_text(texts, "no_tables", "No tables found in the database."))
+        from db_backup_ui import show_whole_database_backup
+
+        show_whole_database_backup()
         return
 
     selected_table = st.selectbox(
@@ -152,6 +155,9 @@ def show_db_management():
                 st.warning("⚠️ Cannot remove the last column from a table")
 
     show_back_end(available_tables)
+    from db_backup_ui import show_whole_database_backup
+
+    show_whole_database_backup()
 
 
 if __name__ == "__main__":

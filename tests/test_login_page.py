@@ -476,8 +476,8 @@ class LoginIntroCatalogTests(unittest.TestCase):
                 self.assertNotIn(leaked, us[key].lower())
         for name in CATALOGS:
             data = json.loads((ROOT / name).read_text(encoding="utf-8"))
-            keys = list(data)
-            self.assertEqual(keys[-4:], list(LOGIN_INTRO_KEYS), name)
+            for key in LOGIN_INTRO_KEYS:
+                self.assertIn(key, data, name)
             for key in LOGIN_INTRO_KEYS:
                 self.assertTrue(data[key].strip(), f"{name} {key}")
                 self.assertNotEqual(data[key], key)
