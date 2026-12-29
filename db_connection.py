@@ -329,6 +329,22 @@ def _open_connection():
     return conn
 
 
+def close_thread_connections():
+    """Close connections left open on this thread.
+
+    A restore replaces database objects. Any connection still sitting on the
+    thread-local stack would keep talking to the old snapshot, so callers
+    drop them and open a fresh connection on the next request.
+    """
+    stack = _connection_stack()
+    while stack:
+        conn = stack.pop()
+        try:
+            conn.close()
+        except DatabaseError:
+            pass
+
+
 def get_db_connection():
     """Return a connection scope for the configured database.
 

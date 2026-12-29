@@ -5,7 +5,11 @@ WORKDIR /fts
 # Dependencies are installed before the application source so edits to
 # the app do not rebuild the package layer.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+# postgresql-client provides pg_dump and pg_restore for whole-database backup.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 1000 appuser
 
 COPY . .
