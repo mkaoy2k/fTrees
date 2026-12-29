@@ -45,8 +45,6 @@ DUMP_KEYS = (
     "db_dump_confirm",
     "db_dump_confirm_help",
     "db_dump_restore",
-    "db_dump_latest_confirm",
-    "db_dump_restore_latest",
     "db_dump_restored",
     "db_dump_restore_failed",
     "db_dump_restart",
@@ -85,15 +83,22 @@ class ImportSideEffectTests(unittest.TestCase):
         self.assertIn("backup_for_admin", ui)
         self.assertIn("restore_for_admin", ui)
         self.assertIn("show_back_end", page)
-        self.assertIn("show_whole_database_backup", backend)
-        self.assertNotIn("show_whole_database_backup()", page)
+        self.assertIn("show_whole_database_backup()", page)
+        self.assertNotIn("show_whole_database_backup", backend)
+        self.assertNotIn("db_backup_ui", backend)
         self.assertIn("db_dump_restore_btn", ui)
         self.assertNotIn("db_dump_restore_latest", ui)
         self.assertNotIn("st.form(", ui)
-        start = backend.index("def show_back_end")
+        self.assertLess(page.index("show_back_end(available_tables)"), page.rindex("show_whole_database_backup()"))
+
+    def test_family_admin_home_does_not_render_whole_database_backup(self):
+        backend = (ROOT / "fTrees.py").read_text(encoding="utf-8")
+        start = backend.index("def show_fadmin_content")
         end = backend.index("\ndef ", start + 1)
-        section = backend[start:end]
-        self.assertLess(section.index("Back-end Form"), section.index("show_whole_database_backup"))
+        home = backend[start:end]
+        self.assertIn("show_back_end(available_tables)", home)
+        self.assertNotIn("show_whole_database_backup", home)
+        self.assertNotIn("db_backup", home)
 
 
 class PathSafetyTests(unittest.TestCase):
@@ -355,27 +360,49 @@ class RestoreSafetyTests(unittest.TestCase):
             "SET lock_timeout = 0;",
             "COMMIT;",
             "",
-        ])
+        ]).encode("utf-8")
         prepared = db_backup.prepare_restore_sql(
             sql,
             known_settings={"statement_timeout", "lock_timeout", "client_encoding"},
         )
-        self.assertIn("SET lock_timeout = '15000ms';", prepared)
-        self.assertNotIn("SET lock_timeout = 0;", prepared.split("CREATE TABLE", 1)[0])
-        self.assertNotIn("transaction_timeout", prepared)
-        self.assertIn("SET lock_timeout = 0;", prepared.split("CREATE TABLE", 1)[1])
-        self.assertIn("BEGIN;", prepared)
-        self.assertIn("COMMIT;", prepared)
+        self.assertIsInstance(prepared, bytes)
+        self.assertIn(b"SET lock_timeout = '15000ms';", prepared)
+        self.assertNotIn(b"SET lock_timeout = 0;", prepared.split(b"CREATE TABLE", 1)[0])
+        self.assertNotIn(b"transaction_timeout", prepared)
+        self.assertIn(b"SET lock_timeout = 0;", prepared.split(b"CREATE TABLE", 1)[1])
+        self.assertIn(b"BEGIN;", prepared)
+        self.assertIn(b"COMMIT;", prepared)
+
+    def test_restore_sql_keeps_crlf_and_chinese_text(self):
+        chinese = "王小明".encode("utf-8")
+        sql = (
+            b"-- header\r\n"
+            b"BEGIN;\r\n"
+            b"SET lock_timeout = 0;\r\n"
+            b"SET transaction_timeout = 0;\r\n"
+            b"COPY marker (note) FROM stdin;\r\n"
+            + chinese + b"\r\n"
+            b"\\.\r\n"
+            b"COMMIT;\r\n"
+        )
+        prepared = db_backup.prepare_restore_sql(
+            sql,
+            known_settings={"lock_timeout"},
+        )
+        self.assertIn(b"SET lock_timeout = '15000ms';\r\n", prepared)
+        self.assertIn(chinese + b"\r\n", prepared)
+        self.assertNotIn(b"transaction_timeout", prepared)
+        self.assertEqual(prepared.count(b"\r\n"), sql.count(b"\r\n") - 1)
 
     def test_restore_command_uses_single_transaction_and_clean(self):
         captured = []
 
-        def fake_run(cmd, env, timeout=None, stdin_text=None):
-            captured.append({"cmd": cmd, "env": env, "stdin": stdin_text})
+        def fake_run(cmd, env, timeout=None, stdin_bytes=None):
+            captured.append({"cmd": cmd, "env": env, "stdin": stdin_bytes})
             result = MagicMock()
             result.returncode = 0
-            result.stderr = ""
-            result.stdout = "BEGIN;\nSET lock_timeout = 0;\nCOMMIT;\n" if cmd[0] == "pg_restore" else ""
+            result.stderr = b""
+            result.stdout = b"BEGIN;\nSET lock_timeout = 0;\nCOMMIT;\n" if cmd[0] == "pg_restore" else b""
             return result
 
         params = {
@@ -398,7 +425,8 @@ class RestoreSafetyTests(unittest.TestCase):
         self.assertIn("ON_ERROR_STOP=1", psql_cmd)
         self.assertNotIn("pw", psql_cmd)
         self.assertEqual(captured[1]["env"]["PGPASSWORD"], "pw")
-        self.assertIn("SET lock_timeout = '15000ms';", captured[1]["stdin"])
+        self.assertIsInstance(captured[1]["stdin"], bytes)
+        self.assertIn(b"SET lock_timeout = '15000ms';", captured[1]["stdin"])
 
 
 class AdminGateTests(unittest.TestCase):
@@ -451,6 +479,10 @@ class CatalogTests(unittest.TestCase):
         us = json.loads((ROOT / "L10N_US.json").read_text(encoding="utf-8"))
         self.assertEqual(us["db_dump_title"], "Whole database backup")
         tw = json.loads((ROOT / "L10N_TW.json").read_text(encoding="utf-8"))
+        self.assertEqual(tw["db_dump_help"], "將整個 PostgreSQL 資料庫備份成一個檔案。")
+        self.assertNotIn("db_dump_latest_confirm", tw)
+        self.assertNotIn("db_dump_restore_latest", us)
+        self.assertIn("psql", us["db_dump_tools_missing"])
         self.assertEqual(tw["db_dump_title"], "完整資料庫備份")
         self.assertEqual(tw["db_dump_create"], "建立完整備份")
         self.assertEqual(tw["db_dump_restore"], "還原資料庫")

@@ -1368,75 +1368,68 @@ def show_back_end(available_tables):
         st.session_state.app_context['fss']['db_table'] = available_tables[0] if available_tables else ''
     
     # File system settings section
-    if available_tables:
-        with st.form("Back-end Form"):
-            st.subheader(f"{UI_TEXTS['back_end']} {UI_TEXTS['DB']} {UI_TEXTS['backup']} {UI_TEXTS['settings']}")
+    with st.form("Back-end Form"):
+        st.subheader(f"{UI_TEXTS['back_end']} {UI_TEXTS['DB']} {UI_TEXTS['backup']} {UI_TEXTS['settings']}")
 
-            # Directory path input
-            dir_path = st.text_input(
-                f"{UI_TEXTS['dir_path']}",
-                value=st.session_state.app_context['fss'].get('dir_path', ''),
-                help="Enter the directory path where files will be saved/loaded"
-            )
+        # Directory path input
+        dir_path = st.text_input(
+            f"{UI_TEXTS['dir_path']}",
+            value=st.session_state.app_context['fss'].get('dir_path', ''),
+            help="Enter the directory path where files will be saved/loaded"
+        )
    
-            col11, col12, col13 = st.columns([2, 1, 1])
-            with col11:
-                # DB table selection
-                current_table = st.session_state.app_context.get('fss', {}).get('db_table', '')
+        col11, col12, col13 = st.columns([2, 1, 1])
+        with col11:
+            # DB table selection
+            current_table = st.session_state.app_context.get('fss', {}).get('db_table', '')
             
-                # Find the index of current_table, default to 0 if not found
-                try:
-                    table_index = available_tables.index(current_table)
-                except ValueError:
-                    table_index = 0
+            # Find the index of current_table, default to 0 if not found
+            try:
+                table_index = available_tables.index(current_table)
+            except ValueError:
+                table_index = 0
             
-                db_table = st.selectbox(
-                    f"{UI_TEXTS['DB']} {UI_TEXTS['table']}",
-                    available_tables,
-                    index=table_index,
-                    help="Select the database table for import/export"
-                )
-            with col12:
-                # File name input
-                file_name = st.text_input(
-                    f"{UI_TEXTS['file_name']}",
-                    value=st.session_state.app_context['fss'].get('file_name', ''),
-                    help="Enter the base file name (without extension)"
-                )
-            with col13:
-                # File type selection
-                file_type = st.selectbox(
-                    f"{UI_TEXTS['file_type']}",
-                    ["JSON", "CSV"],
-                    index=0 if not st.session_state.app_context.get('fss', {}).get('file_type') else 
-                        ["JSON", "CSV"].index(st.session_state.app_context.get('fss', {}).get('file_type', 'JSON')),
-                    help="Select the file format for import/export"
-                )
-            export_label = UI_TEXTS['export']
-            import_label = UI_TEXTS['import']
-            choice = st.radio(f"{UI_TEXTS['select']}:", [export_label, import_label])
-            if st.form_submit_button(f"{UI_TEXTS['submit']}", type="primary"):
-                cu.update_context({
-                    'fss': {
-                        'dir_path': dir_path,
-                        'file_name': file_name,
-                        'file_type': file_type,
-                        'db_tables': available_tables,
-                        'db_table': db_table
-                    }
-                })
-                file_path = get_file_path()
-                if file_path and choice == export_label:
-                    handle_export(dbm.export_to_file, file_path, db_table)
-                elif file_path and choice == import_label:
-                    handle_import(dbm.import_from_file, file_path, db_table)
-
-    # Whole-database backup stays with these settings, and remains available
-    # when the database has no tables so a restore is still possible.
-    from db_backup_ui import show_whole_database_backup
-
-    show_whole_database_backup()
-
+            db_table = st.selectbox(
+                f"{UI_TEXTS['DB']} {UI_TEXTS['table']}",
+                available_tables,
+                index=table_index,
+                help="Select the database table for import/export"
+            )
+        with col12:
+            # File name input
+            file_name = st.text_input(
+                f"{UI_TEXTS['file_name']}",
+                value=st.session_state.app_context['fss'].get('file_name', ''),
+                help="Enter the base file name (without extension)"
+            )
+        with col13:
+            # File type selection
+            file_type = st.selectbox(
+                f"{UI_TEXTS['file_type']}",
+                ["JSON", "CSV"],
+                index=0 if not st.session_state.app_context.get('fss', {}).get('file_type') else 
+                    ["JSON", "CSV"].index(st.session_state.app_context.get('fss', {}).get('file_type', 'JSON')),
+                help="Select the file format for import/export"
+            )
+        export_label = UI_TEXTS['export']
+        import_label = UI_TEXTS['import']
+        choice = st.radio(f"{UI_TEXTS['select']}:", [export_label, import_label])
+        if st.form_submit_button(f"{UI_TEXTS['submit']}", type="primary"):
+            cu.update_context({
+                'fss': {
+                    'dir_path': dir_path,
+                    'file_name': file_name,
+                    'file_type': file_type,
+                    'db_tables': available_tables,
+                    'db_table': db_table
+                }
+            })
+            file_path = get_file_path()
+            if file_path and choice == export_label:
+                handle_export(dbm.export_to_file, file_path, db_table)
+            elif file_path and choice == import_label:
+                handle_import(dbm.import_from_file, file_path, db_table)
+   
 def _padmin_count(table_key):
     """Read-only row count for one known table, or None when the read fails."""
     try:

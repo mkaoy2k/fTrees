@@ -149,10 +149,19 @@ def _params_from_url(url):
     }
 
 
+def _as_text(value):
+    """Decode client messages only. Restore SQL itself stays bytes."""
+    if not value:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
+
+
 def _redact(text, password):
     if not text:
         return ""
-    cleaned = str(text)
+    cleaned = _as_text(text)
     if password:
         cleaned = cleaned.replace(password, "***")
     return cleaned
@@ -181,8 +190,11 @@ def _conn_args(params):
     ]
 
 
-def _run(cmd, env, timeout=None, stdin_text=None):
-    """Run a client tool. Never uses a shell. Password stays in ``env``."""
+def _run(cmd, env, timeout=None, stdin_bytes=None):
+    """Run a client tool. Never uses a shell. Password stays in ``env``.
+
+    Output stays as bytes so restore SQL is not decoded or newline-normalized.
+    """
     if any(part is None for part in cmd):
         raise BackupError("Invalid client command.")
     try:
@@ -191,10 +203,9 @@ def _run(cmd, env, timeout=None, stdin_text=None):
             env=env,
             check=False,
             capture_output=True,
-            text=True,
             timeout=timeout,
             shell=False,
-            input=stdin_text,
+            input=stdin_bytes,
         )
     except FileNotFoundError as exc:
         raise ToolsMissing(
@@ -206,7 +217,7 @@ def _run(cmd, env, timeout=None, stdin_text=None):
 
 def _tool_version(name):
     result = _run([name, "--version"], os.environ.copy(), timeout=10)
-    text = (result.stdout or result.stderr or "").strip()
+    text = _as_text(result.stdout or result.stderr).strip()
     match = re.search(r"(\d+)(?:\.\d+)?", text)
     major = int(match.group(1)) if match else 0
     return text, major
@@ -517,8 +528,8 @@ def backup_database(data_dir=None, dest_name=None, cleanup=True):
     }
 
 
-_SET_LINE = re.compile(r"^\s*SET\s+([A-Za-z_][A-Za-z0-9_]*)\s*=")
-_SEARCH_PATH = "SELECT pg_catalog.set_config('search_path'"
+_SET_LINE = re.compile(rb"^\s*SET\s+([A-Za-z_][A-Za-z0-9_]*)\s*=")
+_SEARCH_PATH = b"SELECT pg_catalog.set_config('search_path'"
 
 
 def validate_dump(dump_path):
@@ -526,7 +537,7 @@ def validate_dump(dump_path):
     path = Path(dump_path)
     result = _run(["pg_restore", "--list", str(path)], os.environ.copy(), timeout=60)
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip()
+        detail = _as_text(result.stderr or result.stdout).strip()
         if "unsupported version" in detail.lower():
             raise BackupError(
                 "This backup file was written by a newer PostgreSQL client than "
@@ -558,27 +569,37 @@ def prepare_restore_sql(sql, known_settings=None, server_major=0):
     overrides a connection lock timeout. A client newer than the server can also
     emit settings the server does not recognize, such as ``transaction_timeout``.
     Only the session header is rewritten, so table data is left unchanged.
+    ``sql`` is bytes. Line endings and non-ASCII bytes are copied through.
     """
+    if not isinstance(sql, (bytes, bytearray)):
+        raise BackupError("Restore script must be bytes.")
     output = []
     in_header = True
-    for line in sql.splitlines(keepends=True):
+    for line in _byte_lines(sql):
         stripped = line.strip()
         if in_header:
             if (
                 not stripped
-                or stripped.startswith("--")
-                or stripped.startswith("\\")
-                or stripped in ("BEGIN;", "COMMIT;")
+                or stripped.startswith(b"--")
+                or stripped.startswith(b"\\")
+                or stripped in (b"BEGIN;", b"COMMIT;")
                 or stripped.startswith(_SEARCH_PATH)
             ):
                 output.append(line)
                 continue
             match = _SET_LINE.match(stripped)
             if match:
-                name = match.group(1)
+                name = match.group(1).decode("ascii")
                 if name == "lock_timeout":
-                    ending = "\n" if line.endswith("\n") else ""
-                    output.append(f"SET lock_timeout = '{PG_LOCK_WAIT_MS}ms';{ending}")
+                    if line.endswith(b"\r\n"):
+                        ending = b"\r\n"
+                    elif line.endswith(b"\n"):
+                        ending = b"\n"
+                    else:
+                        ending = b""
+                    output.append(
+                        f"SET lock_timeout = '{PG_LOCK_WAIT_MS}ms';".encode("ascii") + ending
+                    )
                     continue
                 unknown = known_settings is not None and name not in known_settings
                 too_new = (
@@ -593,7 +614,21 @@ def prepare_restore_sql(sql, known_settings=None, server_major=0):
                 continue
             in_header = False
         output.append(line)
-    return "".join(output)
+    return b"".join(output)
+
+
+def _byte_lines(data):
+    """Split bytes on LF only, keeping CR and the newline bytes."""
+    lines = []
+    start = 0
+    while start < len(data):
+        newline = data.find(b"\n", start)
+        if newline < 0:
+            lines.append(data[start:])
+            break
+        lines.append(data[start:newline + 1])
+        start = newline + 1
+    return lines
 
 
 def _restore_failure(detail):
@@ -627,7 +662,7 @@ def _restore_dump_file(dump_path: Path, params):
         ],
         env,
     )
-    if generated.returncode != 0 or not (generated.stdout or "").strip():
+    if generated.returncode != 0 or not (generated.stdout or b"").strip():
         detail = _redact(generated.stderr or generated.stdout, params.get("password"))
         raise BackupError(_restore_failure(detail))
 
@@ -639,7 +674,7 @@ def _restore_dump_file(dump_path: Path, params):
         except Exception:
             server_major = 0
     sql = prepare_restore_sql(generated.stdout, known, server_major)
-    if "BEGIN;" not in sql or "COMMIT;" not in sql:
+    if b"BEGIN;" not in sql or b"COMMIT;" not in sql:
         raise BackupError("Restore script was not wrapped in a single transaction.")
 
     applied = _run(
@@ -653,7 +688,7 @@ def _restore_dump_file(dump_path: Path, params):
             "-",
         ],
         env,
-        stdin_text=sql,
+        stdin_bytes=sql,
     )
     if applied.returncode != 0:
         detail = _redact(applied.stderr or applied.stdout, params.get("password"))

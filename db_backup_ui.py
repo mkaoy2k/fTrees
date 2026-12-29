@@ -60,8 +60,7 @@ def show_whole_database_backup():
         _text(
             texts,
             "db_dump_help",
-            "Write a PostgreSQL backup of the entire database to the data folder. "
-            "This sits with the per-table export and import above.",
+            "Write a PostgreSQL backup of the entire database.",
         )
     )
     st.caption(
@@ -80,7 +79,7 @@ def show_whole_database_backup():
                 _text(
                     texts,
                     "db_dump_tools_missing",
-                    "PostgreSQL client tools (pg_dump and pg_restore) are not installed.",
+                    "PostgreSQL client tools (pg_dump, pg_restore, and psql) are not installed.",
                 )
             )
         elif status.code == "incompatible":
