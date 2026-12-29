@@ -141,7 +141,7 @@ class RelationLabelTests(unittest.TestCase):
         self.assertIn("shown_birth_date", case)
         self.assertNotIn("{father['born']}", case)
         self.assertNotIn("selected_child.get('born', 'N/A')", case)
-        self.assertIn("format_func=lambda value: family_picker.relation_display_label", family)
+        self.assertIn("format_func=lambda value: family_picker.relation_choice_label", family)
         self.assertIn("family_picker.relation_display_label(value, UI_TEXTS)", family)
         self.assertIn('missing = _ui("not_provided", "Not provided")', family)
         self.assertNotIn("df[col] = df[col].astype(str)", family)

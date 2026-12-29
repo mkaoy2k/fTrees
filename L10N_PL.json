@@ -270,6 +270,7 @@
     "sex_other": "Inna",
     "sidebar": "Pasek boczny",
     "spouse": "Małżonek",
+    "status": "Status",
     "step_child": "Dziecko przybrane",
     "step_parent": "Ojczym/Macocha",
     "structure": "Struktura",
@@ -398,5 +399,12 @@
     "relation_label_spouse_divorced": "Małżonek (po rozwodzie)",
     "relation_label_spouse_dp": "Małżonek (partnerstwo)",
     "relation_label_spouse_separated": "Małżonek (w separacji)",
-    "relation_label_other": "Inne"
+    "relation_label_other": "Inne",
+    "graph_center_member": "Członek centralny",
+    "graph_family_member": "Członek rodziny",
+    "graph_relation": "Relacja",
+    "relation_id": "ID relacji",
+    "relation_since": "Od",
+    "relation_ended": "Zakończono",
+    "choose_an_option": "Wybierz opcję"
 }

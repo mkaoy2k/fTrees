@@ -201,12 +201,7 @@ def any_member_label(texts=None):
     return _text(texts, "any_member", "Any member")
 
 
-def known_relation_types(relation_map=None):
-    """Canonical relation strings already used in code and the database.
-
-    Values come first (what case forms and relation updates store), then
-    any keys that differ, so older rows written as ``child ai`` still match.
-    """
+def _relation_map(relation_map=None):
     mapping = relation_map
     if mapping is None:
         try:
@@ -214,18 +209,45 @@ def known_relation_types(relation_map=None):
             mapping = Relation_Type
         except Exception:
             mapping = {}
+    return mapping if isinstance(mapping, dict) else {}
+
+
+def known_relation_types(relation_map=None):
+    """Canonical relation strings already used in code and the database.
+
+    Values come first (what case forms and relation updates store), then
+    any keys that differ, so older rows written as ``child ai`` still match.
+    """
+    mapping = _relation_map(relation_map)
     ordered = []
     seen = set()
     items = []
-    if isinstance(mapping, dict):
-        items.extend(mapping.values())
-        items.extend(mapping.keys())
+    items.extend(mapping.values())
+    items.extend(mapping.keys())
     for item in items:
         text = str(item or "").strip()
         if text and text not in seen:
             seen.add(text)
             ordered.append(text)
     return ordered
+
+
+def canonical_relation_types(relation_map=None):
+    """Stored relation values written by current add and update forms."""
+    mapping = _relation_map(relation_map)
+    ordered = []
+    seen = set()
+    for item in mapping.values():
+        text = str(item or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            ordered.append(text)
+    return ordered
+
+
+def _choice_label_marker(value, texts=None):
+    label = relation_display_label(value, texts)
+    return label.casefold() if label else str(value or "")
 
 
 def relation_type_choices(
@@ -235,25 +257,121 @@ def relation_type_choices(
     include_other=True,
     relation_map=None,
     current=None,
+    canonical_only=False,
 ):
-    """Selectbox labels for a relation-type dropdown.
+    """Selectbox values for a relation-type dropdown.
 
-    ``include_all`` prepends a blank-search choice. ``include_other``
-    appends Other so a stored free-text value can still be entered.
-    ``current`` is kept in the list when it is not already known.
+    Each localized label is offered once. ``canonical_only`` keeps the
+    stored values that current forms write. Search lists the same unique
+    labels; matching still covers legacy raw keys. ``include_all``
+    prepends a blank-search choice. ``include_other`` appends Other so a
+    stored free-text value can still be entered. ``current`` is kept, and
+    replaces a same-label canonical value so an older stored key is not
+    rewritten just by opening the form.
     """
     choices = []
+    any_label = _text(texts, "any_relation_type", "Any relation type")
+    other = _text(texts, "relation_type_other", "Other")
     if include_all:
-        choices.append(_text(texts, "any_relation_type", "Any relation type"))
-    choices.extend(known_relation_types(relation_map))
+        choices.append(any_label)
+    source = (
+        canonical_relation_types(relation_map)
+        if canonical_only
+        else known_relation_types(relation_map)
+    )
+    seen_labels = set()
+    for item in source:
+        marker = _choice_label_marker(item, texts)
+        if marker in seen_labels:
+            continue
+        seen_labels.add(marker)
+        choices.append(item)
     current_text = str(current or "").strip()
     if current_text and current_text not in choices:
-        choices.append(current_text)
+        current_marker = _choice_label_marker(current_text, texts)
+        replaced = False
+        for index, choice in enumerate(choices):
+            if choice in {any_label, other}:
+                continue
+            if _choice_label_marker(choice, texts) == current_marker:
+                choices[index] = current_text
+                replaced = True
+                break
+        if not replaced:
+            choices.append(current_text)
     if include_other:
-        other = _text(texts, "relation_type_other", "Other")
         if other not in choices:
             choices.append(other)
     return choices
+
+
+def relation_search_values(value, relation_map=None):
+    """Stored strings that share one relation label, canonical first.
+
+    Search can show a single label and still match rows written with
+    either the canonical value or a legacy raw key.
+    """
+    raw = "" if value is None else str(value).strip()
+    if not raw:
+        return []
+    mapping = _relation_map(relation_map)
+    label_key = _RELATION_LABEL_KEYS.get(raw) or _RELATION_LABEL_KEYS.get(raw.lower())
+    aliases = []
+    seen = set()
+
+    def _add(item):
+        text = str(item or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            aliases.append(text)
+
+    if label_key:
+        for stored, key in mapping.items():
+            stored_text = str(stored or "").strip()
+            value_text = str(key or "").strip()
+            stored_label = (
+                _RELATION_LABEL_KEYS.get(value_text)
+                or _RELATION_LABEL_KEYS.get(value_text.lower())
+            )
+            key_label = (
+                _RELATION_LABEL_KEYS.get(stored_text)
+                or _RELATION_LABEL_KEYS.get(stored_text.lower())
+            )
+            if stored_label == label_key or key_label == label_key:
+                _add(value_text)
+                _add(stored_text)
+        for stored, key in _RELATION_LABEL_KEYS.items():
+            if key == label_key:
+                _add(stored)
+    _add(raw)
+    if raw in aliases:
+        aliases.remove(raw)
+        aliases.insert(0, raw)
+    return aliases
+
+
+def search_relations_by_type(relation_type, fetch, relation_map=None):
+    """Fetch relation rows for a type, including legacy stored aliases."""
+    rows = []
+    seen = set()
+    loader = fetch if callable(fetch) else None
+    if loader is None:
+        return rows
+    for alias in relation_search_values(relation_type, relation_map):
+        try:
+            found = loader(alias) or []
+        except Exception:
+            found = []
+        for row in found:
+            if not isinstance(row, dict):
+                continue
+            row_id = row.get("id")
+            marker = row_id if row_id is not None else id(row)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            rows.append(row)
+    return rows
 
 
 def resolve_relation_type(choice, other_text="", texts=None, *, include_all=False):
@@ -302,6 +420,194 @@ def relation_display_label(value, texts=None):
     if not key:
         return raw
     return _text(texts, key, raw)
+
+
+def relation_choice_label(value, texts=None):
+    """Dropdown label for a relation choice, including the free-text Other row."""
+    raw = "" if value is None else str(value)
+    other = _text(texts, "relation_type_other", "Other")
+    if raw == other:
+        return _text(texts, "relation_type_other_value", "Other relation type")
+    return relation_display_label(raw, texts)
+
+
+_MISSING_MARKERS = {"", "none", "nat", "nan", "<na>", "null"}
+
+# Member-table and CSV columns whose on-screen headers can be localized
+# without renaming the stored field or the file column.
+_COLUMN_LABEL_PARTS = {
+    "id": ("id",),
+    "name": ("name",),
+    "family_id": ("family", "id"),
+    "alias": ("alias",),
+    "email": ("email",),
+    "url": ("url",),
+    "born": ("born",),
+    "born_date_precision": ("born", "date_precision"),
+    "death_date": ("died",),
+    "is_deceased": ("deceased",),
+    "death_date_precision": ("died", "date_precision"),
+    "sex": ("sex",),
+    "gen_order": ("gen_order",),
+    "dad_id": ("dad", "id"),
+    "mom_id": ("mom", "id"),
+    "created_at": ("created_at",),
+    "updated_at": ("updated_at",),
+    "background": ("background",),
+    "member_id": ("member", "id"),
+    "partner_id": ("partner", "id"),
+    "relation": ("relation_type",),
+    "original_family_id": ("original", "family", "id"),
+    "original_name": ("original", "name"),
+    "join_date": ("start_date",),
+    "join_date_precision": ("start_date", "date_precision"),
+    "end_date": ("end_date",),
+    "end_date_precision": ("end_date", "date_precision"),
+    "dad_name": ("dad", "name"),
+    "mom_name": ("mom", "name"),
+    # Birthday export and personal-edition / mirrors CSV headers.
+    "gender": ("sex",),
+    "birthday": ("birthday",),
+    "dad": ("dad",),
+    "mom": ("mom",),
+    "died": ("died",),
+    "aka": ("alias",),
+    "order": ("gen_order",),
+    "spouse": ("spouse",),
+    "married": ("marriage",),
+    "married_date_precision": ("marriage", "date_precision"),
+    "href": ("url",),
+    "status": ("status",),
+    # Users-table CSV export headers.
+    "is_active": ("active",),
+    "l10n": ("language",),
+    "is_admin": ("admin",),
+}
+
+# Case-insensitive lookup; stored column names stay unchanged.
+_COLUMN_LABEL_LOOKUP = {
+    key.casefold(): parts for key, parts in _COLUMN_LABEL_PARTS.items()
+}
+
+
+def is_missing_display_value(value):
+    """True when a table cell has no stored value to show."""
+    if value is None:
+        return True
+    try:
+        if value != value:  # NaN
+            return True
+    except Exception:
+        pass
+    text = str(value).strip()
+    return text.casefold() in _MISSING_MARKERS
+
+
+def shown_missing_value(value, texts=None, *, blank=False):
+    """Localized placeholder for a missing cell, or the original value."""
+    if not is_missing_display_value(value):
+        return value
+    if blank:
+        return ""
+    return _text(texts, "not_provided", "Not provided")
+
+
+def _precision_display_label(value, texts=None):
+    """Localized date-precision label for a stored precision code."""
+    if is_missing_display_value(value):
+        return _text(texts, "not_provided", "Not provided")
+    code = str(value).strip()
+    return _text(texts, f"precision_{code}", code)
+
+
+def sex_display_label(value, texts=None):
+    """Localized gender label for a stored M/F/O code."""
+    if is_missing_display_value(value):
+        return _text(texts, "not_provided", "Not provided")
+    raw = str(value).strip().upper()
+    key = {"M": "sex_male", "F": "sex_female", "O": "sex_other"}.get(raw)
+    if not key:
+        return value
+    fallback = {"M": "Male", "F": "Female", "O": "Other"}[raw]
+    return _text(texts, key, fallback)
+
+
+def column_display_label(column, texts=None):
+    """On-screen header for a stored column name. Unknown names stay raw."""
+    name = "" if column is None else str(column)
+    parts = _COLUMN_LABEL_LOOKUP.get(name.strip().casefold())
+    if not parts:
+        return name
+    labels = []
+    fallbacks = {
+        "id": "ID",
+        "name": "Name",
+        "family": "Family",
+        "alias": "Alias",
+        "email": "Email",
+        "url": "Website",
+        "born": "Birth Date",
+        "date_precision": "precision",
+        "died": "Death Date",
+        "deceased": "Deceased",
+        "sex": "Gender",
+        "birthday": "Birthday",
+        "gen_order": "Generation",
+        "dad": "Father",
+        "mom": "Mother",
+        "created_at": "Created At",
+        "updated_at": "Updated At",
+        "background": "Background",
+        "member": "Member",
+        "partner": "Partner",
+        "relation_type": "Relation Type",
+        "original": "Original",
+        "start_date": "Start Date",
+        "end_date": "End Date",
+        "spouse": "Spouse",
+        "marriage": "Marriage",
+        "status": "Status",
+        "active": "Active",
+        "language": "Language",
+        "admin": "Admin",
+    }
+    for key in parts:
+        labels.append(_text(texts, key, fallbacks.get(key, key)))
+    return " ".join(labels)
+
+
+def display_column_config(columns, texts=None):
+    """``column_config`` labels keyed by the original column names."""
+    config = {}
+    for column in list(columns) if columns is not None else []:
+        name = str(column)
+        config[name] = column_display_label(name, texts)
+    return config
+
+
+def member_search_display_frame(frame, texts=None):
+    """Copy of member-search rows with localized missing values and gender."""
+    display = frame.copy()
+    missing = _text(texts, "not_provided", "Not provided")
+    for column in display.columns:
+        if column == "sex":
+            display[column] = display[column].map(
+                lambda value: sex_display_label(value, texts)
+            )
+            continue
+        if column in {"born_date_precision", "death_date_precision"}:
+            display[column] = display[column].map(
+                lambda value: _precision_display_label(value, texts)
+            )
+            continue
+        display[column] = display[column].map(
+            lambda value: shown_missing_value(value, texts)
+        )
+    if "url" in display.columns:
+        display["url"] = display["url"].map(
+            lambda value: "" if value == missing else value
+        )
+    return display
 
 
 def member_search_heading(texts=None, family=None):

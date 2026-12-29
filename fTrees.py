@@ -755,7 +755,11 @@ def search_members_page() -> None:
         with row3_col3:
             sex = st.selectbox(
                 UI_TEXTS['sex'],
-                ["", UI_TEXTS['sex_male'], UI_TEXTS['sex_female'], UI_TEXTS['sex_other']]
+                ["", UI_TEXTS['sex_male'], UI_TEXTS['sex_female'], UI_TEXTS['sex_other']],
+                format_func=lambda value: (
+                    UI_TEXTS.get("all", "All") if value == "" else value
+                ),
+                placeholder=UI_TEXTS.get("choose_an_option", "Choose an option"),
             )
 
         submitted = st.form_submit_button(f"{UI_TEXTS['search']}", type="primary")
@@ -808,26 +812,15 @@ def search_members_page() -> None:
                 df[col] = df[col].astype(str)
         if "url" in df.columns:
             df["url"] = df["url"].map(display_url)
+        display_df = family_picker.member_search_display_frame(df[all_fields], UI_TEXTS)
+        column_config = family_picker.display_column_config(all_fields, UI_TEXTS)
+        if "url" in column_config:
+            column_config["url"] = st.column_config.LinkColumn(
+                family_picker.column_display_label("url", UI_TEXTS)
+            )
         st.dataframe(
-            df[all_fields],
-            column_config={
-                'id': 'ID',
-                'name': 'Name',
-                'family_id': 'Family ID',
-                'alias': 'Alias',
-                'email': 'Email',
-                'url': st.column_config.LinkColumn("Website"),
-                'born': 'Birth Date',
-                'death_date': 'Death Date',
-                'is_deceased': 'Deceased',
-                'death_date_precision': 'Death precision',
-                'sex': 'Gender',
-                'gen_order': 'Generation',
-                'dad_id': 'Father ID',
-                'mom_id': 'Mother ID',
-                'created_at': 'Created At',
-                'updated_at': 'Updated At'
-            },
+            display_df,
+            column_config=column_config,
             hide_index=True,
             width="stretch",
             column_order=all_fields

@@ -65,6 +65,35 @@ class RelationTypeHelperTests(unittest.TestCase):
         self.assertIn("parent", choices)
         self.assertEqual(choices[-1], "其他")
 
+    def test_dropdown_labels_are_unique_and_add_uses_canonical_values(self):
+        texts = json.loads((ROOT / "L10N_TW.json").read_text(encoding="utf-8"))
+        search = family_picker.relation_type_choices(
+            texts,
+            include_all=True,
+            include_other=True,
+            relation_map=Relation_Type,
+        )
+        add = family_picker.relation_type_choices(
+            texts,
+            include_other=True,
+            relation_map=Relation_Type,
+            canonical_only=True,
+        )
+        search_labels = [
+            family_picker.relation_choice_label(value, texts)
+            for value in search
+        ]
+        self.assertEqual(len(search_labels), len(set(search_labels)))
+        self.assertEqual(search_labels.count("其他"), 1)
+        self.assertNotIn("child ai", search)
+        self.assertIn("child adopted within the family", search)
+        self.assertNotIn("child ai", add)
+        self.assertIn("child adopted within the family", add)
+        self.assertEqual(
+            family_picker.relation_search_values("child adopted within the family"),
+            ["child adopted within the family", "child ai"],
+        )
+
     def test_resolve_any_other_and_known_values(self):
         texts = {"any_relation_type": "Any relation type", "relation_type_other": "Other"}
         self.assertEqual(

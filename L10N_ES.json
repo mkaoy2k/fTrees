@@ -271,6 +271,7 @@
     "sex_other": "Otro",
     "sidebar": "Barra lateral",
     "spouse": "Cónyuge",
+    "status": "Estado",
     "step_child": "Hijastro",
     "step_parent": "Padrastro/Madrastra",
     "structure": "Estructura",
@@ -399,5 +400,12 @@
     "relation_label_spouse_divorced": "Cónyuge (divorciado)",
     "relation_label_spouse_dp": "Cónyuge (pareja de hecho)",
     "relation_label_spouse_separated": "Cónyuge (separado)",
-    "relation_label_other": "Otro"
+    "relation_label_other": "Otro",
+    "graph_center_member": "Miembro central",
+    "graph_family_member": "Miembro de la familia",
+    "graph_relation": "Relación",
+    "relation_id": "ID de relación",
+    "relation_since": "Desde",
+    "relation_ended": "Finalizado",
+    "choose_an_option": "Elija una opción"
 }

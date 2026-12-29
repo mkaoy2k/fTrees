@@ -259,6 +259,7 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
     center = relationship_data.get('center', {})
     family_members = relationship_data.get('family_members', [])
     center_level = generation_level(center, 0)
+    texts = globals().get("UI_TEXTS") or {}
     
     # Add center node
     center_id = str(center.get('id', 'unknown'))
@@ -268,7 +269,7 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
     graph.add_node(
         center_id,
         label=center_label,
-        title=center_popup(center_name),
+        title=center_popup(center_name, texts),
         level=center_level,
         color={
             'background': '#ffffe0',  # Light yellow for center
@@ -287,7 +288,7 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
         relation_type = family_member['relation']
         display_relation = family_picker.relation_display_label(
             relation_type,
-            globals().get("UI_TEXTS") or {},
+            texts,
         )
         
         # Create family member node
@@ -296,7 +297,7 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
         graph.add_node(
             family_member_id,
             label=family_member_label,
-            title=related_popup(family_member_name, display_relation),
+            title=related_popup(family_member_name, display_relation, texts),
             level=generation_level(family_member, fallback),
             color={
                 'background': '#f0f8ff',  # Light blue background
@@ -312,7 +313,7 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
             center_id,
             family_member_id,
             label=display_relation,
-            title=relation_popup(display_relation),
+            title=relation_popup(display_relation, texts),
             color='#a9a9a9'
         )
     
@@ -432,15 +433,24 @@ def main():
                         # Alternate between columns for better use of space
                         with cols[i % 2]:
                             with st.expander(f"{partner['name']} (ID: {partner['id']})"):
-                                st.markdown(f"**Relation ID:** {partner.get('relation_id', 'N/A')}")
+                                relation_id = partner.get("relation_id")
+                                if family_picker.is_missing_display_value(relation_id):
+                                    relation_id = UI_TEXTS.get("not_provided", "Not provided")
+                                st.markdown(
+                                    f"**{UI_TEXTS.get('relation_id', 'Relation ID')}:** {relation_id}"
+                                )
                                 st.markdown(
                                     f"**{UI_TEXTS['relation']}:** "
                                     f"{family_picker.relation_display_label(partner['relation'], UI_TEXTS)}"
                                 )
                                 if partner.get('join_date'):
-                                    st.markdown(f"**Since:** {partner['join_date']}")
+                                    st.markdown(
+                                        f"**{UI_TEXTS.get('relation_since', 'Since')}:** {partner['join_date']}"
+                                    )
                                 if partner.get('end_date'):
-                                    st.markdown(f"**Ended:** {partner['end_date']}")
+                                    st.markdown(
+                                        f"**{UI_TEXTS.get('relation_ended', 'Ended')}:** {partner['end_date']}"
+                                    )
                             st.markdown("---")
 
 # Streamlit runs this file as __main__. Importing it for tests does not draw the page.

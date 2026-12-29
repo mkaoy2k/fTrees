@@ -270,6 +270,7 @@
     "sex_other": "Kita",
     "sidebar": "Šoninis meniu",
     "spouse": "Sutuoktinis",
+    "status": "Būsena",
     "step_child": "Įbūdinis vaikas",
     "step_parent": "Įtėvis/Įmotė",
     "structure": "Struktūra",
@@ -398,5 +399,12 @@
     "relation_label_spouse_divorced": "Sutuoktinis (išsituokęs)",
     "relation_label_spouse_dp": "Sutuoktinis (partnerystė)",
     "relation_label_spouse_separated": "Sutuoktinis (gyvena atskirai)",
-    "relation_label_other": "Kita"
+    "relation_label_other": "Kita",
+    "graph_center_member": "Centrinis narys",
+    "graph_family_member": "Šeimos narys",
+    "graph_relation": "Ryšys",
+    "relation_id": "Ryšio ID",
+    "relation_since": "Nuo",
+    "relation_ended": "Baigėsi",
+    "choose_an_option": "Pasirinkite parinktį"
 }
