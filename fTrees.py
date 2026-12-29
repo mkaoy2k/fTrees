@@ -20,6 +20,7 @@ Family Tree Platform - 管理介面模組
 - 新增 logging for user login and logout
 """
 from dotenv import load_dotenv
+import inspect
 import logging
 import os
 import streamlit as st
@@ -141,6 +142,139 @@ def _ui_text(key, fallback):
     return fallback
 
 
+# White on Streamlit's #FF4B4B primary is about 3.3:1. This fill keeps white
+# labels at 5.6:1. It is scoped to signed-out primary buttons so the dark
+# theme's primary-colored text and links stay on #FF4B4B (about 5.7:1 on
+# #0E1117). Changing theme.primaryColor to #c62828 would drop that pair to
+# about 3.4:1 and would restyle the whole app, including the light-mode
+# override in context_utils.py.
+_SIGNED_OUT_PRIMARY = "#c62828"
+_SIGNED_OUT_PRIMARY_HOVER = "#b71c1c"
+_SIGNED_OUT_BUTTON_CSS = f"""
+<style>
+button[data-testid="stBaseButton-primary"],
+button[data-testid="stBaseButton-primaryFormSubmit"],
+button[kind="primary"],
+button[kind="primaryFormSubmit"] {{
+    background-color: {_SIGNED_OUT_PRIMARY} !important;
+    border-color: {_SIGNED_OUT_PRIMARY} !important;
+    color: #ffffff !important;
+}}
+button[data-testid="stBaseButton-primary"]:hover,
+button[data-testid="stBaseButton-primaryFormSubmit"]:hover,
+button[kind="primary"]:hover,
+button[kind="primaryFormSubmit"]:hover,
+button[data-testid="stBaseButton-primary"]:focus,
+button[data-testid="stBaseButton-primaryFormSubmit"]:focus,
+button[kind="primary"]:focus,
+button[kind="primaryFormSubmit"]:focus,
+button[data-testid="stBaseButton-primary"]:active,
+button[data-testid="stBaseButton-primaryFormSubmit"]:active,
+button[kind="primary"]:active,
+button[kind="primaryFormSubmit"]:active {{
+    background-color: {_SIGNED_OUT_PRIMARY_HOVER} !important;
+    border-color: {_SIGNED_OUT_PRIMARY_HOVER} !important;
+    color: #ffffff !important;
+}}
+</style>
+"""
+
+
+_TEXT_INPUT_PARAMS = None
+
+
+def _text_input_params():
+    """Parameter names of the installed ``st.text_input``.
+
+    Cached from the real Streamlit function so a test double with
+    ``**kwargs`` does not hide ``autocomplete`` or ``type="email"``.
+    """
+    global _TEXT_INPUT_PARAMS
+    if _TEXT_INPUT_PARAMS is not None:
+        return _TEXT_INPUT_PARAMS
+    try:
+        params = inspect.signature(st.text_input).parameters
+    except (TypeError, ValueError):
+        return {}
+    if "type" in params:
+        _TEXT_INPUT_PARAMS = params
+    return params
+
+
+_text_input_params()
+
+
+def _streamlit_supports_email_input():
+    """True when this Streamlit accepts ``st.text_input(..., type="email")``.
+
+    The pinned runtime is 1.66.1, which does. ``pyproject.toml`` still allows
+    1.54, whose ``type`` is only ``default`` or ``password``.
+    """
+    type_param = _text_input_params().get("type")
+    if type_param is None:
+        return False
+    annotation = type_param.annotation
+    if "email" in str(annotation):
+        return True
+    args = getattr(annotation, "__args__", ())
+    return "email" in args
+
+
+def _login_email_input(label):
+    """Login identifier field: email semantics when Streamlit can render them.
+
+    ``users.email`` is an exact TEXT match. ``auth_utils.create_user`` and the
+    login lookup do not require an email format, and User Management can store
+    a non-email identifier. Streamlit 1.66.1's ``type="email"`` adds a default
+    regex that would refuse those values, so validation is turned off.
+    """
+    kwargs = {"key": "login_email"}
+    params = _text_input_params()
+    if "autocomplete" in params:
+        kwargs["autocomplete"] = "username"
+    if _streamlit_supports_email_input():
+        kwargs["type"] = "email"
+        # Keep today's layout: 1.66.1 would otherwise add a mail icon and a
+        # you@example.com placeholder.
+        if "icon" in params:
+            kwargs["icon"] = ""
+        if "placeholder" in params:
+            kwargs["placeholder"] = ""
+        if "validate" in params:
+            kwargs["validate"] = ""
+    return st.text_input(label, **kwargs)
+
+
+def _login_password_input(label):
+    """Password field with current-password autofill when Streamlit supports it."""
+    kwargs = {"type": "password", "key": "login_password"}
+    if "autocomplete" in _text_input_params():
+        kwargs["autocomplete"] = "current-password"
+    return st.text_input(label, **kwargs)
+
+
+def _apply_signed_out_auth_chrome():
+    """Contrast for signed-out primary buttons.
+
+    Style-only HTML goes to Streamlit's event container, so the login
+    layout does not pick up a blank markdown gap.
+    """
+    html = getattr(st, "html", None)
+    if callable(html):
+        html(_SIGNED_OUT_BUTTON_CSS)
+        return
+    st.markdown(_SIGNED_OUT_BUTTON_CSS, unsafe_allow_html=True)
+
+
+def _login_heading():
+    """App name for the login h1. An empty APP_NAME used to paint a blank title."""
+    brand = str(os.getenv("APP_NAME", "") or "").strip() or "FamilyTrees"
+    release = str(os.getenv("RELEASE", "") or "").strip()
+    if release:
+        return f"{brand} {release}"
+    return brand
+
+
 def _query_reset_token():
     """Raw reset token from the page URL, if the link still carries one."""
     token_param = st.query_params.get("token")
@@ -176,7 +310,8 @@ def _abandon_reset_page():
 
 def show_reset_password_page():
     """Display the password reset page"""
-    st.header("Reset Password")
+    _apply_signed_out_auth_chrome()
+    st.title("Reset Password")
     
     # Initialize reset state if not exists
     if 'reset_token' not in st.session_state:
@@ -256,7 +391,6 @@ def show_reset_password_page():
                     return
             
             # Show the reset password form with the email
-            st.write("### Reset Your Password")
             st.write(f"Please enter a new password for: **{email}**")
             
             with st.form("reset_password_form"):
@@ -457,8 +591,10 @@ def show_login_page():
         show_reset_password_page()
         return  # Important: Don't show login form if showing reset password
     
-    # Set page title and header
-    st.header(f"{os.getenv('APP_NAME', '')} {os.getenv('RELEASE', '')}")
+    # One h1 on the signed-out login screen. Layout stays the app name, then
+    # the centered Admin Login block.
+    _apply_signed_out_auth_chrome()
+    st.title(_login_heading())
     
     # Center the login form
     col1, col2, col3 = st.columns([1, 2, 1])
@@ -466,26 +602,33 @@ def show_login_page():
     with col2:
         with st.container():
             st.markdown(f"<h2 style='text-align: center;'>{UI_TEXTS['admin']} {UI_TEXTS['login']}</h2>", unsafe_allow_html=True)
-            
-            # Login form
-            email = st.text_input(f"{UI_TEXTS['email']}", key="login_email")
-            password = st.text_input(f"{UI_TEXTS['password']}", type="password", key="login_password")
-                
-            # Login and Forgot Password buttons
-            col1, col2  = st.columns([2,1])
-            with col1:
-                login_clicked = st.button(f"{UI_TEXTS['login']}", type="primary")
-            with col2:
-                forgot_clicked = st.button(f"{UI_TEXTS['forgot']} {UI_TEXTS['password']}?",
-                                           type="secondary",
-                                           icon="🔑")
-            
-            # Handle Forgot Password button click
+
+            # Email, password, Login, and Forgot Password share one form so
+            # Enter submits Login, the first submit button. Forgot Password
+            # still works with empty fields. Data-editing forms keep
+            # enter_to_submit=False; this login form does not.
+            with st.form("login_form", border=False, enter_to_submit=True):
+                email = _login_email_input(f"{UI_TEXTS['email']}")
+                password = _login_password_input(f"{UI_TEXTS['password']}")
+                col1, col2 = st.columns([2, 1])
+                with col1:
+                    # First submit button: Enter logs in and does not open reset.
+                    login_clicked = st.form_submit_button(
+                        f"{UI_TEXTS['login']}", type="primary"
+                    )
+                with col2:
+                    forgot_clicked = st.form_submit_button(
+                        f"{UI_TEXTS['forgot']} {UI_TEXTS['password']}?",
+                        type="secondary",
+                        icon="🔑",
+                    )
+
+            # Forgot Password does not need filled fields. Check it before login.
             if forgot_clicked:
                 st.session_state.show_forgot_password = True
                 st.rerun()
             
-            # Handle login. One click is one attempt, after all three roles fail.
+            # Handle login. One submit is one attempt, after all three roles fail.
             if login_clicked:
                 if not email or not password:
                     st.error(f"{fu.get_function_name()} {UI_TEXTS['field']} {UI_TEXTS['required']}")

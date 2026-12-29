@@ -158,12 +158,16 @@ class PortalCallerLoggingTests(unittest.TestCase):
         self.stack.enter_context(patch.object(st, "query_params", {}))
         self.stack.enter_context(patch.object(st, "empty", lambda *a, **k: None))
         self.stack.enter_context(patch.object(st, "header", lambda *a, **k: None))
+        self.stack.enter_context(patch.object(st, "title", lambda *a, **k: None))
         self.stack.enter_context(patch.object(st, "markdown", lambda *a, **k: None))
+        self.stack.enter_context(patch.object(st, "html", lambda *a, **k: None))
         self.stack.enter_context(patch.object(st, "error", lambda *a, **k: None))
         self.stack.enter_context(patch.object(st, "container", lambda *a, **k: _CM()))
         self.stack.enter_context(patch.object(st, "columns", self._columns))
+        self.stack.enter_context(patch.object(st, "form", lambda *a, **k: _CM()))
         self.stack.enter_context(patch.object(st, "text_input", self._text_input))
         self.stack.enter_context(patch.object(st, "button", self._button))
+        self.stack.enter_context(patch.object(st, "form_submit_button", self._form_submit))
         self.stack.enter_context(patch.object(st, "rerun", self._rerun))
         self.stack.enter_context(patch.object(ft.nav, "hide_default_navigation", lambda: None))
         self.stack.enter_context(patch.object(ft.au, "login_allowed", lambda email: True))
@@ -191,6 +195,11 @@ class PortalCallerLoggingTests(unittest.TestCase):
         if key == "nav_logout" or label == "Logout" or str(label).endswith("Logout"):
             return self.login_clicked
         if kwargs.get("type") == "primary" and key != "nav_logout":
+            return self.login_clicked
+        return self.forgot_clicked
+
+    def _form_submit(self, label, **kwargs):
+        if kwargs.get("type") == "primary":
             return self.login_clicked
         return self.forgot_clicked
 
