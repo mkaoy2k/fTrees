@@ -213,6 +213,37 @@ class BirthdayArticleContentTests(unittest.TestCase):
         self.assertNotIn("1990", snippet)
         self.assertNotIn("id 17", snippet)
 
+    def test_one_person_plain_text_omits_css_in_every_language(self):
+        one = [{"id": 21, "name": "Mei Chen", "born": "1990-05-03", "email": ""}]
+        for lang in birthday_news.JOURNAL_LANGUAGES:
+            with self.subTest(lang=lang):
+                content = birthday_news.article_content(lang, 5, 2026, one)
+                snippet = seo.plain_text(content)
+                self.assertNotIn(".owon-bday-card", snippet)
+                self.assertNotIn("font-family", snippet)
+                self.assertNotIn("{", snippet)
+                self.assertNotIn("}", snippet)
+                self.assertIn("Mei Chen", snippet)
+                article = next(
+                    row for row in birthday_news.build_articles(5, 2026, one) if row["l10n"] == lang
+                )
+                self.assertEqual(article["author"], birthday_news._COPY[lang]["author"])
+                self.assertNotEqual(article["author"], "")
+                if lang != "US":
+                    self.assertNotEqual(article["author"], "Family Team")
+
+    def test_chinese_card_copy_is_natural(self):
+        traditional = birthday_news.article_content("繁中", 5, 2026, self.MEMBERS)
+        simplified = birthday_news.article_content("简中", 5, 2026, self.MEMBERS)
+        self.assertIn("祝你有個愉快的生日！", traditional)
+        self.assertIn("願這個特別的日子充滿喜樂與幸福！", traditional)
+        self.assertIn("祝福您", traditional)
+        self.assertIn("家族團隊 敬上", traditional)
+        self.assertNotIn("美好的生日慶祝", traditional)
+        self.assertIn("祝你有个愉快的生日！", simplified)
+        self.assertIn("愿这个特别的日子充满喜乐与幸福！", simplified)
+        self.assertIn("家族团队 敬上", simplified)
+
     def test_new_ui_strings_exist_in_every_catalog(self):
         us = json.loads((ROOT / "L10N_US.json").read_text(encoding="utf-8"))
         self.assertIn("News", us["birthday_publish_confirm"])

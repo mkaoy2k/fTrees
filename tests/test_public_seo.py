@@ -36,6 +36,21 @@ class _Request:
 
 
 class SeoPureTests(unittest.TestCase):
+    def test_plain_text_drops_style_and_script_blocks(self):
+        html = (
+            "<p>Mei Chen — 5月3日</p>"
+            "<style>.owon-bday-card { font-family: Arial; color: #333; }</style>"
+            "<script>alert('x')</script>"
+            "<p>生日快樂！</p>"
+        )
+        snippet = seo.plain_text(html)
+        self.assertIn("Mei Chen", snippet)
+        self.assertIn("生日快樂", snippet)
+        self.assertNotIn(".owon-bday-card", snippet)
+        self.assertNotIn("font-family", snippet)
+        self.assertNotIn("alert", snippet)
+        self.assertNotIn("{", snippet)
+
     def test_journal_url_prefers_ops_svr_then_ops_url(self):
         with patch.dict(os.environ, {"OPS_SVR": "https://journal.test/", "OPS_URL": "https://other.example"}, clear=False):
             self.assertEqual(journal_public_url(), "https://journal.test")

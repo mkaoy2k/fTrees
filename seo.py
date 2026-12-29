@@ -77,6 +77,16 @@ _SRC = re.compile(r"""\bsrc\s*=\s*(['"])(.*?)\1""", re.IGNORECASE)
 _LOADING = re.compile(r"""\bloading\s*=\s*(['"]).*?\1""", re.IGNORECASE)
 _TAGS = re.compile(r"<[^>]+>")
 _SPACE = re.compile(r"\s+")
+# Drop the whole block, including CSS or script text. Tag stripping alone
+# would leave ``.class { ... }`` in a meta description or article summary.
+_STYLE_OR_SCRIPT = re.compile(
+    r"<(style|script)\b[^>]*>.*?</\1\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_STYLE_OR_SCRIPT_OPEN = re.compile(
+    r"<(style|script)\b[^>]*>.*",
+    re.IGNORECASE | re.DOTALL,
+)
 _PROTO_HTTPS = re.compile(r"(?i)(?:^|[;,])\s*proto\s*=\s*https\b")
 _PROTO_HTTP = re.compile(r"(?i)(?:^|[;,])\s*proto\s*=\s*http\b")
 _LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -328,8 +338,17 @@ def _catalog(loc, key, fallback):
 
 
 def plain_text(value, limit=160):
-    """Visible text for a meta description, shortened to one snippet."""
-    text = _TAGS.sub(" ", "" if value is None else str(value))
+    """Visible text for a meta description, shortened to one snippet.
+
+    ``<style>`` and ``<script>`` blocks are removed with their contents
+    before tags are stripped, so CSS never appears in the excerpt.
+    Article list summaries and newsletter-related excerpts that call this
+    helper get the same treatment.
+    """
+    text = "" if value is None else str(value)
+    text = _STYLE_OR_SCRIPT.sub(" ", text)
+    text = _STYLE_OR_SCRIPT_OPEN.sub(" ", text)
+    text = _TAGS.sub(" ", text)
     text = html.unescape(text)
     text = _SPACE.sub(" ", text).strip()
     if len(text) <= limit:
