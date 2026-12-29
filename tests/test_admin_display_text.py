@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import birthday_helpers
 import family_picker
 import graph_text
 from db_connection import Relation_Type
@@ -37,6 +38,7 @@ NEW_KEYS = (
     "relation_since",
     "relation_ended",
     "choose_an_option",
+    "status",
 )
 
 
@@ -207,7 +209,9 @@ class DisplayMappingTests(unittest.TestCase):
         us = json.loads((ROOT / "L10N_US.json").read_text(encoding="utf-8"))
         self.assertEqual(tw["graph_center_member"], "中心成員")
         self.assertEqual(tw["choose_an_option"], "請選擇")
+        self.assertEqual(tw["status"], "狀態")
         self.assertEqual(us["relation_id"], "Relation ID")
+        self.assertEqual(us["status"], "Status")
         for name in CATALOGS:
             data = json.loads((ROOT / name).read_text(encoding="utf-8"))
             missing = [key for key in NEW_KEYS if key not in data]
@@ -243,6 +247,115 @@ class CsvSaveRoundTripTests(unittest.TestCase):
             self.assertEqual(saved, "id,name,family_id,sex,custom_col")
             self.assertNotIn("姓名", saved)
             self.assertNotIn("家族", saved)
+
+    def test_birthday_export_headers_display_in_traditional_chinese(self):
+        tw = json.loads((ROOT / "L10N_TW.json").read_text(encoding="utf-8"))
+        columns = ["ID", "Name", "Gender", "Birthday", "Email"]
+        labels = family_picker.display_column_config(columns, tw)
+        self.assertEqual(list(labels), columns)
+        self.assertEqual(labels["ID"], "編號")
+        self.assertEqual(labels["Name"], "姓名")
+        self.assertEqual(labels["Gender"], "性別")
+        self.assertEqual(labels["Birthday"], "生日")
+        self.assertEqual(labels["Email"], "電子郵件")
+        self.assertEqual(labels["Gender"], tw["sex"])
+        self.assertEqual(labels["Birthday"], tw["birthday"])
+        self.assertEqual(
+            family_picker.column_display_label(" gender ", tw),
+            "性別",
+        )
+        self.assertEqual(
+            family_picker.column_display_label("BIRTHDAY", tw),
+            "生日",
+        )
+        self.assertEqual(
+            family_picker.column_display_label("custom_col", tw),
+            "custom_col",
+        )
+        personal = family_picker.display_column_config(
+            [
+                "Name",
+                "Dad",
+                "Mom",
+                "Born",
+                "Died",
+                "Relation",
+                "Sex",
+                "Order",
+                "Aka",
+                "Status",
+                "Spouse",
+                "Married",
+                "Href",
+            ],
+            tw,
+        )
+        self.assertEqual(personal["Dad"], "父親")
+        self.assertEqual(personal["Mom"], "母親")
+        self.assertEqual(personal["Born"], "出生日期")
+        self.assertEqual(personal["Died"], "死亡日期")
+        self.assertEqual(personal["Sex"], "性別")
+        self.assertEqual(personal["Order"], "世代")
+        self.assertEqual(personal["Aka"], "別名")
+        self.assertEqual(personal["Status"], "狀態")
+        self.assertEqual(personal["Spouse"], "配偶")
+        self.assertEqual(personal["Married"], "婚姻")
+        self.assertEqual(personal["Href"], "網址")
+        self.assertEqual(list(personal), [
+            "Name",
+            "Dad",
+            "Mom",
+            "Born",
+            "Died",
+            "Relation",
+            "Sex",
+            "Order",
+            "Aka",
+            "Status",
+            "Spouse",
+            "Married",
+            "Href",
+        ])
+
+    def test_birthday_export_save_round_trip_keeps_header_bytes(self):
+        editor = _load_csv_editor()
+        columns = list(birthday_helpers.INTERNAL_COLUMNS)
+        frame = pd.DataFrame(
+            [
+                {
+                    "ID": 1,
+                    "Name": "Ada Chen",
+                    "Gender": "女",
+                    "Birthday": "1990-01-02",
+                    "Email": "ada@example.com",
+                }
+            ],
+            columns=columns,
+        )
+        original = birthday_helpers.csv_text(frame).encode("utf-8")
+        with tempfile.TemporaryDirectory(prefix="ftpe-birthday-csv-") as tmp:
+            root = Path(tmp)
+            data = root / "data"
+            data.mkdir()
+            path = data / "birthday_list_january_2026.csv"
+            path.write_bytes(original)
+            editor.APP_ROOT = root
+            loaded = editor.load_csv(path)
+            self.assertEqual(list(loaded.columns), columns)
+            labels = family_picker.display_column_config(
+                loaded.columns,
+                json.loads((ROOT / "L10N_TW.json").read_text(encoding="utf-8")),
+            )
+            self.assertEqual(list(labels), columns)
+            self.assertEqual(labels["Gender"], "性別")
+            self.assertEqual(labels["Birthday"], "生日")
+            self.assertTrue(editor.save_csv(path, loaded))
+            saved = path.read_bytes()
+            self.assertEqual(saved.splitlines()[0], original.splitlines()[0])
+            self.assertEqual(saved.splitlines()[0], b"ID,Name,Gender,Birthday,Email")
+            self.assertEqual(saved, original)
+            self.assertNotIn("性別".encode("utf-8"), saved)
+            self.assertNotIn("生日".encode("utf-8"), saved)
 
 
 if __name__ == "__main__":

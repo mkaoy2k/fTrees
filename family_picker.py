@@ -460,9 +460,33 @@ _COLUMN_LABEL_PARTS = {
     "original_family_id": ("original", "family", "id"),
     "original_name": ("original", "name"),
     "join_date": ("start_date",),
+    "join_date_precision": ("start_date", "date_precision"),
     "end_date": ("end_date",),
+    "end_date_precision": ("end_date", "date_precision"),
     "dad_name": ("dad", "name"),
     "mom_name": ("mom", "name"),
+    # Birthday export and personal-edition / mirrors CSV headers.
+    "gender": ("sex",),
+    "birthday": ("birthday",),
+    "dad": ("dad",),
+    "mom": ("mom",),
+    "died": ("died",),
+    "aka": ("alias",),
+    "order": ("gen_order",),
+    "spouse": ("spouse",),
+    "married": ("marriage",),
+    "married_date_precision": ("marriage", "date_precision"),
+    "href": ("url",),
+    "status": ("status",),
+    # Users-table CSV export headers.
+    "is_active": ("active",),
+    "l10n": ("language",),
+    "is_admin": ("admin",),
+}
+
+# Case-insensitive lookup; stored column names stay unchanged.
+_COLUMN_LABEL_LOOKUP = {
+    key.casefold(): parts for key, parts in _COLUMN_LABEL_PARTS.items()
 }
 
 
@@ -511,7 +535,7 @@ def sex_display_label(value, texts=None):
 def column_display_label(column, texts=None):
     """On-screen header for a stored column name. Unknown names stay raw."""
     name = "" if column is None else str(column)
-    parts = _COLUMN_LABEL_PARTS.get(name)
+    parts = _COLUMN_LABEL_LOOKUP.get(name.strip().casefold())
     if not parts:
         return name
     labels = []
@@ -527,6 +551,7 @@ def column_display_label(column, texts=None):
         "died": "Death Date",
         "deceased": "Deceased",
         "sex": "Gender",
+        "birthday": "Birthday",
         "gen_order": "Generation",
         "dad": "Father",
         "mom": "Mother",
@@ -539,6 +564,12 @@ def column_display_label(column, texts=None):
         "original": "Original",
         "start_date": "Start Date",
         "end_date": "End Date",
+        "spouse": "Spouse",
+        "marriage": "Marriage",
+        "status": "Status",
+        "active": "Active",
+        "language": "Language",
+        "admin": "Admin",
     }
     for key in parts:
         labels.append(_text(texts, key, fallbacks.get(key, key)))
