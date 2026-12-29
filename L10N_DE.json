@@ -400,5 +400,12 @@
     "relation_label_spouse_divorced": "Ehepartner (geschieden)",
     "relation_label_spouse_dp": "Ehepartner (Lebenspartnerschaft)",
     "relation_label_spouse_separated": "Ehepartner (getrennt)",
-    "relation_label_other": "Sonstiges"
+    "relation_label_other": "Sonstiges",
+    "graph_center_member": "Zentrales Mitglied",
+    "graph_family_member": "Familienmitglied",
+    "graph_relation": "Beziehung",
+    "relation_id": "Beziehungs-ID",
+    "relation_since": "Seit",
+    "relation_ended": "Beendet",
+    "choose_an_option": "Option wählen"
 }

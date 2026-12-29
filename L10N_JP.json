@@ -399,5 +399,12 @@
     "relation_label_spouse_divorced": "配偶者（離婚）",
     "relation_label_spouse_dp": "配偶者（ドメスティックパートナー）",
     "relation_label_spouse_separated": "配偶者（別居）",
-    "relation_label_other": "その他"
+    "relation_label_other": "その他",
+    "graph_center_member": "中心メンバー",
+    "graph_family_member": "家族メンバー",
+    "graph_relation": "関係",
+    "relation_id": "関係番号",
+    "relation_since": "開始",
+    "relation_ended": "終了",
+    "choose_an_option": "選択してください"
 }

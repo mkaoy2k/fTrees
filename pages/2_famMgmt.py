@@ -176,6 +176,7 @@ def _relation_type_select(
     current=None,
     other_key=None,
     label=None,
+    canonical_only=False,
 ):
     """Dropdown of known relation types, with Other for free text."""
     texts = globals().get("UI_TEXTS") or {}
@@ -184,6 +185,7 @@ def _relation_type_select(
         include_all=include_all,
         include_other=True,
         current=current,
+        canonical_only=canonical_only,
     )
     if label is None:
         label = texts.get("relation_type", "Relation Type")
@@ -560,7 +562,7 @@ def search_relations_page() -> None:
         "relation_type_2",
         include_all=True,
         other_key="relation_type_2_other",
-        label=_ui("relation_type_member_to_partner", "Relation Type that Member relates to Partner"),
+        label=_ui("relation_type", "Relation Type"),
     )
 
     # Search form. Pickers stay outside so Enter in the name box cannot submit.
@@ -606,7 +608,10 @@ def search_relations_page() -> None:
                         relations = dbm.get_relations_by_id(some_id)
                         
                     elif relation_type:
-                        relations = dbm.get_relations_by_relation(relation_type)
+                        relations = family_picker.search_relations_by_type(
+                            relation_type,
+                            dbm.get_relations_by_relation,
+                        )
                         
                     elif join_date_from and join_date_to:
                         relations = dbm.get_relations_by_join_between(join_date_from, join_date_to)
@@ -736,6 +741,7 @@ def add_relation_page() -> None:
         "add_relation_type_2",
         other_key="add_relation_type_other",
         label=f"{UI_TEXTS['relation_type']}*",
+        canonical_only=True,
     )
     
     with st.form("add_relation_form", enter_to_submit=False):

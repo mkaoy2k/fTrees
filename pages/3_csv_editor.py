@@ -22,6 +22,7 @@ import time
 from nav import render_sidebar, require_role
 import editor_paths
 import editor_guard
+import family_picker
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 
@@ -180,12 +181,14 @@ def main():
         st.session_state.editor_key = f"editor_{file_name}_{time.time()}"
 
     current_content = st.session_state.file_content
+    column_config = family_picker.display_column_config(current_content.columns, texts)
 
     edited_df = st.data_editor(
         current_content,
         num_rows="dynamic",
         width="stretch",
-        key=st.session_state.editor_key
+        key=st.session_state.editor_key,
+        column_config=column_config,
     )
 
     if not current_content.equals(edited_df):
@@ -259,31 +262,36 @@ def main():
     st.write(f"{texts.get('number_of_rows', 'Number of rows')}: {len(edited_df)}")
     with st.expander(texts.get("view_formatted_table", "View Formatted Table")):
         if not edited_df.empty:
-            st.dataframe(edited_df, width="stretch")
+            st.dataframe(
+                edited_df,
+                width="stretch",
+                column_config=family_picker.display_column_config(edited_df.columns, texts),
+            )
         else:
             st.info(texts.get("no_data_to_display", "No data to display"))
 
-# Initialize session state
-cu.init_session_state()
-cu.apply_ui_preferences()
+# Streamlit runs this file as __main__. Importing it for tests does not draw the page.
+if __name__ == "__main__":
+    cu.init_session_state()
+    cu.apply_ui_preferences()
 
-# Check authentication
-if not st.session_state.get('authenticated', False):
-    st.switch_page("fTrees.py")
-else:
-    require_role(
-        dbm.User_State['p_admin'],
-        dbm.User_State['f_admin'],
-        dbm.User_State['f_member'],
-    )
-    if 'file_content' not in st.session_state:
-        st.session_state.file_content = pd.DataFrame()
-    if 'current_file' not in st.session_state:
-        st.session_state.current_file = None
-    if 'force_reload' not in st.session_state:
-        st.session_state.force_reload = False
-    if 'reload_file_path' not in st.session_state:
-        st.session_state.reload_file_path = None
-    if 'reload_file' not in st.session_state:
-        st.session_state.reload_file = False
-    main()
+    # Check authentication
+    if not st.session_state.get('authenticated', False):
+        st.switch_page("fTrees.py")
+    else:
+        require_role(
+            dbm.User_State['p_admin'],
+            dbm.User_State['f_admin'],
+            dbm.User_State['f_member'],
+        )
+        if 'file_content' not in st.session_state:
+            st.session_state.file_content = pd.DataFrame()
+        if 'current_file' not in st.session_state:
+            st.session_state.current_file = None
+        if 'force_reload' not in st.session_state:
+            st.session_state.force_reload = False
+        if 'reload_file_path' not in st.session_state:
+            st.session_state.reload_file_path = None
+        if 'reload_file' not in st.session_state:
+            st.session_state.reload_file = False
+        main()

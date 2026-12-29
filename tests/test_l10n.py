@@ -109,6 +109,13 @@ class CatalogTests(unittest.TestCase):
             "show_family_details",
             "relation_member_or_partner_id",
             "original_name_if_different",
+            "graph_center_member",
+            "graph_family_member",
+            "graph_relation",
+            "relation_id",
+            "relation_since",
+            "relation_ended",
+            "choose_an_option",
         )
         self.assertEqual(tw["newsletter_ops_link"], "開啟 FamilyTreesOps")
         self.assertEqual(cn["newsletter_ops_link"], "打开 FamilyTreesOps")

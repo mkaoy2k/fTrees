@@ -398,5 +398,12 @@
     "relation_label_spouse_divorced": "Spouse (divorced)",
     "relation_label_spouse_dp": "Spouse (domestic partnership)",
     "relation_label_spouse_separated": "Spouse (separated)",
-    "relation_label_other": "Other"
+    "relation_label_other": "Other",
+    "graph_center_member": "Center Member",
+    "graph_family_member": "Family Member",
+    "graph_relation": "Relation",
+    "relation_id": "Relation ID",
+    "relation_since": "Since",
+    "relation_ended": "Ended",
+    "choose_an_option": "Choose an option"
 }

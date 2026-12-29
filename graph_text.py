@@ -14,24 +14,38 @@ def html_text(value):
     return html.escape(str(value), quote=True)
 
 
+def _popup_label(texts, key, fallback):
+    if not isinstance(texts, dict):
+        return fallback
+    value = texts.get(key)
+    return value if isinstance(value, str) and value else fallback
+
+
 def member_popup(member_id, name):
     """Pop-up for a person on the three-generation graph."""
     return f"ID: {html_text(member_id)}<br>Name: {html_text(name)}"
 
 
-def center_popup(name):
+def center_popup(name, texts=None):
     """Pop-up for the center person on the relationship graph."""
-    return f"Center Member: {html_text(name)}"
+    label = _popup_label(texts, "graph_center_member", "Center Member")
+    return f"{html_text(label)}: {html_text(name)}"
 
 
-def related_popup(name, relation):
+def related_popup(name, relation, texts=None):
     """Pop-up for a related person."""
-    return f"Family Member: {html_text(name)}<br>Relation: {html_text(relation)}"
+    member_label = _popup_label(texts, "graph_family_member", "Family Member")
+    relation_label = _popup_label(texts, "graph_relation", "Relation")
+    return (
+        f"{html_text(member_label)}: {html_text(name)}"
+        f"<br>{html_text(relation_label)}: {html_text(relation)}"
+    )
 
 
-def relation_popup(relation):
+def relation_popup(relation, texts=None):
     """Pop-up for an edge."""
-    return f"Relation: {html_text(relation)}"
+    label = _popup_label(texts, "graph_relation", "Relation")
+    return f"{html_text(label)}: {html_text(relation)}"
 
 
 def generation_level(member, fallback):

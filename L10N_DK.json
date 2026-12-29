@@ -399,5 +399,12 @@
     "relation_label_spouse_divorced": "Ægtefælle (skilt)",
     "relation_label_spouse_dp": "Ægtefælle (samlivsforhold)",
     "relation_label_spouse_separated": "Ægtefælle (separeret)",
-    "relation_label_other": "Andet"
+    "relation_label_other": "Andet",
+    "graph_center_member": "Centralt medlem",
+    "graph_family_member": "Familiemedlem",
+    "graph_relation": "Relation",
+    "relation_id": "Relations-id",
+    "relation_since": "Siden",
+    "relation_ended": "Afsluttet",
+    "choose_an_option": "Vælg en mulighed"
 }

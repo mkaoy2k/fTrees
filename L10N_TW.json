@@ -399,5 +399,12 @@
     "relation_label_spouse_divorced": "配偶（已離婚）",
     "relation_label_spouse_dp": "配偶（家庭伴侶）",
     "relation_label_spouse_separated": "配偶（分居）",
-    "relation_label_other": "其他"
+    "relation_label_other": "其他",
+    "graph_center_member": "中心成員",
+    "graph_family_member": "家族成員",
+    "graph_relation": "關係",
+    "relation_id": "關係編號",
+    "relation_since": "開始於",
+    "relation_ended": "結束於",
+    "choose_an_option": "請選擇"
 }
