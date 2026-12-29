@@ -440,5 +440,7 @@
     "db_dump_restart": "Starten Sie FamilyTreesOps und den Artikeleditor neu, damit sie sich mit der wiederhergestellten Datenbank verbinden.",
     "db_dump_tools_missing": "Die PostgreSQL-Clientwerkzeuge (pg_dump und pg_restore) sind nicht installiert.",
     "db_dump_tools_incompatible": "Die installierten PostgreSQL-Clientwerkzeuge sind älter als der Datenbankserver.",
-    "db_dump_busy": "Eine andere Sicherung oder Wiederherstellung läuft bereits."
+    "db_dump_busy": "Eine andere Sicherung oder Wiederherstellung läuft bereits.",
+    "db_dump_working": "Die Datenbanksicherung wird ausgeführt…",
+    "db_dump_safety": "Sicherung vor der Wiederherstellung"
 }

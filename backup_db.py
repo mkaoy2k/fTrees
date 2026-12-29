@@ -3,6 +3,7 @@
 Dump the entire PostgreSQL database to a .dump file in the data folder.
 
 The dump file is named: ftrees-backup-YYYY-MM-DD.dump
+If that file already exists, a time suffix is added and the earlier dump is kept.
 Credentials come from the same settings the app uses (.env, DB_* or DATABASE_URL).
 The password is never placed on the command line.
 
@@ -11,9 +12,10 @@ Prerequisites:
     On macOS: brew install postgresql
     On Ubuntu/Debian: sudo apt-get install postgresql-client
 
-The dump is written to a temporary file and then renamed, so a failed or
-same-day backup cannot destroy a good dump. After a successful backup, dump
-files older than 30 days are removed from the data folder.
+The dump is written to a temporary file and then renamed, so a failed backup
+cannot destroy a good dump. A second backup on the same day keeps the earlier
+file. After a successful backup, dump files older than 30 days are removed
+from the data folder.
 """
 import sys
 

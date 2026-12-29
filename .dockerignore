@@ -9,3 +9,5 @@ data/*.db
 data/*.db-journal
 data/me.csv
 data/users.json
+*.dump
+*.dump.partial

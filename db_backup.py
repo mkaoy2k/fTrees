@@ -181,7 +181,7 @@ def _conn_args(params):
     ]
 
 
-def _run(cmd, env, timeout=None):
+def _run(cmd, env, timeout=None, stdin_text=None):
     """Run a client tool. Never uses a shell. Password stays in ``env``."""
     if any(part is None for part in cmd):
         raise BackupError("Invalid client command.")
@@ -194,6 +194,7 @@ def _run(cmd, env, timeout=None):
             text=True,
             timeout=timeout,
             shell=False,
+            input=stdin_text,
         )
     except FileNotFoundError as exc:
         raise ToolsMissing(
@@ -223,19 +224,21 @@ def check_client_tools():
     """Return whether pg_dump and pg_restore can work with this server."""
     dump_path = shutil.which("pg_dump")
     restore_path = shutil.which("pg_restore")
-    if not dump_path or not restore_path:
+    psql_path = shutil.which("psql")
+    if not dump_path or not restore_path or not psql_path:
         return ToolStatus(
             ok=False,
             code="missing",
             message=(
                 "PostgreSQL client tools are not installed. "
-                "Install pg_dump and pg_restore (package postgresql-client) "
+                "Install pg_dump, pg_restore, and psql (package postgresql-client) "
                 "on the machine that runs this app."
             ),
         )
     try:
         dump_text, dump_major = _tool_version("pg_dump")
         restore_text, restore_major = _tool_version("pg_restore")
+        _psql_text, psql_major = _tool_version("psql")
     except ToolsMissing as exc:
         return ToolStatus(ok=False, code="missing", message=str(exc))
     except BackupError as exc:
@@ -252,7 +255,7 @@ def check_client_tools():
             restore_version=restore_text,
         )
 
-    client_major = min(dump_major or 0, restore_major or 0)
+    client_major = min(dump_major or 0, restore_major or 0, psql_major or 0)
     if client_major and server_major and client_major < server_major:
         return ToolStatus(
             ok=False,
@@ -422,6 +425,11 @@ def backup_lock(data_dir=None, timeout=LOCK_WAIT_SECONDS):
         os.close(fd)
 
 
+def _restrict_dump_file(path: Path):
+    """Dump files are readable only by the owner."""
+    os.chmod(path, 0o600)
+
+
 def _atomic_dump(dest: Path, params):
     dest.parent.mkdir(parents=True, exist_ok=True)
     partial = dest.with_name(dest.name + PARTIAL_SUFFIX)
@@ -440,14 +448,37 @@ def _atomic_dump(dest: Path, params):
         if partial.exists():
             partial.unlink()
         detail = _redact(result.stderr or result.stdout, params.get("password"))
+        if "lock timeout" in detail.lower() or "lock_timeout" in detail.lower():
+            raise BackupError(
+                "Backup stopped because the database stayed locked for more than "
+                f"{PG_LOCK_WAIT_MS // 1000} seconds. The previous backup was left unchanged."
+            )
         raise BackupError(detail.strip() or "pg_dump failed.")
+    _restrict_dump_file(partial)
     os.replace(partial, dest)
+    _restrict_dump_file(dest)
     return dest
 
 
 def daily_dump_name(when=None):
     day = (when or datetime.now()).strftime("%Y-%m-%d")
     return f"ftrees-backup-{day}.dump"
+
+
+def next_dump_name(folder, when=None):
+    """Daily name, or a time suffix when that day's dump already exists."""
+    when = when or datetime.now()
+    folder = Path(folder)
+    daily = daily_dump_name(when)
+    if not (folder / daily).exists():
+        return daily
+    stamp = when.strftime("%Y-%m-%d-%H%M%S")
+    name = f"ftrees-backup-{stamp}.dump"
+    index = 2
+    while (folder / name).exists():
+        name = f"ftrees-backup-{stamp}-{index}.dump"
+        index += 1
+    return name
 
 
 def safety_dump_name(when=None, avoid=()):
@@ -467,11 +498,14 @@ def backup_database(data_dir=None, dest_name=None, cleanup=True):
     folder = backup_dir(data_dir)
     folder.mkdir(parents=True, exist_ok=True)
     params = connection_params()
-    name = dest_name or daily_dump_name()
-    if not DUMP_NAME.fullmatch(name):
-        raise BackupError("Dump files must be named ftrees-backup-*.dump.")
-    dest = folder / name
     with backup_lock(folder):
+        name = dest_name or next_dump_name(folder)
+        if not DUMP_NAME.fullmatch(name):
+            raise BackupError("Dump files must be named ftrees-backup-*.dump.")
+        dest = folder / name
+        if dest.exists() and dest_name is None:
+            name = next_dump_name(folder)
+            dest = folder / name
         _atomic_dump(dest, params)
         removed = cleanup_old_backups(folder, keep_path=dest) if cleanup else []
     return {
@@ -483,22 +517,148 @@ def backup_database(data_dir=None, dest_name=None, cleanup=True):
     }
 
 
-def _restore_dump_file(dump_path: Path, params):
-    env = _client_env(params, lock_timeout=True)
-    cmd = [
-        "pg_restore",
-        *_conn_args(params),
-        "--clean",
-        "--if-exists",
-        "--single-transaction",
-        "--exit-on-error",
-        str(dump_path),
-    ]
-    result = _run(cmd, env)
+_SET_LINE = re.compile(r"^\s*SET\s+([A-Za-z_][A-Za-z0-9_]*)\s*=")
+_SEARCH_PATH = "SELECT pg_catalog.set_config('search_path'"
+
+
+def validate_dump(dump_path):
+    """Reject a file pg_restore cannot read, before any safety dump is written."""
+    path = Path(dump_path)
+    result = _run(["pg_restore", "--list", str(path)], os.environ.copy(), timeout=60)
     if result.returncode != 0:
-        detail = _redact(result.stderr or result.stdout, params.get("password"))
-        raise BackupError(detail.strip() or "pg_restore failed.")
+        detail = (result.stderr or result.stdout or "").strip()
+        if "unsupported version" in detail.lower():
+            raise BackupError(
+                "This backup file was written by a newer PostgreSQL client than "
+                "the pg_restore installed here. Install a client at least as new "
+                f"as the one that created the file. {detail}"
+            )
+        raise BackupError(
+            "This backup file is not a readable PostgreSQL dump. "
+            + (detail or "pg_restore could not list its contents.")
+        )
     return result
+
+
+def _known_server_settings():
+    """Setting names this server accepts. None means the lookup failed."""
+    try:
+        with get_db_connection() as conn:
+            rows = conn.execute("SELECT name FROM pg_settings").fetchall()
+        return {row["name"] for row in rows}
+    except Exception as exc:
+        log.warning("Could not read database settings before restore: %s", exc)
+        return None
+
+
+def prepare_restore_sql(sql, known_settings=None, server_major=0):
+    """Keep restore atomic SQL, but bound locks and drop settings the server lacks.
+
+    pg_restore writes ``SET lock_timeout = 0`` at the start of the script, which
+    overrides a connection lock timeout. A client newer than the server can also
+    emit settings the server does not recognize, such as ``transaction_timeout``.
+    Only the session header is rewritten, so table data is left unchanged.
+    """
+    output = []
+    in_header = True
+    for line in sql.splitlines(keepends=True):
+        stripped = line.strip()
+        if in_header:
+            if (
+                not stripped
+                or stripped.startswith("--")
+                or stripped.startswith("\\")
+                or stripped in ("BEGIN;", "COMMIT;")
+                or stripped.startswith(_SEARCH_PATH)
+            ):
+                output.append(line)
+                continue
+            match = _SET_LINE.match(stripped)
+            if match:
+                name = match.group(1)
+                if name == "lock_timeout":
+                    ending = "\n" if line.endswith("\n") else ""
+                    output.append(f"SET lock_timeout = '{PG_LOCK_WAIT_MS}ms';{ending}")
+                    continue
+                unknown = known_settings is not None and name not in known_settings
+                too_new = (
+                    known_settings is None
+                    and server_major
+                    and server_major < 17
+                    and name == "transaction_timeout"
+                )
+                if unknown or too_new:
+                    continue
+                output.append(line)
+                continue
+            in_header = False
+        output.append(line)
+    return "".join(output)
+
+
+def _restore_failure(detail):
+    text = (detail or "").strip()
+    lowered = text.lower()
+    if "lock timeout" in lowered or "canceling statement due to lock timeout" in lowered:
+        return (
+            "Restore stopped because the database stayed locked for more than "
+            f"{PG_LOCK_WAIT_MS // 1000} seconds. The current data was left unchanged."
+        )
+    return text or "pg_restore failed."
+
+
+def _restore_dump_file(dump_path: Path, params):
+    """Restore through SQL so the dump cannot clear the lock timeout.
+
+    ``pg_restore --single-transaction`` wraps the script in BEGIN/COMMIT.
+    ``psql`` applies that script with ON_ERROR_STOP, so a failure rolls back.
+    """
+    env = _client_env(params)
+    generated = _run(
+        [
+            "pg_restore",
+            "--clean",
+            "--if-exists",
+            "--single-transaction",
+            "--exit-on-error",
+            "-f",
+            "-",
+            str(dump_path),
+        ],
+        env,
+    )
+    if generated.returncode != 0 or not (generated.stdout or "").strip():
+        detail = _redact(generated.stderr or generated.stdout, params.get("password"))
+        raise BackupError(_restore_failure(detail))
+
+    known = _known_server_settings()
+    server_major = 0
+    if known is None:
+        try:
+            _text, server_major = _server_version()
+        except Exception:
+            server_major = 0
+    sql = prepare_restore_sql(generated.stdout, known, server_major)
+    if "BEGIN;" not in sql or "COMMIT;" not in sql:
+        raise BackupError("Restore script was not wrapped in a single transaction.")
+
+    applied = _run(
+        [
+            "psql",
+            *_conn_args(params),
+            "-X",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-f",
+            "-",
+        ],
+        env,
+        stdin_text=sql,
+    )
+    if applied.returncode != 0:
+        detail = _redact(applied.stderr or applied.stdout, params.get("password"))
+        raise BackupError(_restore_failure(detail))
+    return applied
 
 
 def reset_app_state():
@@ -529,12 +689,14 @@ def restore_database(dump_path, data_dir=None, restrict_to_backup_dir=False):
     folder = backup_dir(data_dir)
     folder.mkdir(parents=True, exist_ok=True)
     if restrict_to_backup_dir:
-        source = resolve_dump_in_backup_dir(Path(dump_path).name, folder)
+        source = resolve_dump_in_backup_dir(dump_path, folder)
     else:
         source = Path(dump_path)
         if not source.is_file():
             raise BackupError(f"Dump file not found: {source}")
         source = source.resolve()
+
+    validate_dump(source)
 
     params = connection_params()
     with backup_lock(folder):

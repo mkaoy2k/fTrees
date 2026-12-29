@@ -440,5 +440,7 @@
     "db_dump_restart": "FamilyTreesOps と記事エディターを再起動し、復元後のデータベースに再接続してください。",
     "db_dump_tools_missing": "PostgreSQL クライアントツール（pg_dump と pg_restore）がインストールされていません。",
     "db_dump_tools_incompatible": "インストールされている PostgreSQL クライアントツールがデータベースサーバーより古いです。",
-    "db_dump_busy": "別のバックアップまたは復元が実行中です。"
+    "db_dump_busy": "別のバックアップまたは復元が実行中です。",
+    "db_dump_working": "データベースのバックアップを処理しています…",
+    "db_dump_safety": "復元前の安全バックアップ"
 }

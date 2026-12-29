@@ -53,6 +53,8 @@ DUMP_KEYS = (
     "db_dump_tools_missing",
     "db_dump_tools_incompatible",
     "db_dump_busy",
+    "db_dump_working",
+    "db_dump_safety",
 )
 
 
@@ -77,12 +79,21 @@ class ImportSideEffectTests(unittest.TestCase):
         self.assertNotIn("shell=True", source)
         self.assertNotIn("--password", source)
         page = (ROOT / "pages" / "12_dbMgmt.py").read_text(encoding="utf-8")
-        self.assertIn("assert_platform_admin", page)
-        self.assertIn("backup_for_admin", page)
-        self.assertIn("restore_for_admin", page)
+        ui = (ROOT / "db_backup_ui.py").read_text(encoding="utf-8")
+        backend = (ROOT / "fTrees.py").read_text(encoding="utf-8")
+        self.assertIn("assert_platform_admin", ui)
+        self.assertIn("backup_for_admin", ui)
+        self.assertIn("restore_for_admin", ui)
         self.assertIn("show_back_end", page)
-        self.assertIn("db_dump_restore_btn", page)
-        self.assertNotIn("st.form(", page[page.index("def show_whole_database_backup"):page.index("def show_db_management")])
+        self.assertIn("show_whole_database_backup", backend)
+        self.assertNotIn("show_whole_database_backup()", page)
+        self.assertIn("db_dump_restore_btn", ui)
+        self.assertNotIn("db_dump_restore_latest", ui)
+        self.assertNotIn("st.form(", ui)
+        start = backend.index("def show_back_end")
+        end = backend.index("\ndef ", start + 1)
+        section = backend[start:end]
+        self.assertLess(section.index("Back-end Form"), section.index("show_whole_database_backup"))
 
 
 class PathSafetyTests(unittest.TestCase):
@@ -131,6 +142,19 @@ class PathSafetyTests(unittest.TestCase):
         path = self._write_dump("ftrees-backup-2026-12-28.dump")
         resolved = db_backup.resolve_dump_in_backup_dir(path.name, self.folder)
         self.assertEqual(resolved, path.resolve())
+
+    def test_restore_does_not_strip_a_path_down_to_its_name(self):
+        self._write_dump("ftrees-backup-2026-12-28.dump")
+        with patch.object(db_backup, "_ensure_tools", return_value=_ok_tools()), patch.object(
+            db_backup, "validate_dump"
+        ) as validate:
+            with self.assertRaises(db_backup.BackupError):
+                db_backup.restore_database(
+                    "nested/ftrees-backup-2026-12-28.dump",
+                    data_dir=self.folder,
+                    restrict_to_backup_dir=True,
+                )
+        validate.assert_not_called()
 
 
 class ConnectionAndCommandTests(unittest.TestCase):
@@ -223,6 +247,15 @@ class AtomicBackupTests(unittest.TestCase):
         with patch.object(db_backup, "_run", side_effect=fake_run):
             db_backup._atomic_dump(dest, self.params)
         self.assertEqual(dest.read_bytes(), b"new-dump")
+        self.assertEqual(dest.stat().st_mode & 0o777, 0o600)
+
+    def test_second_backup_the_same_day_keeps_the_earlier_file(self):
+        earlier = self.folder / "ftrees-backup-2026-12-29.dump"
+        earlier.write_bytes(b"first")
+        when = datetime(2026, 12, 29, 15, 4, 5)
+        name = db_backup.next_dump_name(self.folder, when)
+        self.assertEqual(name, "ftrees-backup-2026-12-29-150405.dump")
+        self.assertEqual(earlier.read_bytes(), b"first")
 
     def test_cleanup_keeps_the_current_dump_and_removes_old_ones(self):
         current = self.folder / "ftrees-backup-2026-12-29.dump"
@@ -249,6 +282,8 @@ class RestoreSafetyTests(unittest.TestCase):
 
     def test_restore_aborts_when_safety_backup_fails_and_keeps_the_source_dump(self):
         with patch.object(db_backup, "_ensure_tools", return_value=_ok_tools()), patch.object(
+            db_backup, "validate_dump"
+        ), patch.object(
             db_backup, "connection_params", return_value={
                 "host": "localhost", "port": "5432", "dbname": "ftrees",
                 "user": "ftrees", "password": "pw", "sslmode": "",
@@ -271,6 +306,8 @@ class RestoreSafetyTests(unittest.TestCase):
             return dest
 
         with patch.object(db_backup, "_ensure_tools", return_value=_ok_tools()), patch.object(
+            db_backup, "validate_dump"
+        ), patch.object(
             db_backup, "connection_params", return_value={
                 "host": "localhost", "port": "5432", "dbname": "ftrees",
                 "user": "ftrees", "password": "pw", "sslmode": "",
@@ -297,31 +334,71 @@ class RestoreSafetyTests(unittest.TestCase):
                     restrict_to_backup_dir=True,
                 )
 
-    def test_restore_command_uses_single_transaction_and_clean(self):
-        captured = {}
+    def test_invalid_dump_does_not_take_a_safety_backup(self):
+        with patch.object(db_backup, "_ensure_tools", return_value=_ok_tools()), patch.object(
+            db_backup, "validate_dump", side_effect=db_backup.BackupError("not a dump")
+        ), patch.object(db_backup, "_atomic_dump") as dump:
+            with self.assertRaises(db_backup.BackupError):
+                db_backup.restore_database(self.dump, data_dir=self.folder)
+        dump.assert_not_called()
+        self.assertEqual(self.dump.read_bytes(), b"archive")
 
-        def fake_run(cmd, env, timeout=None):
-            captured["cmd"] = cmd
-            captured["env"] = env
+    def test_restore_sql_bounds_locks_and_drops_unknown_settings(self):
+        sql = "\n".join([
+            "-- header",
+            "BEGIN;",
+            "SET statement_timeout = 0;",
+            "SET lock_timeout = 0;",
+            "SET transaction_timeout = 0;",
+            "SET client_encoding = 'UTF8';",
+            "CREATE TABLE marker (note text);",
+            "SET lock_timeout = 0;",
+            "COMMIT;",
+            "",
+        ])
+        prepared = db_backup.prepare_restore_sql(
+            sql,
+            known_settings={"statement_timeout", "lock_timeout", "client_encoding"},
+        )
+        self.assertIn("SET lock_timeout = '15000ms';", prepared)
+        self.assertNotIn("SET lock_timeout = 0;", prepared.split("CREATE TABLE", 1)[0])
+        self.assertNotIn("transaction_timeout", prepared)
+        self.assertIn("SET lock_timeout = 0;", prepared.split("CREATE TABLE", 1)[1])
+        self.assertIn("BEGIN;", prepared)
+        self.assertIn("COMMIT;", prepared)
+
+    def test_restore_command_uses_single_transaction_and_clean(self):
+        captured = []
+
+        def fake_run(cmd, env, timeout=None, stdin_text=None):
+            captured.append({"cmd": cmd, "env": env, "stdin": stdin_text})
             result = MagicMock()
             result.returncode = 0
             result.stderr = ""
-            result.stdout = ""
+            result.stdout = "BEGIN;\nSET lock_timeout = 0;\nCOMMIT;\n" if cmd[0] == "pg_restore" else ""
             return result
 
         params = {
             "host": "localhost", "port": "5432", "dbname": "ftrees",
             "user": "ftrees", "password": "pw", "sslmode": "",
         }
-        with patch.object(db_backup, "_run", side_effect=fake_run):
+        with patch.object(db_backup, "_run", side_effect=fake_run), patch.object(
+            db_backup, "_known_server_settings", return_value={"lock_timeout"}
+        ):
             db_backup._restore_dump_file(self.dump, params)
-        self.assertIn("--single-transaction", captured["cmd"])
-        self.assertIn("--clean", captured["cmd"])
-        self.assertIn("--if-exists", captured["cmd"])
-        self.assertIn("--exit-on-error", captured["cmd"])
-        self.assertNotIn("pw", captured["cmd"])
-        self.assertEqual(captured["env"]["PGPASSWORD"], "pw")
-        self.assertIn("lock_timeout", captured["env"].get("PGOPTIONS", ""))
+        restore_cmd = captured[0]["cmd"]
+        self.assertEqual(restore_cmd[0], "pg_restore")
+        self.assertIn("--single-transaction", restore_cmd)
+        self.assertIn("--clean", restore_cmd)
+        self.assertIn("--if-exists", restore_cmd)
+        self.assertIn("--exit-on-error", restore_cmd)
+        self.assertNotIn("pw", restore_cmd)
+        psql_cmd = captured[1]["cmd"]
+        self.assertEqual(psql_cmd[0], "psql")
+        self.assertIn("ON_ERROR_STOP=1", psql_cmd)
+        self.assertNotIn("pw", psql_cmd)
+        self.assertEqual(captured[1]["env"]["PGPASSWORD"], "pw")
+        self.assertIn("SET lock_timeout = '15000ms';", captured[1]["stdin"])
 
 
 class AdminGateTests(unittest.TestCase):
@@ -374,8 +451,13 @@ class CatalogTests(unittest.TestCase):
         us = json.loads((ROOT / "L10N_US.json").read_text(encoding="utf-8"))
         self.assertEqual(us["db_dump_title"], "Whole database backup")
         tw = json.loads((ROOT / "L10N_TW.json").read_text(encoding="utf-8"))
-        self.assertEqual(tw["db_dump_title"], "整庫備份")
+        self.assertEqual(tw["db_dump_title"], "完整資料庫備份")
+        self.assertEqual(tw["db_dump_create"], "建立完整備份")
         self.assertEqual(tw["db_dump_restore"], "還原資料庫")
+        self.assertEqual(tw["db_dump_safety"], "還原前自動備份")
+        cn = json.loads((ROOT / "L10N_CN.json").read_text(encoding="utf-8"))
+        self.assertEqual(cn["db_dump_title"], "完整数据库备份")
+        self.assertEqual(cn["db_dump_safety"], "还原前自动备份")
         for name in CATALOGS:
             data = json.loads((ROOT / name).read_text(encoding="utf-8"))
             missing = [key for key in DUMP_KEYS if key not in data]

@@ -2,9 +2,9 @@
 """
 Restore PostgreSQL database from a dump file in the data folder.
 
-This script uses pg_restore with --clean --if-exists --single-transaction
-so a failed restore rolls back. A safety dump of the current database is
-taken first; restore aborts if that dump fails.
+This script checks the dump, then restores it in one transaction so a failed
+restore rolls back. Lock waits are limited. A safety dump of the current
+database is taken first; restore aborts if that dump fails.
 
 Usage:
     python restore_db.py <dump_file>

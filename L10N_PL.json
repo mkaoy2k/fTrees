@@ -440,5 +440,7 @@
     "db_dump_restart": "Uruchom ponownie FamilyTreesOps i edytor artykułów, aby połączyły się z przywróconą bazą.",
     "db_dump_tools_missing": "Narzędzia klienta PostgreSQL (pg_dump i pg_restore) nie są zainstalowane.",
     "db_dump_tools_incompatible": "Zainstalowane narzędzia klienta PostgreSQL są starsze niż serwer bazy danych.",
-    "db_dump_busy": "Inna kopia lub przywracanie już trwa."
+    "db_dump_busy": "Inna kopia lub przywracanie już trwa.",
+    "db_dump_working": "Trwa kopia bazy danych…",
+    "db_dump_safety": "Kopia bezpieczeństwa przed przywróceniem"
 }

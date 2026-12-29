@@ -440,5 +440,7 @@
     "db_dump_restart": "Iš naujo paleiskite FamilyTreesOps ir straipsnių rengyklę, kad jie vėl prisijungtų prie atkurtos duomenų bazės.",
     "db_dump_tools_missing": "PostgreSQL kliento įrankiai (pg_dump ir pg_restore) neįdiegti.",
     "db_dump_tools_incompatible": "Įdiegti PostgreSQL kliento įrankiai yra senesni už duomenų bazės serverį.",
-    "db_dump_busy": "Jau vykdoma kita atsarginė kopija arba atkūrimas."
+    "db_dump_busy": "Jau vykdoma kita atsarginė kopija arba atkūrimas.",
+    "db_dump_working": "Vykdoma duomenų bazės atsarginė kopija…",
+    "db_dump_safety": "Atsarginė kopija prieš atkūrimą"
 }

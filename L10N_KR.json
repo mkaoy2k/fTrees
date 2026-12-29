@@ -440,5 +440,7 @@
     "db_dump_restart": "FamilyTreesOps와 기사 편집기를 다시 시작해 복원된 데이터베이스에 다시 연결하세요.",
     "db_dump_tools_missing": "PostgreSQL 클라이언트 도구(pg_dump 및 pg_restore)가 설치되어 있지 않습니다.",
     "db_dump_tools_incompatible": "설치된 PostgreSQL 클라이언트 도구가 데이터베이스 서버보다 오래되었습니다.",
-    "db_dump_busy": "다른 백업 또는 복원이 이미 실행 중입니다."
+    "db_dump_busy": "다른 백업 또는 복원이 이미 실행 중입니다.",
+    "db_dump_working": "데이터베이스 백업을 처리하는 중입니다…",
+    "db_dump_safety": "복원 전 안전 백업"
 }

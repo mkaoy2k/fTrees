@@ -440,5 +440,7 @@
     "db_dump_restart": "Reinicie FamilyTreesOps y el editor de artículos para que vuelvan a conectarse a la base restaurada.",
     "db_dump_tools_missing": "Las herramientas cliente de PostgreSQL (pg_dump y pg_restore) no están instaladas.",
     "db_dump_tools_incompatible": "Las herramientas cliente de PostgreSQL instaladas son más antiguas que el servidor de base de datos.",
-    "db_dump_busy": "Ya hay otra copia o restauración en curso."
+    "db_dump_busy": "Ya hay otra copia o restauración en curso.",
+    "db_dump_working": "Trabajando en la copia de la base de datos…",
+    "db_dump_safety": "Copia de seguridad previa"
 }

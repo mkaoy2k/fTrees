@@ -440,5 +440,7 @@
     "db_dump_restart": "Genstart FamilyTreesOps og artikelredigeringsværktøjet, så de forbinder igen til den gendannede database.",
     "db_dump_tools_missing": "PostgreSQL-klientværktøjerne (pg_dump og pg_restore) er ikke installeret.",
     "db_dump_tools_incompatible": "De installerede PostgreSQL-klientværktøjer er ældre end databaseserveren.",
-    "db_dump_busy": "En anden sikkerhedskopiering eller gendannelse kører allerede."
+    "db_dump_busy": "En anden sikkerhedskopiering eller gendannelse kører allerede.",
+    "db_dump_working": "Databasebackuppen er i gang…",
+    "db_dump_safety": "Sikkerhedskopi før gendannelse"
 }
