@@ -99,7 +99,9 @@ class ResetPasswordPageTests(unittest.TestCase):
             "buttons": [],
             "forms": [],
             "headers": [],
+            "titles": [],
             "markdowns": [],
+            "writes": [],
         }
         self.submit = False
         self.click_back = False
@@ -116,8 +118,10 @@ class ResetPasswordPageTests(unittest.TestCase):
         self.stack.enter_context(patch.object(st, "session_state", self.ss))
         self.stack.enter_context(patch.object(st, "query_params", self.qp))
         self.stack.enter_context(patch.object(st, "header", self._header))
+        self.stack.enter_context(patch.object(st, "title", self._title))
         self.stack.enter_context(patch.object(st, "markdown", self._markdown))
-        self.stack.enter_context(patch.object(st, "write", lambda *a, **k: None))
+        self.stack.enter_context(patch.object(st, "html", lambda *a, **k: None))
+        self.stack.enter_context(patch.object(st, "write", self._write))
         self.stack.enter_context(patch.object(st, "error", self._error))
         self.stack.enter_context(patch.object(st, "success", self._success))
         self.stack.enter_context(patch.object(st, "button", self._button))
@@ -144,8 +148,14 @@ class ResetPasswordPageTests(unittest.TestCase):
     def _header(self, text, **kwargs):
         self.recorded["headers"].append(str(text))
 
+    def _title(self, text, **kwargs):
+        self.recorded["titles"].append(str(text))
+
     def _markdown(self, text, **kwargs):
         self.recorded["markdowns"].append(str(text))
+
+    def _write(self, text, **kwargs):
+        self.recorded["writes"].append(str(text))
 
     def _error(self, message):
         self.recorded["errors"].append(message)
@@ -189,7 +199,9 @@ class ResetPasswordPageTests(unittest.TestCase):
         self.recorded["buttons"].clear()
         self.recorded["forms"].clear()
         self.recorded["headers"].clear()
+        self.recorded["titles"].clear()
         self.recorded["markdowns"].clear()
+        self.recorded["writes"].clear()
 
     def _settled(self, token=None):
         """Paint the page, following reruns. ``token`` is put back each run.
@@ -212,7 +224,9 @@ class ResetPasswordPageTests(unittest.TestCase):
                 "buttons": list(self.recorded["buttons"]),
                 "forms": list(self.recorded["forms"]),
                 "headers": list(self.recorded["headers"]),
+                "titles": list(self.recorded["titles"]),
                 "markdowns": list(self.recorded["markdowns"]),
+                "writes": list(self.recorded["writes"]),
                 "events_before": events_before,
             }
         self.fail("reset page did not finish rendering")
@@ -315,17 +329,36 @@ class ResetPasswordPageTests(unittest.TestCase):
             [("delete", TOKEN)],
         )
 
+    def _reset_password_headings(self, painted):
+        headings = list(painted["headers"]) + list(painted["titles"])
+        for body in painted["markdowns"] + painted["writes"]:
+            lowered = body.lower()
+            if (
+                "<h1" in lowered
+                or "<h2" in lowered
+                or "<h3" in lowered
+                or body.lstrip().startswith("#")
+            ):
+                headings.append(body)
+            elif "Reset Password" in body or "Reset Your Password" in body:
+                headings.append(body)
+        return [text for text in headings if "Reset Password" in text]
+
     def test_forgot_password_screen_shows_one_reset_password_heading(self):
         painted = self._settled()
-        headings = list(painted["headers"])
-        for body in painted["markdowns"]:
-            lowered = body.lower()
-            if "<h1" in lowered or "<h2" in lowered or "<h3" in lowered:
-                headings.append(body)
-        reset_headings = [text for text in headings if "Reset Password" in text]
-        self.assertEqual(reset_headings, ["Reset Password"])
+        self.assertEqual(self._reset_password_headings(painted), ["Reset Password"])
         self.assertEqual(painted["forms"], ["request_reset_form"])
         self.assertTrue(any(BACK in label for label in painted["buttons"]))
+
+    def test_reset_token_page_shows_one_reset_password_heading(self):
+        self.qp["token"] = TOKEN
+        self.live.add(TOKEN)
+        painted = self._settled()
+        self.assertEqual(self._reset_password_headings(painted), ["Reset Password"])
+        self.assertEqual(painted["forms"], ["reset_password_form"])
+        self.assertFalse(
+            any("Reset Your Password" in text for text in painted["writes"])
+        )
 
     def test_us_catalog_uses_the_reset_sentences(self):
         import json
