@@ -124,6 +124,7 @@ class PackagingTests(unittest.TestCase):
         self.assertIsInstance(json.loads(payload), list)
         command = next(rest for name, rest in commands if name == "CMD")
         self.assertIn("--server.headless=true", command)
+        self.assertIn("www_app.py", command)
         self.assertIsInstance(json.loads(command), list)
         self.assertIn("STREAMLIT_SERVER_HEADLESS=true", text)
         self.assertIn("uid 1000", text)

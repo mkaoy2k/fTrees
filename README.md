@@ -95,7 +95,21 @@ python genesis.py
 
 Loading an existing SQLite file stays under Moving an existing SQLite database. The Docker section runs that loader as `DB_HOST=localhost python tools/migrate_sqlite_to_pg.py data/family.db`.
 
-**2. FamilyTrees** on port `8501`. `streamlit run fTrees.py` listens on `8501`. The image command is `streamlit run ./fTrees.py --server.address=0.0.0.0 --server.port=8501 --server.headless=true`, and Compose publishes `8501:8501`.
+**2. FamilyTrees** on port `8501`. The image command is `streamlit run ./www_app.py --server.address=0.0.0.0 --server.port=8501 --server.headless=true`, and Compose publishes `8501:8501`. `www_app.py` wraps `fTrees.py` with Streamlit's `st.App`. Trial the front layer on another port first. `streamlit run fTrees.py` is the rollback and still listens on `8501`.
+
+Trial on port `8511` (does not replace a process already on `8501`):
+
+```bash
+streamlit run www_app.py --server.port 8511
+```
+
+Cut over on `8501`:
+
+```bash
+streamlit run www_app.py --server.port 8501
+```
+
+Rollback:
 
 ```bash
 streamlit run fTrees.py
@@ -147,9 +161,17 @@ The editor serves `/robots.txt` (`User-agent: *`, `Allow: /`, and a `Sitemap:` l
 
 The Streamlit portal sets `page_title` from `APP_NAME` and the catalog's `family_tree` phrase, and starts with the sidebar collapsed so it does not cover the login form on a phone. `[client] showSidebarNavigation` is false, so the file names under `pages/` are not a menu. After sign-in, `nav.py` still draws the links for that role, and each page still calls `require_role`.
 
-Streamlit answers every path, including `/robots.txt` and `/sitemap.xml`, with the app shell (HTTP 200). `enableStaticServing` only publishes files under `/app/static/`, which is not the `/robots.txt` a crawler requests. This repo does not add a portal `robots.txt` or sitemap for that reason.
+`streamlit run fTrees.py` still answers every path, including `/robots.txt` and `/sitemap.xml`, with the app shell (HTTP 200). `enableStaticServing` only publishes files under `/app/static/`. `www_app.py` is the public front layer: `/` stays HTTP 200 with a crawler-readable title, description, canonical URL, Open Graph tags, and JSON-LD; `/robots.txt` and `/sitemap.xml` are real files whose absolute URLs come from `FT_SVR` (`public_urls.portal_url()`); unknown paths are HTTP 404. Homepage query strings such as `/?forgot=1` and `/?token=...` stay on `/`. Multipage routes under `pages/` keep Streamlit's slug URLs (`/usrMgmt`, `/show_3G`). HTTP requests for the configured public host are redirected to HTTPS with the same proxy-header rules as the journal. Security headers match the other sites, with a Streamlit Content-Security-Policy sent as Report-Only. Nothing in this layer is configured in Cloudflare.
 
-After deploying, restart the three processes. If Cloudflare still serves a managed `robots.txt` for the journal host or the editor host, turn that off so crawlers receive the app's file. In Google Search Console, submit the journal sitemap (`OPS_SVR` + `/sitemap.xml`, for example `https://owon.ftrees.app/sitemap.xml` when that variable has the production value). The article editor also publishes `/sitemap.xml` (`ART_HTTP_URL` + `/sitemap.xml`, for example `https://db.ftrees.app/sitemap.xml`), which can be submitted in Google Search Console if desired. The Streamlit portal does not publish a sitemap.
+Trial, cutover, and rollback:
+
+```bash
+streamlit run www_app.py --server.port 8511
+streamlit run www_app.py --server.port 8501
+streamlit run fTrees.py
+```
+
+After deploying, restart the three processes. If Cloudflare still serves a managed `robots.txt` for the journal host, the editor host, or the portal host, turn that off so crawlers receive the app's file. In Google Search Console, submit the journal sitemap (`OPS_SVR` + `/sitemap.xml`, for example `https://owon.ftrees.app/sitemap.xml` when that variable has the production value). The article editor also publishes `/sitemap.xml` (`ART_HTTP_URL` + `/sitemap.xml`, for example `https://db.ftrees.app/sitemap.xml`), which can be submitted in Google Search Console if desired. The portal sitemap is `{FT_SVR}/sitemap.xml` (for example `https://www.ftrees.app/sitemap.xml`).
 
 ## How It Works
 
@@ -337,6 +359,7 @@ fTrees/
 ├── ops_L10N_US.json      # Operations-server US English
 ├── ops_menu.json         # Operations-server menu
 ├── page_category.json    # Which article categories fill each public page
+├── portal_front.py       # Portal SEO HTML, robots, sitemap, 404s, headers
 ├── portal_meta.py        # Portal page title and login sidebar state
 ├── prod_push.sh          # Production deployment script
 ├── public_urls.py        # Public URL utilities
@@ -373,6 +396,7 @@ fTrees/
 │   ├── privacy.html
 │   ├── reset_password.html
 │   └── terms.html
+├── www_app.py            # st.App front layer for the portal
 ├── tests/                # Unit tests
 │   ├── __init__.py
 │   ├── db_harness.py     # Test database setup
@@ -399,6 +423,7 @@ fTrees/
 │   ├── test_password_auth.py # Password authentication tests
 │   ├── test_public_navbar.py # Public navbar tests
 │   ├── test_public_seo.py # Public SEO, sitemap, and robots tests
+│   ├── test_portal_front.py # Portal st.App front layer tests
 │   ├── test_public_urls.py # Public URL tests
 │   ├── test_regressions.py # Regression tests
 │   ├── test_reset_password_page.py # Reset-password success message
@@ -433,7 +458,7 @@ cp template.env.txt .env
 docker compose up --build
 ```
 
-The process listens on port 8501 without opening a browser (`--server.headless=true`). A health check requests `http://127.0.0.1:8501/_stcore/health`.
+The process listens on port 8501 without opening a browser (`--server.headless=true`). The image starts `www_app.py`. A health check requests `http://127.0.0.1:8501/_stcore/health`. Rollback inside the container is `streamlit run ./fTrees.py` with the same server flags.
 
 The image declares `VOLUME /fts/data` and runs as uid 1000 (`appuser`). Exports under `/fts/data` use the `ftrees_data` volume. Pass secrets with `--env-file` or `-e`. The image build ignores `.env` and local database files. To load an old SQLite file after Postgres is up:
 
@@ -448,10 +473,10 @@ Open `http://localhost:8501`.
 Same launch as Quick start.
 
 ```bash
-streamlit run fTrees.py
+streamlit run www_app.py --server.port 8511
 ```
 
-Streamlit serves the login page at `http://localhost:8501`.
+Open `http://localhost:8511`. Cut over with `streamlit run www_app.py --server.port 8501`. Rollback is `streamlit run fTrees.py` on `8501`.
 
 ### Birthday of the month
 
