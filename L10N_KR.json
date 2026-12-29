@@ -382,5 +382,22 @@
     "relation_search_picker_help": "구성원과 관계 유형은 위에서 선택합니다. 아래 날짜는 선택 사항입니다.",
     "relation_type_other": "기타",
     "relation_type_other_value": "기타 관계 유형",
-    "show_relation_graph": "관계도 표시"
+    "show_relation_graph": "관계도 표시",
+    "birthday_month_none": "이번 달에 해당하는 구성원을 찾지 못했습니다.",
+    "not_provided": "제공되지 않음",
+    "relation_label_child": "자녀",
+    "relation_label_child_ai": "가족 안에서 입양된 자녀",
+    "relation_label_child_ao": "다른 가족에서 입양된 자녀",
+    "relation_label_child_step": "의붓자녀",
+    "relation_label_parent": "부모",
+    "relation_label_parent_ai": "가족 안에서 입양한 부모",
+    "relation_label_parent_ao": "다른 가족에서 입양한 부모",
+    "relation_label_parent_step": "의붓부모",
+    "relation_label_sibling": "형제자매",
+    "relation_label_spouse": "배우자",
+    "relation_label_spouse_cu": "배우자(시민결합)",
+    "relation_label_spouse_divorced": "배우자(이혼)",
+    "relation_label_spouse_dp": "배우자(동거 파트너)",
+    "relation_label_spouse_separated": "배우자(별거)",
+    "relation_label_other": "기타"
 }

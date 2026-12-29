@@ -112,8 +112,11 @@ class BirthdaySafetyTests(unittest.TestCase):
         self.assertIn("st.download_button", source)
         self.assertIn("birthday_publish_confirm", source)
         self.assertIn("birthday_helpers.publish_confirmed", source)
+        self.assertIn("birthday_helpers.publish_disabled", source)
         self.assertIn("birthday_helpers.display_headers", source)
+        self.assertIn("birthday_helpers.empty_month_message", source)
         self.assertNotIn("on_click=on_publish", source)
+        self.assertNotIn("fu.get_function_name()}: {UI_TEXTS['members']}", source)
 
 
 class EditorGuardTests(unittest.TestCase):
@@ -126,6 +129,9 @@ class EditorGuardTests(unittest.TestCase):
         self.assertFalse(editor_guard.overwrite_allowed("/tmp/data/me.csv", False))
         self.assertFalse(editor_guard.overwrite_allowed(None, True))
         self.assertTrue(editor_guard.overwrite_allowed("/tmp/data/me.csv", True))
+        self.assertTrue(editor_guard.save_disabled("/tmp/data/me.csv", False))
+        self.assertTrue(editor_guard.save_disabled(None, True))
+        self.assertFalse(editor_guard.save_disabled("/tmp/data/me.csv", True))
 
     def test_csv_and_json_editors_show_the_target_and_confirm_overwrite(self):
         for name, form_key in (
@@ -139,9 +145,14 @@ class EditorGuardTests(unittest.TestCase):
                 self.assertIn("no_file_selected", source)
                 self.assertIn("overwrite_file_confirm", source)
                 self.assertIn("overwrite_file_warning", source)
-                self.assertIn(f'st.form("{form_key}")', source)
-                self.assertIn("disabled=not editor_guard.has_target(file_path)", source)
+                self.assertIn(f'st.form("{form_key}", enter_to_submit=False)', source)
+                self.assertIn("disabled=editor_guard.save_disabled(file_path, confirm_overwrite)", source)
                 self.assertIn("editor_guard.overwrite_allowed", source)
+                self.assertIn("enter_to_submit=False", source)
+                self.assertLess(
+                    source.index("overwrite_file_confirm"),
+                    source.index(f'st.form("{form_key}", enter_to_submit=False)'),
+                )
                 self.assertNotIn('st.button(texts.get("save_changes", "Save Changes"), type="primary") and file_path', source)
 
         csv_source = (ROOT / "pages" / "3_csv_editor.py").read_text(encoding="utf-8")
@@ -156,8 +167,8 @@ class EditorGuardTests(unittest.TestCase):
         self.assertNotIn('st.expander("View Formatted JSON")', json_source)
         self.assertIn('st.sidebar.text_input(texts.get("new_filename"', csv_source)
         self.assertIn('st.sidebar.text_input(texts.get("new_filename"', json_source)
-        self.assertLess(csv_source.index("new_filename"), csv_source.index('st.form("csv_save_form")'))
-        self.assertLess(json_source.index("json_editor"), json_source.index('st.form("json_save_form")'))
+        self.assertLess(csv_source.index("new_filename"), csv_source.index('st.form("csv_save_form"'))
+        self.assertLess(json_source.index("json_editor"), json_source.index('st.form("json_save_form"'))
         self.assertIn('editor_key = f"json_editor_{st.session_state.get(\'current_file\') or \'new\'}"', json_source)
         self.assertIn("key=editor_key", json_source)
         self.assertIn("elif file_changed and (target is None or not target.exists())", json_source)

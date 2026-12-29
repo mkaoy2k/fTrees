@@ -382,5 +382,22 @@
     "relation_search_picker_help": "Le membre et le type de relation se choisissent ci-dessus. Les dates ci-dessous sont facultatives.",
     "relation_type_other": "Autre",
     "relation_type_other_value": "Autre type de relation",
-    "show_relation_graph": "Afficher le graphique des relations"
+    "show_relation_graph": "Afficher le graphique des relations",
+    "birthday_month_none": "Aucun membre n'a été trouvé pour ce mois.",
+    "not_provided": "Non renseigné",
+    "relation_label_child": "Enfant",
+    "relation_label_child_ai": "Enfant adopté au sein de la famille",
+    "relation_label_child_ao": "Enfant adopté d'une autre famille",
+    "relation_label_child_step": "Bel-enfant",
+    "relation_label_parent": "Parent",
+    "relation_label_parent_ai": "Parent ayant adopté au sein de la famille",
+    "relation_label_parent_ao": "Parent ayant adopté d'une autre famille",
+    "relation_label_parent_step": "Beau-parent",
+    "relation_label_sibling": "Frère ou sœur",
+    "relation_label_spouse": "Conjoint",
+    "relation_label_spouse_cu": "Conjoint (union civile)",
+    "relation_label_spouse_divorced": "Conjoint (divorcé)",
+    "relation_label_spouse_dp": "Conjoint (partenariat domestique)",
+    "relation_label_spouse_separated": "Conjoint (séparé)",
+    "relation_label_other": "Autre"
 }

@@ -382,5 +382,22 @@
     "relation_search_picker_help": "メンバーと関係タイプは上で選択します。下の日付は任意です。",
     "relation_type_other": "その他",
     "relation_type_other_value": "その他の関係タイプ",
-    "show_relation_graph": "関係図を表示"
+    "show_relation_graph": "関係図を表示",
+    "birthday_month_none": "この月のメンバーは見つかりませんでした。",
+    "not_provided": "未提供",
+    "relation_label_child": "子",
+    "relation_label_child_ai": "家族内で養子となった子",
+    "relation_label_child_ao": "他の家族から養子となった子",
+    "relation_label_child_step": "継子",
+    "relation_label_parent": "親",
+    "relation_label_parent_ai": "家族内で養子縁組した親",
+    "relation_label_parent_ao": "他の家族から養子縁組した親",
+    "relation_label_parent_step": "継親",
+    "relation_label_sibling": "兄弟姉妹",
+    "relation_label_spouse": "配偶者",
+    "relation_label_spouse_cu": "配偶者（シビルユニオン）",
+    "relation_label_spouse_divorced": "配偶者（離婚）",
+    "relation_label_spouse_dp": "配偶者（ドメスティックパートナー）",
+    "relation_label_spouse_separated": "配偶者（別居）",
+    "relation_label_other": "その他"
 }

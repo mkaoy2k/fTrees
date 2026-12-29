@@ -36,3 +36,8 @@ def has_target(file_path):
 def overwrite_allowed(file_path, confirmed):
     """True only when a target file is loaded and overwrite was confirmed."""
     return has_target(file_path) and confirmed is True
+
+
+def save_disabled(file_path, confirmed):
+    """True when Save Changes must stay disabled in the editor UI."""
+    return not overwrite_allowed(file_path, confirmed)

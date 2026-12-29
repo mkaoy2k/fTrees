@@ -194,15 +194,18 @@ def main():
     col1, col2, col3 = st.columns(3)
 
     with col1:
-        with st.form("csv_save_form"):
-            confirm_overwrite = st.checkbox(texts.get(
+        confirm_overwrite = st.checkbox(
+            texts.get(
                 "overwrite_file_confirm",
                 "I understand Save Changes will overwrite this file.",
-            ))
+            ),
+            key="csv_overwrite_confirm",
+        )
+        with st.form("csv_save_form", enter_to_submit=False):
             save_clicked = st.form_submit_button(
                 texts.get("save_changes", "Save Changes"),
                 type="primary",
-                disabled=not editor_guard.has_target(file_path),
+                disabled=editor_guard.save_disabled(file_path, confirm_overwrite),
             )
         if save_clicked:
             try:

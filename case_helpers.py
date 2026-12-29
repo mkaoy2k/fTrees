@@ -82,6 +82,33 @@ def _lookup_by_id(member_id):
     return [member] if member else []
 
 
+def _ui_text(texts, key, fallback):
+    if not isinstance(texts, dict):
+        return fallback
+    value = texts.get(key)
+    return value if isinstance(value, str) and value else fallback
+
+
+def shown_birth_date(member, texts=None):
+    """Birth text for a case-page label. Missing dates use a localized placeholder."""
+    missing = _ui_text(texts, "not_provided", "Not provided")
+    if not isinstance(member, dict):
+        return missing
+    text = dbm.born_summary(member)
+    if text:
+        return text
+    raw = member.get("born")
+    if raw in (None, ""):
+        return missing
+    fallback = dbm.format_stored_date(raw, member.get("born_date_precision") or "exact")
+    if fallback:
+        return fallback
+    shown = str(raw).strip()
+    if shown in {"", "None", "NaT", "NaN"}:
+        return missing
+    return shown
+
+
 def parent_relation(member_id, partner_id, join_date, relation="parent", end_date=None):
     """Relation row shared by the birth, adoption, and partnership forms."""
     row = {

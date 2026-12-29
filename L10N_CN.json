@@ -382,5 +382,22 @@
     "relation_search_picker_help": "成员与关系类型在上方选择。下方日期为选填。",
     "relation_type_other": "其他",
     "relation_type_other_value": "其他关系类型",
-    "show_relation_graph": "显示关系图"
+    "show_relation_graph": "显示关系图",
+    "birthday_month_none": "这个月份找不到成员。",
+    "not_provided": "未提供",
+    "relation_label_child": "子女",
+    "relation_label_child_ai": "家族内收养子女",
+    "relation_label_child_ao": "外家族收养子女",
+    "relation_label_child_step": "继子女",
+    "relation_label_parent": "父母",
+    "relation_label_parent_ai": "家族内收养父母",
+    "relation_label_parent_ao": "外家族收养父母",
+    "relation_label_parent_step": "继父母",
+    "relation_label_sibling": "手足",
+    "relation_label_spouse": "配偶",
+    "relation_label_spouse_cu": "配偶（民事结合）",
+    "relation_label_spouse_divorced": "配偶（已离婚）",
+    "relation_label_spouse_dp": "配偶（家庭伴侣）",
+    "relation_label_spouse_separated": "配偶（分居）",
+    "relation_label_other": "其他"
 }

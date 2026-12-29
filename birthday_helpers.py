@@ -81,3 +81,13 @@ def csv_filename(month_label, year):
 def publish_confirmed(confirmed):
     """True only when the publish checkbox was explicitly checked."""
     return confirmed is True
+
+
+def publish_disabled(confirmed):
+    """True when the publish button must stay disabled."""
+    return not publish_confirmed(confirmed)
+
+
+def empty_month_message(texts=None):
+    """Localized warning when a birthday query finds no members."""
+    return _text(texts, "birthday_month_none", "No members were found for this month.")

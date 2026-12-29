@@ -25,6 +25,7 @@ from case_helpers import (
     member_user_fields,
     parent_relation,
     project_env_file,
+    shown_birth_date,
 )
 from nav import render_sidebar, require_role
 
@@ -75,6 +76,11 @@ def _ui(key, fallback=""):
     texts = globals().get("UI_TEXTS") or {}
     value = texts.get(key) if isinstance(texts, dict) else None
     return value if isinstance(value, str) and value else fallback
+
+
+def _relation_label(value):
+    """Localized relation-type label. Stored DB values stay unchanged."""
+    return family_picker.relation_display_label(value, globals().get("UI_TEXTS") or {})
 
 
 def _role_scope():
@@ -270,9 +276,9 @@ def new_birth_page():
             mother = dbm.get_member(st.session_state.selected_parents.get('mother', 0)) if st.session_state.selected_parents.get('mother') else None
             
             if father:
-                st.write(f"**{UI_TEXTS['dad']}:** {father.get('name', '?')} (ID: {father['id']} {UI_TEXTS['born']}: {father['born']} {UI_TEXTS['gen_order']}: {father['gen_order']})")
+                st.write(f"**{UI_TEXTS['dad']}:** {father.get('name', '?')} (ID: {father['id']} {UI_TEXTS['born']}: {shown_birth_date(father, UI_TEXTS)} {UI_TEXTS['gen_order']}: {father['gen_order']})")
             if mother:
-                st.write(f"**{UI_TEXTS['mom']}:** {mother.get('name', '?')} (ID: {mother['id']} {UI_TEXTS['born']}: {mother['born']} {UI_TEXTS['gen_order']}: {mother['gen_order']})")
+                st.write(f"**{UI_TEXTS['mom']}:** {mother.get('name', '?')} (ID: {mother['id']} {UI_TEXTS['born']}: {shown_birth_date(mother, UI_TEXTS)} {UI_TEXTS['gen_order']}: {mother['gen_order']})")
             if not father and not mother:
                 st.warning(f"⚠️ {UI_TEXTS['select']} {UI_TEXTS['at_least_one']} {UI_TEXTS['dad']} {UI_TEXTS['or']} {UI_TEXTS['mom']} {UI_TEXTS['from']} {UI_TEXTS['search']} {UI_TEXTS['form']}.")
             
@@ -483,7 +489,7 @@ def new_death_page():
             st.write(f"### {UI_TEXTS['member']} {UI_TEXTS['details']}")
             st.write(f"{UI_TEXTS['name']}: {selected_member.get('name', 'N/A')}")
             st.write(f"{UI_TEXTS['gen_order']}: {selected_member.get('gen_order', 'N/A')}")
-            st.write(f"{UI_TEXTS['born']}: {dbm.born_summary(selected_member)}")
+            st.write(f"{UI_TEXTS['born']}: {shown_birth_date(selected_member, UI_TEXTS)}")
             
             death_date = st.text_input(
                 f"{UI_TEXTS['enter']} {UI_TEXTS['died']}",
@@ -646,9 +652,9 @@ def new_adopted_child_page():
         mother = dbm.get_member(st.session_state.selected_parents.get('mother', 0)) if st.session_state.selected_parents.get('mother') else None
         
         if father:
-            st.write(f"**{UI_TEXTS['dad']}:** {father.get('name', '?')} (ID: {father['id']} {UI_TEXTS['born']}: {father['born']} {UI_TEXTS['gen_order']}: {father['gen_order']})")
+            st.write(f"**{UI_TEXTS['dad']}:** {father.get('name', '?')} (ID: {father['id']} {UI_TEXTS['born']}: {shown_birth_date(father, UI_TEXTS)} {UI_TEXTS['gen_order']}: {father['gen_order']})")
         if mother:
-            st.write(f"**{UI_TEXTS['mom']}:** {mother.get('name', '?')} (ID: {mother['id']} {UI_TEXTS['born']}: {mother['born']} {UI_TEXTS['gen_order']}: {mother['gen_order']})")
+            st.write(f"**{UI_TEXTS['mom']}:** {mother.get('name', '?')} (ID: {mother['id']} {UI_TEXTS['born']}: {shown_birth_date(mother, UI_TEXTS)} {UI_TEXTS['gen_order']}: {mother['gen_order']})")
         if not father and not mother:
             st.warning(f"⚠️ {UI_TEXTS['select']} {UI_TEXTS['at_least_one']} {UI_TEXTS['dad']} {UI_TEXTS['or']} {UI_TEXTS['mom']} {UI_TEXTS['from']} {UI_TEXTS['search']} {UI_TEXTS['member']} {UI_TEXTS['form']}.")
         
@@ -739,7 +745,8 @@ def new_adopted_child_page():
                 adopted_relations,
                 help=UI_TEXTS['relation_type'],
                 key="adopted_relation_type",
-                index=0
+                index=0,
+                format_func=_relation_label,
             )
         
         submit_clicked, reset_clicked, refresh_clicked = _write_buttons(UI_TEXTS['submit'])
@@ -796,7 +803,7 @@ def new_adopted_child_page():
                         )
                         if relation_id:
                             success_count += 1
-                            st.success(f"✅ {UI_TEXTS['relation_created']}: {relation_type} between {parent.get('name')} and {name}")
+                            st.success(f"✅ {UI_TEXTS['relation_created']}: {_relation_label(relation_type)} between {parent.get('name')} and {name}")
                         else:
                             st.error(f"❌ {UI_TEXTS['relation_error']}: {UI_TEXTS['relation_not_created']} for {parent.get('name')}")
                         
@@ -879,7 +886,7 @@ def new_adopted_parent_page():
             st.write(f"### {UI_TEXTS['child']} {UI_TEXTS['details']}")
             st.write(f"{UI_TEXTS['name']}: {selected_child.get('name', 'N/A')}")
             st.write(f"{UI_TEXTS['gen_order']}: {selected_child.get('gen_order', 'N/A')}")
-            st.write(f"{UI_TEXTS['born']}: {selected_child.get('born', 'N/A')}")
+            st.write(f"{UI_TEXTS['born']}: {shown_birth_date(selected_child, UI_TEXTS)}")
             
             # New Member details
             st.write(f"### {UI_TEXTS['new']} {UI_TEXTS['member']}: {UI_TEXTS['adopted_parent']} {UI_TEXTS['details']}")
@@ -962,7 +969,8 @@ def new_adopted_parent_page():
                     adopted_relations,
                     help=UI_TEXTS['relation_type'],
                     key="add_adopted_parent_relation_type_2",
-                    index=0
+                    index=0,
+                    format_func=_relation_label,
                 )
             submit_clicked, reset_clicked, refresh_clicked = _write_buttons(UI_TEXTS['submit'])
             if reset_clicked:
@@ -1008,7 +1016,7 @@ def new_adopted_parent_page():
                             update=True)
                     
                         if relation_id:
-                            st.success(f"✅ {UI_TEXTS['relation_created']}: {relation_type} between {name} and {selected_child.get('name', '')}")
+                            st.success(f"✅ {UI_TEXTS['relation_created']}: {_relation_label(relation_type)} between {name} and {selected_child.get('name', '')}")
                             # Clear search results after successful submission
                             if 'search_results' in st.session_state:
                                 del st.session_state['search_results']   
@@ -1137,9 +1145,9 @@ def divorce_seperation_page():
             partner2 = dbm.get_member(st.session_state.selected_parties.get('partner2', 0)) if st.session_state.selected_parties.get('partner2') else None
         
             if partner1:
-                st.write(f"**{UI_TEXTS['partner']}-1:** {partner1.get('name', '?')} (ID: {partner1['id']} {UI_TEXTS['born']}: {partner1['born']} {UI_TEXTS['gen_order']}: {partner1['gen_order']})")
+                st.write(f"**{UI_TEXTS['partner']}-1:** {partner1.get('name', '?')} (ID: {partner1['id']} {UI_TEXTS['born']}: {shown_birth_date(partner1, UI_TEXTS)} {UI_TEXTS['gen_order']}: {partner1['gen_order']})")
             if partner2:
-                st.write(f"**{UI_TEXTS['partner']}-2:** {partner2.get('name', '?')} (ID: {partner2['id']} {UI_TEXTS['born']}: {partner2['born']} {UI_TEXTS['gen_order']}: {partner2['gen_order']})")
+                st.write(f"**{UI_TEXTS['partner']}-2:** {partner2.get('name', '?')} (ID: {partner2['id']} {UI_TEXTS['born']}: {shown_birth_date(partner2, UI_TEXTS)} {UI_TEXTS['gen_order']}: {partner2['gen_order']})")
             if not partner1 and not partner2:
                 st.warning(f"⚠️ {UI_TEXTS['select']} {UI_TEXTS['partner']}-1 {UI_TEXTS['and']} {UI_TEXTS['partner']}-2 {UI_TEXTS['from']} {UI_TEXTS['search']} {UI_TEXTS['form']}.")
           
@@ -1165,8 +1173,8 @@ def divorce_seperation_page():
                             'Member ID': member['id'],
                             'Member Name': member.get('name', ''),
                             'Member Gen': member.get('gen_order', ''),
-                            'Member Birth': member.get('born', ''),
-                            'Relation Type': rel['relation'],
+                            'Member Birth': shown_birth_date(member, UI_TEXTS),
+                            'Relation Type': _relation_label(rel['relation']),
                             'Partner ID': partner['id'],
                             'Partner Name': partner.get('name', ''),
                             'Partner Gen': partner.get('gen_order', ''),
@@ -1194,7 +1202,8 @@ def divorce_seperation_page():
                     UI_TEXTS['relation_type'],
                     options=opt_list,
                     index=0,
-                    key="divorce_relation_type_radio"
+                    key="divorce_relation_type_radio",
+                    format_func=_relation_label,
                 )
             
             with col2:
@@ -1306,7 +1315,7 @@ def new_marriage_partnership_page():
             st.write(f"### {UI_TEXTS['partner']} {UI_TEXTS['details']}")
             st.write(f"{UI_TEXTS['name']}: {selected_partner.get('name', 'N/A')}")
             st.write(f"{UI_TEXTS['gen_order']}: {selected_partner.get('gen_order', 'N/A')}")
-            st.write(f"{UI_TEXTS['born']}: {selected_partner.get('born', 'N/A')}")
+            st.write(f"{UI_TEXTS['born']}: {shown_birth_date(selected_partner, UI_TEXTS)}")
             
             # New Member details
             st.write(f"### {UI_TEXTS['new']} {UI_TEXTS['member']} {UI_TEXTS['spouse']} {UI_TEXTS['details']}")
@@ -1386,7 +1395,8 @@ def new_marriage_partnership_page():
                 relationship_type = st.selectbox(
                     f"{UI_TEXTS['relation_type']}*",
                     [dbm.Relation_Type['spouse'], dbm.Relation_Type['spouse dp'], dbm.Relation_Type['spouse cu']],
-                    key="relation_type"
+                    key="relation_type",
+                    format_func=_relation_label,
                 )
             submit_button, reset_button, refresh_clicked = _write_buttons(
                 f"{UI_TEXTS['create']} {UI_TEXTS['relation']}"
@@ -1520,7 +1530,7 @@ def new_step_child_page():
             st.write(f"### {UI_TEXTS['step_parent']} {UI_TEXTS['details']}")
             st.write(f"{UI_TEXTS['name']}: {selected_step_parent.get('name', 'N/A')}")
             st.write(f"{UI_TEXTS['gen_order']}: {selected_step_parent.get('gen_order', 'N/A')}")
-            st.write(f"{UI_TEXTS['born']}: {selected_step_parent.get('born', 'N/A')}")
+            st.write(f"{UI_TEXTS['born']}: {shown_birth_date(selected_step_parent, UI_TEXTS)}")
             
             # New Member details
             st.write(f"### {UI_TEXTS['new']} {UI_TEXTS['member']}: {UI_TEXTS['step_child']} {UI_TEXTS['details']}")
@@ -1602,7 +1612,8 @@ def new_step_child_page():
                     f"{UI_TEXTS['relation_type']}*",
                     [dbm.Relation_Type['child step'], dbm.Relation_Type['parent step']],
                     index=0,
-                    key="add_step_child_relationship_type_2"
+                    key="add_step_child_relationship_type_2",
+                    format_func=_relation_label,
                 )
             submit_button, reset_button, refresh_clicked = _write_buttons(
                 f"{UI_TEXTS['create']} {UI_TEXTS['relation']}"
@@ -1736,7 +1747,7 @@ def new_step_parent_page():
             st.write(f"### {UI_TEXTS['step_child']} {UI_TEXTS['details']}")
             st.write(f"{UI_TEXTS['name']}: {selected_step_child.get('name', 'N/A')}")
             st.write(f"{UI_TEXTS['gen_order']}: {selected_step_child.get('gen_order', 'N/A')}")
-            st.write(f"{UI_TEXTS['born']}: {selected_step_child.get('born', 'N/A')}")
+            st.write(f"{UI_TEXTS['born']}: {shown_birth_date(selected_step_child, UI_TEXTS)}")
             
             # New Member details
             st.write(f"### {UI_TEXTS['new']} {UI_TEXTS['member']}: {UI_TEXTS['step_parent']} {UI_TEXTS['details']}")
@@ -1818,7 +1829,8 @@ def new_step_parent_page():
                     f"{UI_TEXTS['relation_type']}*",
                     [dbm.Relation_Type['parent step'], dbm.Relation_Type['child step']],
                     index=0,
-                    key="add_step_parent_relationship_type_2"
+                    key="add_step_parent_relationship_type_2",
+                    format_func=_relation_label,
                 )
             submit_button, reset_button, refresh_clicked = _write_buttons(
                 f"{UI_TEXTS['create']} {UI_TEXTS['relation']}"

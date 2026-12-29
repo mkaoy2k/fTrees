@@ -61,8 +61,7 @@ def birthday_of_the_month_page():
     members = query.get("members") or []
     selected_label = query.get("label") or selected_month
     if not members:
-        message = f"⚠️ {fu.get_function_name()}: {UI_TEXTS['members']} {UI_TEXTS['not_found']}"
-        st.warning(message)
+        st.warning(f"⚠️ {birthday_helpers.empty_month_message(UI_TEXTS)}")
         return
 
     df = birthday_helpers.birthday_frame(members, UI_TEXTS)
@@ -159,7 +158,8 @@ def birthday_of_the_month_page():
         with col1:
             if st.button(f"📧 {UI_TEXTS['publish']} {UI_TEXTS['birthday']} {UI_TEXTS['list']}",
                        width="stretch",
-                       type="primary"):
+                       type="primary",
+                       disabled=birthday_helpers.publish_disabled(confirm_publish)):
                 if birthday_helpers.publish_confirmed(confirm_publish):
                     on_publish()
                 else:
