@@ -383,5 +383,22 @@
     "relation_search_picker_help": "Mitglied und Beziehungstyp werden oben gewählt. Die Daten unten sind optional.",
     "relation_type_other": "Sonstiges",
     "relation_type_other_value": "Anderer Beziehungstyp",
-    "show_relation_graph": "Beziehungsdiagramm anzeigen"
+    "show_relation_graph": "Beziehungsdiagramm anzeigen",
+    "birthday_month_none": "Für diesen Monat wurden keine Mitglieder gefunden.",
+    "not_provided": "Nicht angegeben",
+    "relation_label_child": "Kind",
+    "relation_label_child_ai": "Innerhalb der Familie adoptiertes Kind",
+    "relation_label_child_ao": "Aus einer anderen Familie adoptiertes Kind",
+    "relation_label_child_step": "Stiefkind",
+    "relation_label_parent": "Elternteil",
+    "relation_label_parent_ai": "Elternteil, das innerhalb der Familie adoptiert hat",
+    "relation_label_parent_ao": "Elternteil, das aus einer anderen Familie adoptiert hat",
+    "relation_label_parent_step": "Stiefelternteil",
+    "relation_label_sibling": "Geschwister",
+    "relation_label_spouse": "Ehepartner",
+    "relation_label_spouse_cu": "Ehepartner (eingetragene Partnerschaft)",
+    "relation_label_spouse_divorced": "Ehepartner (geschieden)",
+    "relation_label_spouse_dp": "Ehepartner (Lebenspartnerschaft)",
+    "relation_label_spouse_separated": "Ehepartner (getrennt)",
+    "relation_label_other": "Sonstiges"
 }

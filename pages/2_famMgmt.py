@@ -194,7 +194,12 @@ def _relation_type_select(
             st.session_state[key] = choices[0]
         else:
             st.session_state[key] = choices[0]
-    choice = st.selectbox(label, choices, key=key)
+    choice = st.selectbox(
+        label,
+        choices,
+        key=key,
+        format_func=lambda value: family_picker.relation_display_label(value, texts),
+    )
     other_text = ""
     other_label = texts.get("relation_type_other", "Other")
     if choice == other_label:
@@ -631,9 +636,21 @@ def search_relations_page() -> None:
                 if not df.empty:
                     # Ensure date fields are properly formatted as strings
                     date_columns = ['join_date', 'end_date', 'created_at', 'updated_at']
+                    missing = _ui("not_provided", "Not provided")
                     for col in date_columns:
                         if col in df.columns:
-                            df[col] = df[col].astype(str)
+                            df[col] = df[col].map(
+                                lambda value: missing
+                                if value is None or str(value).strip() in {"", "None", "NaT", "NaN"}
+                                else str(value)
+                            )
+                    for col in ("original_family_id", "original_name"):
+                        if col in df.columns:
+                            df[col] = df[col].map(
+                                lambda value: ""
+                                if value is None or str(value).strip() in {"None", "NaT", "NaN"}
+                                else value
+                            )
                     
                     # Select and reorder columns
                     all_fields = [
@@ -645,7 +662,12 @@ def search_relations_page() -> None:
                     # Filter out columns that don't exist in the results
                     existing_fields = [col for col in all_fields if col in df.columns]
                     df = df[existing_fields]
-            
+                    if "relation" in df.columns:
+                        df = df.copy()
+                        df["relation"] = df["relation"].map(
+                            lambda value: family_picker.relation_display_label(value, UI_TEXTS)
+                        )
+
                     # Display the data in a table
                     st.dataframe(
                         df,
@@ -1490,7 +1512,10 @@ def delete_member_page() -> None:
                     other_member_id = rel['partner_id'] if rel['member_id'] == member_id else rel['member_id']
                     other_member = dbm.get_member(other_member_id)
                     other_name = other_member.get('name', 'Unknown') if other_member else 'Unknown'
-                    relation_list.append(f"{other_name} (ID: {other_member_id}) - {rel.get('relation', 'N/A')}")
+                    relation_list.append(
+                        f"{other_name} (ID: {other_member_id}) - "
+                        f"{family_picker.relation_display_label(rel.get('relation', 'N/A'), UI_TEXTS)}"
+                    )
                 
                 st.warning(f"⚠️ {UI_TEXTS['member']} {UI_TEXTS['relation']} {UI_TEXTS['count']}: {len(relations)}")
                 for rel in relation_list:
@@ -1747,7 +1772,10 @@ def delete_relation_page() -> None:
             st.write(f"**{UI_TEXTS['relation']} {UI_TEXTS['id']}:** {relation['id']}")
             st.write(f"**{UI_TEXTS['member']} 1 (ID: {relation['member_id']}):** {member1.get('name', 'Unknown') if member1 else 'Unknown'}")
             st.write(f"**{UI_TEXTS['member']} 2 (ID: {relation['partner_id']}):** {member2.get('name', 'Unknown') if member2 else 'Unknown'}")
-            st.write(f"**{UI_TEXTS['relation']} {UI_TEXTS['type']}:** {relation.get('relation', 'N/A')}")
+            st.write(
+                f"**{UI_TEXTS['relation']} {UI_TEXTS['type']}:** "
+                f"{family_picker.relation_display_label(relation.get('relation', 'N/A'), UI_TEXTS)}"
+            )
             st.write(f"**{UI_TEXTS['relation_join_date']}:** {relation.get('join_date', 'N/A')}")
             st.write(f"**{UI_TEXTS['relation_end_date']}:** {relation.get('end_date', 'N/A')}")
                 

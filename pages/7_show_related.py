@@ -285,6 +285,10 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
         family_member_id = str(family_member['id'])
         family_member_name = family_member['name']
         relation_type = family_member['relation']
+        display_relation = family_picker.relation_display_label(
+            relation_type,
+            globals().get("UI_TEXTS") or {},
+        )
         
         # Create family member node
         family_member_label = f"{family_member_id}: {family_member_name}"
@@ -292,7 +296,7 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
         graph.add_node(
             family_member_id,
             label=family_member_label,
-            title=related_popup(family_member_name, relation_type),
+            title=related_popup(family_member_name, display_relation),
             level=generation_level(family_member, fallback),
             color={
                 'background': '#f0f8ff',  # Light blue background
@@ -307,8 +311,8 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
         graph.add_edge(
             center_id,
             family_member_id,
-            label=relation_type,
-            title=relation_popup(relation_type),
+            label=display_relation,
+            title=relation_popup(display_relation),
             color='#a9a9a9'
         )
     
@@ -385,6 +389,7 @@ def main():
         default=dbm.Relation_Type['parent'],
         help=f"{UI_TEXTS['select']} {UI_TEXTS['multiple']} {UI_TEXTS['relation_type']}",
         key="related_relation_types",
+        format_func=lambda value: family_picker.relation_display_label(value, UI_TEXTS),
     )
 
     if st.button(
@@ -428,7 +433,10 @@ def main():
                         with cols[i % 2]:
                             with st.expander(f"{partner['name']} (ID: {partner['id']})"):
                                 st.markdown(f"**Relation ID:** {partner.get('relation_id', 'N/A')}")
-                                st.markdown(f"**Relation:** {partner['relation'].title()}")
+                                st.markdown(
+                                    f"**{UI_TEXTS['relation']}:** "
+                                    f"{family_picker.relation_display_label(partner['relation'], UI_TEXTS)}"
+                                )
                                 if partner.get('join_date'):
                                     st.markdown(f"**Since:** {partner['join_date']}")
                                 if partner.get('end_date'):

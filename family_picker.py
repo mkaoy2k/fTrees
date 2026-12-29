@@ -266,6 +266,62 @@ def resolve_relation_type(choice, other_text="", texts=None, *, include_all=Fals
     return selected
 
 
+# Stored DB strings (canonical values and legacy keys) to catalog keys.
+# Display uses the catalog; writes keep the original stored string.
+_RELATION_LABEL_KEYS = {
+    "child": "relation_label_child",
+    "child ai": "relation_label_child_ai",
+    "child adopted within the family": "relation_label_child_ai",
+    "child ao": "relation_label_child_ao",
+    "child adopted from another family": "relation_label_child_ao",
+    "child step": "relation_label_child_step",
+    "parent": "relation_label_parent",
+    "parent ai": "relation_label_parent_ai",
+    "parent adopted within the family": "relation_label_parent_ai",
+    "parent ao": "relation_label_parent_ao",
+    "parent adopted from another family": "relation_label_parent_ao",
+    "parent step": "relation_label_parent_step",
+    "sibling": "relation_label_sibling",
+    "spouse": "relation_label_spouse",
+    "spouse cu": "relation_label_spouse_cu",
+    "spouse civil union": "relation_label_spouse_cu",
+    "spouse divorced": "relation_label_spouse_divorced",
+    "spouse dp": "relation_label_spouse_dp",
+    "spouse domestic partnership": "relation_label_spouse_dp",
+    "spouse separated": "relation_label_spouse_separated",
+    "other": "relation_label_other",
+}
+
+
+def relation_display_label(value, texts=None):
+    """Localized label for a stored relation type. Unknown values stay raw."""
+    raw = "" if value is None else str(value).strip()
+    if not raw:
+        return raw
+    key = _RELATION_LABEL_KEYS.get(raw) or _RELATION_LABEL_KEYS.get(raw.lower())
+    if not key:
+        return raw
+    return _text(texts, key, raw)
+
+
+def member_search_heading(texts=None, family=None):
+    """Heading for member search. Omits a zero family id; names a chosen family."""
+    search = _text(texts, "search", "Search")
+    family_word = _text(texts, "family", "Family")
+    member_word = _text(texts, "member", "Member")
+    family = family if isinstance(family, dict) else {}
+    try:
+        family_id = int(family.get("id") or 0)
+    except (TypeError, ValueError):
+        family_id = 0
+    name = str(family.get("name") or "").strip()
+    if family_id > 0 and name:
+        return f"{search} {family_word} {name} {member_word}"
+    if family_id > 0:
+        return f"{search} {family_word} ({_text(texts, 'id', 'ID')}: {family_id}) {member_word}"
+    return f"{search} {family_word} {member_word}"
+
+
 def ensure_member_row(rows, member_id, *, get_member=None):
     """Keep ``member_id`` in the picker even when the name filter hides it."""
     wanted = _as_family_id(member_id)

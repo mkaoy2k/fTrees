@@ -668,12 +668,6 @@ def search_members_page() -> None:
     if 'app_context' not in st.session_state:
         cu.init_session_state()
     
-    # Set family_id based on user state
-    if st.session_state.user_state == dbm.User_State['p_admin']:
-        family_id = 0
-    else:
-        family_id = int(st.session_state.app_context.get('family_id') or 0)
-
     UI_TEXTS = fu.session_texts()
 
     if 'search_filters' not in st.session_state:
@@ -681,9 +675,28 @@ def search_members_page() -> None:
     if 'search_page' not in st.session_state:
         st.session_state.search_page = 0
 
+    # Family picker sits outside the form so the heading can follow the choice.
+    heading_family = None
+    if st.session_state.user_state == dbm.User_State['p_admin']:
+        picked = family_picker.render_family_select(
+            f"{UI_TEXTS['family']}",
+            key="search_member_family_id",
+            texts=UI_TEXTS,
+            role=st.session_state.user_state,
+            own_family_id=(st.session_state.get("app_context") or {}).get("family_id"),
+            include_all=True,
+            default_id=0,
+        )
+        family_id = 0 if picked is None else picked
+    else:
+        family_id = int(st.session_state.app_context.get('family_id') or 0)
+    if family_id and family_id > 0:
+        heading_family = dbm.get_family(family_id) or {"id": family_id, "name": ""}
+
+    st.subheader(family_picker.member_search_heading(UI_TEXTS, heading_family))
+
     # Search form. Results render outside the form so paging survives the next rerun.
     with st.form("search_form"):
-        st.subheader(f"{UI_TEXTS['search']} {UI_TEXTS['family']} ({UI_TEXTS['id']}: {family_id}) {UI_TEXTS['member']}")
 
         alive = st.radio(
             f"{UI_TEXTS['search']} {UI_TEXTS['members']}",
@@ -722,16 +735,10 @@ def search_members_page() -> None:
             )
         with row2_col3:
             if st.session_state.user_state == dbm.User_State['p_admin']:
-                picked = family_picker.render_family_select(
-                    f"{UI_TEXTS['family']}",
-                    key="search_member_family_id",
-                    texts=UI_TEXTS,
-                    role=st.session_state.user_state,
-                    own_family_id=(st.session_state.get("app_context") or {}).get("family_id"),
-                    include_all=True,
-                    default_id=0,
-                )
-                family_id = 0 if picked is None else picked
+                if heading_family:
+                    st.write(family_picker.family_label(heading_family, UI_TEXTS))
+                else:
+                    st.write(family_picker.all_families_label(UI_TEXTS))
             else:
                 st.write(f"{UI_TEXTS['family']} {UI_TEXTS['id']}:")
                 st.write(family_id)

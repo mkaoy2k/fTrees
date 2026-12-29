@@ -381,5 +381,22 @@
     "relation_search_picker_help": "Member and relation type are chosen above. Dates below are optional.",
     "relation_type_other": "Other",
     "relation_type_other_value": "Other relation type",
-    "show_relation_graph": "Show relationship graph"
+    "show_relation_graph": "Show relationship graph",
+    "birthday_month_none": "No members were found for this month.",
+    "not_provided": "Not provided",
+    "relation_label_child": "Child",
+    "relation_label_child_ai": "Child adopted within the family",
+    "relation_label_child_ao": "Child adopted from another family",
+    "relation_label_child_step": "Stepchild",
+    "relation_label_parent": "Parent",
+    "relation_label_parent_ai": "Parent who adopted within the family",
+    "relation_label_parent_ao": "Parent who adopted from another family",
+    "relation_label_parent_step": "Step-parent",
+    "relation_label_sibling": "Sibling",
+    "relation_label_spouse": "Spouse",
+    "relation_label_spouse_cu": "Spouse (civil union)",
+    "relation_label_spouse_divorced": "Spouse (divorced)",
+    "relation_label_spouse_dp": "Spouse (domestic partnership)",
+    "relation_label_spouse_separated": "Spouse (separated)",
+    "relation_label_other": "Other"
 }
