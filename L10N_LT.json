@@ -324,7 +324,7 @@
     "three_gen_pick_member": "Pasirinkti narį",
     "three_gen_search_name": "Ieškoti narių pagal vardą",
     "three_gen_view_help": "Pasirinkite šeimą ir narį, tada nupieškite tris kartas virš ir žemiau to asmens.",
-    "birthday_publish_confirm": "Patvirtinu, kad šis gimtadienių sąrašas bus išsiųstas el. paštu nurodytiems nariams.",
+    "birthday_publish_confirm": "Patvirtinu, kad šis gimtadienių sąrašas bus išsiųstas el. paštu ir viešame žurnale bus paskelbti naujienų straipsniai.",
     "birthday_publish_need_confirm": "Prieš skelbdami gimtadienių sąrašą pažymėkite patvirtinimo langelį.",
     "created_at": "Sukurta",
     "edit_json_content": "Redaguoti JSON turinį",
@@ -406,5 +406,11 @@
     "relation_id": "Ryšio ID",
     "relation_since": "Nuo",
     "relation_ended": "Baigėsi",
-    "choose_an_option": "Pasirinkite parinktį"
+    "choose_an_option": "Pasirinkite parinktį",
+    "birthday_family_denied": "Šis gimtadienių sąrašas prieinamas tik owon šeimos administratoriams.",
+    "birthday_email_already_sent": "Šio sąrašo gimtadienio laiškas jau išsiųstas. Kartojami tik naujienų straipsniai.",
+    "birthday_email_skipped": "Nė vienas nurodytas narys neturi el. pašto adreso. Laiškas praleistas.",
+    "birthday_email_skipped_short": "praleista",
+    "birthday_email_result": "El. paštas",
+    "birthday_articles_result": "Naujienų straipsniai"
 }

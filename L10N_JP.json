@@ -325,7 +325,7 @@
     "three_gen_pick_member": "メンバーを選択",
     "three_gen_search_name": "名前でメンバーを検索",
     "three_gen_view_help": "家族とメンバーを選んでから、その人の上下3世代を描画します。",
-    "birthday_publish_confirm": "この誕生月リストを、表示されているメンバーへメール送信することを確認します。",
+    "birthday_publish_confirm": "この誕生月リストのメール送信と、公開ジャーナルへのニュース記事の掲載を確認します。",
     "birthday_publish_need_confirm": "誕生月リストを公開する前に、確認ボックスにチェックを入れてください。",
     "created_at": "作成日時",
     "edit_json_content": "JSON 内容を編集",
@@ -407,5 +407,11 @@
     "relation_id": "関係番号",
     "relation_since": "開始",
     "relation_ended": "終了",
-    "choose_an_option": "選択してください"
+    "choose_an_option": "選択してください",
+    "birthday_family_denied": "この誕生月リストは owon 家族の管理者のみ利用できます。",
+    "birthday_email_already_sent": "このリストの誕生日メールは送信済みです。ニュース記事のみ再試行します。",
+    "birthday_email_skipped": "表示されているメンバーにメールアドレスがないため、メール送信を省略しました。",
+    "birthday_email_skipped_short": "省略",
+    "birthday_email_result": "メール",
+    "birthday_articles_result": "ニュース記事"
 }

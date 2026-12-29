@@ -324,7 +324,7 @@
     "three_gen_pick_member": "Choose a member",
     "three_gen_search_name": "Search members by name",
     "three_gen_view_help": "Choose a family and a member, then draw the three generations above and below that person.",
-    "birthday_publish_confirm": "I confirm sending this birthday list email to the listed members.",
+    "birthday_publish_confirm": "I confirm sending this birthday list email and publishing the public News articles.",
     "birthday_publish_need_confirm": "Check the confirmation box before publishing the birthday list.",
     "created_at": "Created",
     "edit_json_content": "Edit JSON content",
@@ -406,5 +406,11 @@
     "relation_id": "Relation ID",
     "relation_since": "Since",
     "relation_ended": "Ended",
-    "choose_an_option": "Choose an option"
+    "choose_an_option": "Choose an option",
+    "birthday_family_denied": "This birthday list is only available to the owon family administrators.",
+    "birthday_email_already_sent": "The birthday email was already sent for this list. Retrying the News articles only.",
+    "birthday_email_skipped": "No listed member has an email address. The email was skipped.",
+    "birthday_email_skipped_short": "skipped",
+    "birthday_email_result": "Email",
+    "birthday_articles_result": "News articles"
 }

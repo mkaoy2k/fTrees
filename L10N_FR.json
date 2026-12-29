@@ -325,7 +325,7 @@
     "three_gen_pick_member": "Choisir un membre",
     "three_gen_search_name": "Rechercher des membres par nom",
     "three_gen_view_help": "Choisissez une famille et un membre, puis dessinez les trois générations au-dessus et en dessous de cette personne.",
-    "birthday_publish_confirm": "Je confirme l'envoi de cette liste d'anniversaires par e-mail aux membres indiqués.",
+    "birthday_publish_confirm": "Je confirme l'envoi de cette liste d'anniversaires par e-mail et la publication des articles d'actualité publics.",
     "birthday_publish_need_confirm": "Cochez la case de confirmation avant de publier la liste d'anniversaires.",
     "created_at": "Créé",
     "edit_json_content": "Modifier le contenu JSON",
@@ -407,5 +407,11 @@
     "relation_id": "ID de relation",
     "relation_since": "Depuis",
     "relation_ended": "Terminé",
-    "choose_an_option": "Choisir une option"
+    "choose_an_option": "Choisir une option",
+    "birthday_family_denied": "Cette liste d'anniversaires est réservée aux administrateurs de la famille owon.",
+    "birthday_email_already_sent": "L'e-mail d'anniversaire de cette liste a déjà été envoyé. Seuls les articles d'actualité sont réessayés.",
+    "birthday_email_skipped": "Aucun membre indiqué n'a d'adresse e-mail. L'envoi a été ignoré.",
+    "birthday_email_skipped_short": "ignoré",
+    "birthday_email_result": "E-mail",
+    "birthday_articles_result": "Articles d'actualité"
 }

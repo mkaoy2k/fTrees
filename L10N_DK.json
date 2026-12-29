@@ -325,7 +325,7 @@
     "three_gen_pick_member": "Vælg et medlem",
     "three_gen_search_name": "Søg medlemmer efter navn",
     "three_gen_view_help": "Vælg en familie og et medlem, og tegn derefter de tre generationer over og under personen.",
-    "birthday_publish_confirm": "Jeg bekræfter, at denne fødselsdagsliste sendes som e-mail til de viste medlemmer.",
+    "birthday_publish_confirm": "Jeg bekræfter, at denne fødselsdagsliste sendes som e-mail, og at de offentlige nyhedsartikler udgives.",
     "birthday_publish_need_confirm": "Markér bekræftelsesfeltet, før fødselsdagslisten udgives.",
     "created_at": "Oprettet",
     "edit_json_content": "Rediger JSON-indhold",
@@ -407,5 +407,11 @@
     "relation_id": "Relations-id",
     "relation_since": "Siden",
     "relation_ended": "Afsluttet",
-    "choose_an_option": "Vælg en mulighed"
+    "choose_an_option": "Vælg en mulighed",
+    "birthday_family_denied": "Denne fødselsdagsliste er kun tilgængelig for administratorer af owon-familien.",
+    "birthday_email_already_sent": "Fødselsdagsmailen for denne liste er allerede sendt. Kun nyhedsartiklerne prøves igen.",
+    "birthday_email_skipped": "Ingen af de viste medlemmer har en e-mailadresse. Mailen blev sprunget over.",
+    "birthday_email_skipped_short": "sprunget over",
+    "birthday_email_result": "E-mail",
+    "birthday_articles_result": "Nyhedsartikler"
 }

@@ -103,6 +103,8 @@ from db_members import (
     get_members_when_alive,
     get_children,
     get_parents,
+    OWON_FAMILY_ID,
+    birthday_family_id,
 )
 from db_media import (
     add_member_media,
@@ -229,6 +231,8 @@ __all__ = [
     "update_member",
     "delete_member",
     "get_members_when_born_in",
+    "OWON_FAMILY_ID",
+    "birthday_family_id",
     "member_is_alive",
     "search_members",
     "get_members_when_alive",

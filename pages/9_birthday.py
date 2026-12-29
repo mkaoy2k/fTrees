@@ -1,4 +1,3 @@
-
 """
 Birthday of the Month Page
 """
@@ -10,10 +9,29 @@ from datetime import datetime
 import funcUtils as fu
 import email_utils as eu
 import birthday_helpers
+import birthday_news
 import logging
 from nav import render_sidebar, require_role
 
 log = logging.getLogger("ftpe")
+
+
+def _publish_state_key(month, year):
+    return f"{int(month):02d}-{int(year)}"
+
+
+def _require_birthday_access():
+    """Refuse the owon birthday list to a family admin of another family."""
+    role = st.session_state.get("user_state")
+    family_id = cu.current_family_id()
+    if birthday_news.birthday_access_allowed(role, family_id):
+        return
+    st.error(UI_TEXTS.get(
+        "birthday_family_denied",
+        "This birthday list is only available to the owon family administrators.",
+    ))
+    st.stop()
+
 
 def birthday_of_the_month_page():
     """Display members born in a specific month."""
@@ -45,7 +63,9 @@ def birthday_of_the_month_page():
             st.session_state.birthday_query = {
                 "month": month_number,
                 "label": selected_month,
-                "members": dbm.get_members_when_born_in(month_number),
+                "members": dbm.get_members_when_born_in(
+                    month_number, family_id=dbm.birthday_family_id()
+                ),
                 "page": 0,
             }
         except Exception as e:
@@ -99,39 +119,109 @@ def birthday_of_the_month_page():
             stored = st.session_state.get("birthday_query") or {}
             everyone = stored.get("members") or []
             label = stored.get("label") or selected_label
-            publisher = eu.configured_publisher()
+            month = int(stored.get("month") or month_number)
+            year = datetime.now().year
+            state_key = _publish_state_key(month, year)
+            prior = st.session_state.get("birthday_publish_state") or {}
+            email_already_sent = (
+                prior.get("key") == state_key and prior.get("email_sent") is True
+            )
+
             recipients = [m.get('email') for m in everyone if m.get('email')]
-            if not recipients:
-                st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['email']} {UI_TEXTS['not_found']}")
-                return
-            text_content = """Wishing you a wonderful birthday celebration!
+            email_sent_count = 0
+            email_skipped = False
+            email_failed = False
+            email_reason = None
+
+            if email_already_sent:
+                email_sent_count = int(prior.get("email_count") or 0)
+                st.info(UI_TEXTS.get(
+                    "birthday_email_already_sent",
+                    "The birthday email was already sent for this list. Retrying the News articles only.",
+                ))
+            elif not recipients:
+                email_skipped = True
+                st.info(UI_TEXTS.get(
+                    "birthday_email_skipped",
+                    "No listed member has an email address. The email was skipped.",
+                ))
+            else:
+                publisher = eu.configured_publisher()
+                text_content = """Wishing you a wonderful birthday celebration!
             May this special day bring you joy and happiness!
 
             Best regards,
             Your Family Team"""
-            card_file = eu.birthday_card_path()
-            if not os.path.exists(card_file):
-                st.error(f"❌ {fu.get_function_name()} {card_file} {UI_TEXTS['not_found']}")
-                return
-            html_content = eu.load_birthday_card()
-            # st.iframe always shows a scrollbar when the card is taller than the frame.
-            st.iframe(html_content, width="stretch", height=500, alt="Birthday card")
-            sent = publisher.publish_email(
-                subject=f"🎉 Happy Birthday Celebrations - {label} {datetime.now().year}",
-                text=text_content,
-                html=html_content,
-                attached_file=card_file,
-                recipients=recipients
+                card_file = eu.birthday_card_path()
+                if not os.path.exists(card_file):
+                    st.error(f"❌ {fu.get_function_name()} {card_file} {UI_TEXTS['not_found']}")
+                    email_failed = True
+                    email_reason = "card-missing"
+                else:
+                    html_content = eu.load_birthday_card()
+                    # st.iframe always shows a scrollbar when the card is taller than the frame.
+                    st.iframe(html_content, width="stretch", height=500, alt="Birthday card")
+                    sent = publisher.publish_email(
+                        subject=f"🎉 Happy Birthday Celebrations - {label} {datetime.now().year}",
+                        text=text_content,
+                        html=html_content,
+                        attached_file=card_file,
+                        recipients=recipients
+                    )
+                    if sent:
+                        email_sent_count = len(recipients)
+                    else:
+                        email_failed = True
+                        email_reason = getattr(publisher, "last_error", None) or "smtp-send"
+                        log.error("Birthday mail was not sent. reason=%s", email_reason)
+
+            article_result = birthday_news.publish_birthday_articles(
+                month, year, everyone, family_id=dbm.birthday_family_id()
             )
-            if sent:
+            articles_ok = int(article_result.get("published") or 0)
+            articles_failed = int(article_result.get("failed") or 0)
+
+            st.session_state.birthday_publish_state = {
+                "key": state_key,
+                "email_sent": email_already_sent or (email_sent_count > 0 and not email_failed),
+                "email_count": email_sent_count if not email_already_sent else prior.get("email_count") or email_sent_count,
+                "articles_published": articles_ok,
+            }
+
+            if email_already_sent:
                 st.success(
-                    f"✅ {UI_TEXTS['birthday']} {UI_TEXTS['list']} {UI_TEXTS['published']}  "
-                    f"{UI_TEXTS['count']}: {len(recipients)}"
+                    f"✅ {UI_TEXTS.get('birthday_email_result', 'Email')}: "
+                    f"{UI_TEXTS['count']}: {email_sent_count}"
+                )
+            elif email_skipped:
+                st.success(
+                    f"✅ {UI_TEXTS.get('birthday_email_result', 'Email')}: "
+                    f"{UI_TEXTS.get('birthday_email_skipped_short', 'skipped')}"
+                )
+            elif email_failed:
+                reason = email_reason or "smtp-send"
+                st.error(
+                    f"❌ {UI_TEXTS.get('birthday_email_result', 'Email')} "
+                    f"{UI_TEXTS['failed']} ({reason}). "
+                    f"{UI_TEXTS['count']}: 0"
                 )
             else:
-                reason = getattr(publisher, "last_error", None) or "smtp-send"
-                log.error("Birthday mail was not sent. reason=%s", reason)
-                st.error(f"❌ {fu.get_function_name()} {UI_TEXTS['email']} {UI_TEXTS['failed']} ({reason})")
+                st.success(
+                    f"✅ {UI_TEXTS['birthday']} {UI_TEXTS['list']} {UI_TEXTS['published']}  "
+                    f"{UI_TEXTS['count']}: {email_sent_count}"
+                )
+
+            if articles_failed:
+                st.error(
+                    f"❌ {UI_TEXTS.get('birthday_articles_result', 'News articles')}: "
+                    f"{UI_TEXTS['published']} {articles_ok}, "
+                    f"{UI_TEXTS['failed']} {articles_failed}"
+                )
+            else:
+                st.success(
+                    f"✅ {UI_TEXTS.get('birthday_articles_result', 'News articles')}: "
+                    f"{articles_ok}"
+                )
 
         def on_download():
             try:
@@ -150,7 +240,7 @@ def birthday_of_the_month_page():
         confirm_publish = st.checkbox(
             UI_TEXTS.get(
                 "birthday_publish_confirm",
-                "I confirm sending this birthday list email to the listed members.",
+                "I confirm sending this birthday list email and publishing the public News articles.",
             ),
             key="birthday_publish_confirm",
         )
@@ -199,5 +289,6 @@ if not st.session_state.get('authenticated', False):
     st.switch_page("fTrees.py")
 else:
     require_role(dbm.User_State['p_admin'], dbm.User_State['f_admin'])
+    _require_birthday_access()
     sidebar()
     main()
