@@ -116,6 +116,10 @@ class CatalogTests(unittest.TestCase):
             "relation_since",
             "relation_ended",
             "choose_an_option",
+            "login_intro",
+            "login_intro_member",
+            "login_intro_family_admin",
+            "login_intro_platform_admin",
         )
         self.assertEqual(tw["newsletter_ops_link"], "開啟 FamilyTreesOps")
         self.assertEqual(cn["newsletter_ops_link"], "打开 FamilyTreesOps")

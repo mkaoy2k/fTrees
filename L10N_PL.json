@@ -412,5 +412,9 @@
     "birthday_email_skipped": "Żaden z wymienionych członków nie ma adresu e-mail. Wysyłka została pominięta.",
     "birthday_email_skipped_short": "pominięto",
     "birthday_email_result": "E-mail",
-    "birthday_articles_result": "Artykuły z aktualnościami"
+    "birthday_articles_result": "Artykuły z aktualnościami",
+    "login_intro": "Ta usługa internetowa jest częścią platformy FamilyTrees. Jest przeznaczona dla zarejestrowanych członków rodziny i administratorów, aby mogli zarządzać użytkownikami front-end i bazą danych back-end. Dzięki tej usłudze:",
+    "login_intro_member": "Zarejestrowani członkowie mogą przeglądać dane swojej rodziny i oglądać własne drzewo genealogiczne.",
+    "login_intro_family_admin": "Administratorzy rodziny mogą zarządzać informacjami o członkach swojej rodziny.",
+    "login_intro_platform_admin": "Administratorzy platformy mogą zarządzać wszystkimi drzewami genealogicznymi."
 }

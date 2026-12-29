@@ -414,5 +414,9 @@
     "birthday_email_skipped": "Kein aufgeführtes Mitglied hat eine E-Mail-Adresse. Der Versand wurde übersprungen.",
     "birthday_email_skipped_short": "übersprungen",
     "birthday_email_result": "E-Mail",
-    "birthday_articles_result": "News-Artikel"
+    "birthday_articles_result": "News-Artikel",
+    "login_intro": "Dieser webbasierte Dienst ist Teil der FamilyTrees-Plattform. Er richtet sich an registrierte Familienmitglieder und Administratoren, die Frontend-Benutzer und die Backend-Datenbank verwalten. Mit diesem Dienst:",
+    "login_intro_member": "Registrierte Mitglieder können ihre Familiendaten einsehen und ihren eigenen Familienstammbaum erkunden.",
+    "login_intro_family_admin": "Familienadministratoren können die Angaben ihrer Familienmitglieder verwalten.",
+    "login_intro_platform_admin": "Plattform-Administratoren können alle Familienstammbäume verwalten."
 }

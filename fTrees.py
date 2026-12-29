@@ -131,6 +131,18 @@ _RESET_PASSWORD_SUCCESS = (
 _RESET_TOKEN_INVALID = (
     "Invalid or expired token. Please request a new password reset."
 )
+_LOGIN_INTRO = (
+    "This web-based service is part of the FamilyTrees Platform. It is designed for registered family members and administrators to manage front-end users and the back-end database. With this service:"
+)
+_LOGIN_INTRO_MEMBER = (
+    "Registered members can view their family data and explore their own family tree."
+)
+_LOGIN_INTRO_FAMILY_ADMIN = (
+    "Family administrators can manage their family members' information."
+)
+_LOGIN_INTRO_PLATFORM_ADMIN = (
+    "Platform administrators can manage all family trees."
+)
 
 
 def _ui_text(key, fallback):
@@ -273,6 +285,17 @@ def _login_heading():
     if release:
         return f"{brand} {release}"
     return brand
+
+
+def _show_login_intro():
+    """Role summary under the signed-out login form. Missing keys stay English."""
+    intro = _ui_text("login_intro", _LOGIN_INTRO)
+    member = _ui_text("login_intro_member", _LOGIN_INTRO_MEMBER)
+    family_admin = _ui_text("login_intro_family_admin", _LOGIN_INTRO_FAMILY_ADMIN)
+    platform_admin = _ui_text("login_intro_platform_admin", _LOGIN_INTRO_PLATFORM_ADMIN)
+    st.markdown(
+        f"{intro}\n\n- {member}\n- {family_admin}\n- {platform_admin}"
+    )
 
 
 def _query_reset_token():
@@ -661,6 +684,9 @@ def show_login_page():
                 else:
                     au.record_auth_attempt(email, "login")
                     st.error(f"{fu.get_function_name()} {UI_TEXTS['email']} or {UI_TEXTS['password']} {UI_TEXTS['not_found']}")
+
+            # Below the form and any login error, still in the form column.
+            _show_login_intro()
 
 def show_fmember_sidebar():
     """Display the family member sidebar with personal navigation options."""

@@ -413,5 +413,9 @@
     "birthday_email_skipped": "Ingen af de viste medlemmer har en e-mailadresse. Mailen blev sprunget over.",
     "birthday_email_skipped_short": "sprunget over",
     "birthday_email_result": "E-mail",
-    "birthday_articles_result": "Nyhedsartikler"
+    "birthday_articles_result": "Nyhedsartikler",
+    "login_intro": "Denne webbaserede tjeneste er en del af FamilyTrees-platformen. Den er beregnet til registrerede familiemedlemmer og administratorer, så de kan administrere front-end-brugere og back-end-databasen. Med denne tjeneste:",
+    "login_intro_member": "Registrerede medlemmer kan se deres familiedata og udforske deres eget familie træ.",
+    "login_intro_family_admin": "Familieadministratorer kan administrere oplysningerne om deres familiemedlemmer.",
+    "login_intro_platform_admin": "Platformsadministratorer kan administrere alle familie træer."
 }
