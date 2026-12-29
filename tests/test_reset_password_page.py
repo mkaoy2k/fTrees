@@ -347,6 +347,9 @@ class ResetPasswordPageTests(unittest.TestCase):
     def test_forgot_password_screen_shows_one_reset_password_heading(self):
         painted = self._settled()
         self.assertEqual(self._reset_password_headings(painted), ["Reset Password"])
+        source = (ROOT / "fTrees.py").read_text(encoding="utf-8")
+        self.assertIn('st.title("Reset Password")', source)
+        self.assertNotIn("_reset_password_heading", source)
         self.assertEqual(painted["forms"], ["request_reset_form"])
         self.assertTrue(any(BACK in label for label in painted["buttons"]))
 

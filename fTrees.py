@@ -179,49 +179,6 @@ button[kind="primaryFormSubmit"]:active {{
 </style>
 """
 
-# Streamlit 1.54 through 1.66.1 paint st.form as a div. Password managers and
-# the "form ancestor" check need a real <form>. novalidate keeps native
-# type=email constraint checks from blocking identifiers the login lookup
-# accepts. Submit stays a Streamlit click; this wrapper only provides ancestry.
-_AUTH_FORM_ANCESTOR_JS = """
-<script>
-(function () {
-  function wrapAuthForms() {
-    document.querySelectorAll('form[data-portal-auth-form]').forEach(function (form) {
-      if (!form.querySelector('[data-testid="stForm"]')) {
-        form.remove();
-      }
-    });
-    document.querySelectorAll('[data-testid="stForm"]').forEach(function (host) {
-      if (host.closest('form')) {
-        return;
-      }
-      var parent = host.parentNode;
-      if (!parent) {
-        return;
-      }
-      var form = document.createElement('form');
-      form.setAttribute('novalidate', 'novalidate');
-      form.setAttribute('data-portal-auth-form', '1');
-      form.addEventListener('submit', function (event) {
-        event.preventDefault();
-      });
-      parent.insertBefore(form, host);
-      form.appendChild(host);
-    });
-  }
-  wrapAuthForms();
-  if (!window.__portalAuthFormObserver) {
-    window.__portalAuthFormObserver = new MutationObserver(wrapAuthForms);
-    window.__portalAuthFormObserver.observe(document.documentElement, {
-      childList: true,
-      subtree: true
-    });
-  }
-})();
-</script>
-"""
-
 
 _TEXT_INPUT_PARAMS = None
 
@@ -297,25 +254,25 @@ def _login_password_input(label):
 
 
 def _apply_signed_out_auth_chrome():
-    """Contrast for signed-out primary buttons, plus a real form ancestor."""
-    st.markdown(_SIGNED_OUT_BUTTON_CSS, unsafe_allow_html=True)
+    """Contrast for signed-out primary buttons.
+
+    Style-only HTML goes to Streamlit's event container, so the login
+    layout does not pick up a blank markdown gap.
+    """
     html = getattr(st, "html", None)
     if callable(html):
-        try:
-            html(_AUTH_FORM_ANCESTOR_JS, unsafe_allow_javascript=True)
-            return
-        except TypeError:
-            pass
-    try:
-        import streamlit.components.v1 as components
-        components.html(_AUTH_FORM_ANCESTOR_JS, height=0)
-    except Exception:
-        st.markdown(_AUTH_FORM_ANCESTOR_JS, unsafe_allow_html=True)
+        html(_SIGNED_OUT_BUTTON_CSS)
+        return
+    st.markdown(_SIGNED_OUT_BUTTON_CSS, unsafe_allow_html=True)
 
 
-def _reset_password_heading():
-    """Localized Reset Password heading from keys every catalog already has."""
-    return f"{_ui_text('reset', 'Reset')} {_ui_text('password', 'Password')}"
+def _login_heading():
+    """App name for the login h1. An empty APP_NAME used to paint a blank title."""
+    brand = str(os.getenv("APP_NAME", "") or "").strip() or "FamilyTrees"
+    release = str(os.getenv("RELEASE", "") or "").strip()
+    if release:
+        return f"{brand} {release}"
+    return brand
 
 
 def _query_reset_token():
@@ -354,7 +311,7 @@ def _abandon_reset_page():
 def show_reset_password_page():
     """Display the password reset page"""
     _apply_signed_out_auth_chrome()
-    st.title(_reset_password_heading())
+    st.title("Reset Password")
     
     # Initialize reset state if not exists
     if 'reset_token' not in st.session_state:
@@ -637,7 +594,7 @@ def show_login_page():
     # One h1 on the signed-out login screen. Layout stays the app name, then
     # the centered Admin Login block.
     _apply_signed_out_auth_chrome()
-    st.title(f"{os.getenv('APP_NAME', '')} {os.getenv('RELEASE', '')}")
+    st.title(_login_heading())
     
     # Center the login form
     col1, col2, col3 = st.columns([1, 2, 1])
@@ -646,10 +603,10 @@ def show_login_page():
         with st.container():
             st.markdown(f"<h2 style='text-align: center;'>{UI_TEXTS['admin']} {UI_TEXTS['login']}</h2>", unsafe_allow_html=True)
 
-            # Email, password, and Login share a form so Enter submits login
-            # and the password field has a form ancestor. Forgot Password stays
-            # outside: it must work with empty fields, and Enter must not fire it.
-            # Data-editing forms keep enter_to_submit=False; this login form does not.
+            # Email, password, Login, and Forgot Password share one form so
+            # Enter submits Login, the first submit button. Forgot Password
+            # still works with empty fields. Data-editing forms keep
+            # enter_to_submit=False; this login form does not.
             with st.form("login_form", border=False, enter_to_submit=True):
                 email = _login_email_input(f"{UI_TEXTS['email']}")
                 password = _login_password_input(f"{UI_TEXTS['password']}")

@@ -230,6 +230,12 @@ class LoginPageRenderTests(unittest.TestCase):
     def _rerun(self, *args, **kwargs):
         raise _Rerun()
 
+    def test_empty_app_name_falls_back_to_familytrees(self):
+        with patch.dict(os.environ, {"APP_NAME": "", "RELEASE": ""}, clear=False):
+            self.assertEqual(ft._login_heading(), "FamilyTrees")
+        with patch.dict(os.environ, {"APP_NAME": "  ", "RELEASE": "2.6"}, clear=False):
+            self.assertEqual(ft._login_heading(), "FamilyTrees 2.6")
+
     def test_login_screen_uses_one_title_and_a_login_form(self):
         ft.show_login_page()
         self.assertEqual(self.titles, ["FamilyTrees"])
@@ -291,10 +297,10 @@ class LoginPageRenderTests(unittest.TestCase):
         self.assertLess(form_at, login_at)
         self.assertLess(login_at, forgot_at)
         self.assertIn("enter_to_submit=True", page)
-        self.assertIn(
-            'st.title(f"{os.getenv(\'APP_NAME\', \'\')} {os.getenv(\'RELEASE\', \'\')}")',
-            page,
-        )
+        self.assertIn("st.title(_login_heading())", page)
+        self.assertNotIn("MutationObserver", source)
+        self.assertNotIn("data-portal-auth-form", source)
+        self.assertNotIn("_AUTH_FORM_ANCESTOR_JS", source)
         member = source[
             source.index("def show_fmember_content()"):source.index("def show_fadmin_content()")
         ]
