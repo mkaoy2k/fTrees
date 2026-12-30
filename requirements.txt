@@ -84,6 +84,8 @@ narwhals==2.27.1
     # via altair
 networkx==3.7
     # via pyvis
+nh3==0.3.8
+    # via ftrees
 numpy==2.5.4
     # via
     #   pandas

@@ -436,7 +436,9 @@ fTrees/
 │   ├── test_family_accounts.py # Family account tests
 │   ├── test_family_picker.py # Shared family picker and 3G member search
 │   ├── test_family_subscribe_smoke.py # Subscribe gate and article family scope
-│   ├── test_feedback_input.py # Feedback plain text and URL checks
+│   ├── test_feedback_html.py # Feedback HTML allowlist and plain-text rule
+│   ├── test_feedback_input.py # Feedback HTML, plain text, and URL checks
+│   ├── test_repair_feedback_html.py # Repair stored feedback HTML for articles 253-256
 │   ├── test_https_redirect.py # HTTP to HTTPS redirects on journal and editor
 │   ├── test_l10n.py      # Localization tests
 │   ├── test_log_activity.py # Login/logout activity log tests

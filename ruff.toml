@@ -11,3 +11,5 @@ select = ["F", "E"]
 "tests/*" = ["E402"]
 # Pages do the same so root-dir modules stay importable from pages/.
 "pages/*.py" = ["E402"]
+# Owner-run scripts insert the repo root before importing app modules.
+"scripts/*.py" = ["E402"]

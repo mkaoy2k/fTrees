@@ -67,13 +67,13 @@ from flask import Flask, abort, has_request_context, request, redirect, render_t
 from flask_wtf.csrf import CSRFProtect, generate_csrf, CSRFError
 from flask_mail import Mail
 import argparse
-import html
 import os
 import sys
 import threading
 import email_utils as eu
 import auth_utils as au
 import db_utils as dbm
+from feedback_html import escape_feedback, prepare_feedback_content
 from funcUtils import (
     OPS_DANISH,
     OPS_ENGLISH,
@@ -1232,21 +1232,16 @@ def contact():
 
 def _feedback_escape(value):
     """Escape one feedback value for HTML. None becomes an empty string."""
-    if value is None:
-        return ""
-    return html.escape(str(value), quote=True)
+    return escape_feedback(value)
 
 
 def _feedback_plain(value):
-    """Escape feedback text, then keep line breaks as <br>.
+    """Prepare feedback content for storage and the admin notice.
 
-    Approved feedback is rendered with |safe. Escaping first stores a typed
-    tag as text. The <br> is added after that, so it is the only markup this
-    function introduces and a typed "<br>" stays visible text. CRLF and CR
-    are normalized before the replacement so each submitted line breaks once.
+    HTML submissions are sanitized with an allowlist. Inline-only HTML and
+    plain text keep line breaks as <br>. See feedback_html.prepare_feedback_content.
     """
-    escaped = _feedback_escape(value)
-    return escaped.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>\n")
+    return prepare_feedback_content(value)
 
 
 @app.route("/feedback", methods=['GET', 'POST'])
@@ -1286,11 +1281,11 @@ def feedback():
             log.debug(f"Form data after validation: {form.data}")
             
             # Process the form data.
-            # Content is stored escaped because public pages render it with
-            # |safe after an admin changes the category. Title, author, and
-            # source stay plain text: those templates autoescape, and escaping
-            # them here would show "&amp;" on the page. The admin mail below
-            # escapes every interpolated field, including those three.
+            # Content is stored ready for |safe. HTML is sanitized; plain
+            # text is escaped and keeps <br>. Title, author, and source stay
+            # plain text: those templates autoescape, and escaping them here
+            # would show "&amp;" on the page. The admin mail below escapes
+            # every interpolated field except the already-prepared content.
             title = form.title.data
             content = _feedback_plain(form.content.data)
             l10n = form.l10n.data
@@ -1353,9 +1348,10 @@ def feedback():
                         if article_id:
                             log.debug(f"Successfully created article with ID: {article_id}")
                             
-                            # Send email to admin. Content is already escaped
-                            # plain text with <br>. Escape every other field
-                            # the same way so the HTML mail cannot run tags.
+                            # Send email to admin. Content is already
+                            # sanitized HTML or escaped plain text. Escape
+                            # every other field so the HTML mail cannot run
+                            # tags from those fields.
                             to_emails = [context.get('admin_email')]
                             subject = f"New Feedback Article: {article_id}"
                             html_body = (

@@ -22,6 +22,8 @@ data/users.json
 data/me.csv
 *.dump
 *.dump.partial
+# Local repair backups written by scripts/repair_feedback_html.py
+repair-feedback-html-backup*.json
 subs/data/*.db
 *.sqlite3
 *.db-journal
