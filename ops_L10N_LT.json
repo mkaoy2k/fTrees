@@ -396,5 +396,12 @@
     "TRANSLATION_CROSS_FAMILY": "Skirtingų šeimų straipsniai negali dalytis vertimų grupe.",
     "TRANSLATION_NEED_LANGUAGE": "Prieš patvirtindami pasirinkite palaikomą kalbą.",
     "TRANSLATION_FAILED": "Nepavyko išsaugoti kalbos ir vertimų grupės.",
-    "TRANSLATION_SELF": "Straipsnis negali būti savo paties vertimas."
+    "TRANSLATION_SELF": "Straipsnis negali būti savo paties vertimas.",
+    "TRANSLATION_KEEP": "Palikti dabartinę grupę {group}: {members}",
+    "TRANSLATION_CURRENT_GROUP": "Dabartinė vertimų grupė {group}: {members}",
+    "TRANSLATION_STALE": "Šis straipsnis pasikeitė. Įkelkite iš naujo ir bandykite dar kartą.",
+    "TRANSLATION_NEED_LANGUAGE_SAVE": "Prieš išsaugodami pasirinkite palaikomą kalbą.",
+    "TRANSLATION_APPROVED_SAVED": "Straipsnis {id} patvirtintas ir išsaugotas.",
+    "TRANSLATION_DISSOLVED": "Straipsnis {id} liko vienas, todėl jo vertimų grupė buvo išvalyta.",
+    "TRANSLATION_OLDER_BLOCKED": "Straipsnio ID {id} negalima naudoti: {reason}"
 }

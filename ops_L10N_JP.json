@@ -396,5 +396,12 @@
     "TRANSLATION_CROSS_FAMILY": "異なる家族の記事は翻訳グループを共有できません。",
     "TRANSLATION_NEED_LANGUAGE": "承認する前に対応言語を選んでください。",
     "TRANSLATION_FAILED": "言語と翻訳グループを保存できませんでした。",
-    "TRANSLATION_SELF": "記事を自分自身の翻訳にはできません。"
+    "TRANSLATION_SELF": "記事を自分自身の翻訳にはできません。",
+    "TRANSLATION_KEEP": "現在の翻訳グループ {group} を維持: {members}",
+    "TRANSLATION_CURRENT_GROUP": "現在の翻訳グループ {group}: {members}",
+    "TRANSLATION_STALE": "この記事は変更されています。再読み込みしてからやり直してください。",
+    "TRANSLATION_NEED_LANGUAGE_SAVE": "保存する前に対応言語を選んでください。",
+    "TRANSLATION_APPROVED_SAVED": "記事 {id} は承認され、保存されました。",
+    "TRANSLATION_DISSOLVED": "記事 {id} だけが残ったため、翻訳グループを解除しました。",
+    "TRANSLATION_OLDER_BLOCKED": "記事ID {id} は使えません: {reason}"
 }

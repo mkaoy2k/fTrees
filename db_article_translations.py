@@ -3,7 +3,8 @@
 ``articles.translation_group`` links language versions of one story.
 The journal turns that integer into hreflang links. Admins never type
 the group number: they pick another approved public article in the
-same family, or leave the article standalone.
+same family, keep the article's current group, or leave it standalone.
+Only an explicit standalone choice removes an article from its group.
 
 A family id is required on every read and write. ``all_families`` is
 not accepted, so a family admin cannot reach another family's rows by
@@ -49,6 +50,9 @@ TRANSLATION_CANDIDATE_LIMIT = 40
 _TRANSLATION_LOCK_NS = 87231401
 
 LANGUAGE_PLACEHOLDER = ""
+# Explicit Translation of choice: leave the stored group unchanged.
+KEEP_GROUP = "keep"
+_EXPECTED_UNSET = object()
 
 
 def supported_article_languages():
@@ -68,6 +72,38 @@ def articles_have_translation_group():
         log.error("Error reading article columns: %s", exc)
         return False
     return "translation_group" in columns
+
+
+def list_group_members(family_id, group_id, *, actor_family_id=None, platform_admin=False):
+    """Every row in this family that stores ``group_id``, including pending ones.
+
+    The keep-current-group label names these members. A missing family,
+    group, or column returns an empty list.
+    """
+    family = _required_family(family_id)
+    number = _optional_group_id(group_id)
+    if family is None or number is None or not articles_have_translation_group():
+        return []
+    if not actor_may_use_family(
+        family, actor_family_id=actor_family_id, platform_admin=platform_admin,
+    ):
+        return []
+    family_sql, family_params = _family_clause(family)
+    try:
+        with get_db_connection() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT id, title, l10n, is_censored, category, translation_group
+                FROM {_article_table()}
+                WHERE {_group_col()} = %s AND {family_sql}
+                ORDER BY id ASC
+                """,
+                (number, *family_params),
+            ).fetchall()
+        return [dict(row) for row in rows]
+    except DatabaseError as exc:
+        log.error("Error listing translation group %s: %s", number, exc)
+        return []
 
 
 def translation_choice_for_article(article, family_id, *, actor_family_id=None, platform_admin=False):
@@ -415,38 +451,83 @@ def _resolve_target_group(conn, family_id, target, article_id, l10n):
     return target_id, True, None
 
 
-def _apply_group(conn, article, family_id, translation_of, l10n):
-    """Move ``article`` onto the chosen translation, or to standalone.
+def _same_language(stored, expected):
+    left = "" if stored is None else str(stored)
+    right = "" if expected is None else str(expected)
+    return left == right
 
-    ``translation_of`` is an article id, or None for standalone.
-    Returns an error dict or None.
+
+def _stale_article(article, expected_l10n, expected_group):
+    """Refuse when the locked row no longer matches what the page showed."""
+    if expected_l10n is not _EXPECTED_UNSET and not _same_language(
+        article.get("l10n"), expected_l10n,
+    ):
+        return _fail("stale", article_id=article.get("id"))
+    if expected_group is not _EXPECTED_UNSET and (
+        _optional_group_id(article.get("translation_group"))
+        != _optional_group_id(expected_group)
+    ):
+        return _fail("stale", article_id=article.get("id"))
+    return None
+
+
+def _keep_current_group(conn, article, family_id, l10n):
+    """Leave the stored group in place after checking language conflicts.
+
+    Returns ``(dissolved_id, error)``. Keeping never dissolves a group.
     """
     current = _optional_group_id(article.get("translation_group"))
+    if current is None:
+        return None, None
+    members = _lock_group_members(conn, family_id, current)
+    conflict = _conflict_in_rows(members, l10n, exclude_id=article["id"])
+    if conflict is not None:
+        return None, _fail(
+            "language_conflict",
+            article_id=conflict["id"],
+            title=conflict.get("title") or "",
+        )
+    return None, None
+
+
+def _apply_group(conn, article, family_id, translation_of, l10n):
+    """Move ``article`` onto the chosen translation, keep its group, or stand alone.
+
+    ``translation_of`` is an article id, ``KEEP_GROUP``, or None for standalone.
+    Only None removes the article from its group. Returns ``(error, dissolved_id)``.
+    """
+    current = _optional_group_id(article.get("translation_group"))
+    if translation_of == KEEP_GROUP:
+        dissolved, error = _keep_current_group(conn, article, family_id, l10n)
+        return error, dissolved
+
     target_id = _positive_id(translation_of)
     if translation_of not in (None, "", 0) and target_id is None:
-        return _fail("not_found", article_id=translation_of)
+        return _fail("not_found", article_id=translation_of), None
 
     if target_id is None:
+        dissolved = None
         if current is not None:
-            _leave_group(conn, article, family_id)
-        return None
+            dissolved = _leave_group(conn, article, family_id)
+        return None, dissolved
 
     locked = _lock_ids(conn, family_id, [article["id"], target_id])
     target = locked.get(target_id)
     if target is None:
         # The row may exist in another family. Do not say which.
-        return _fail("not_found", article_id=target_id)
+        return _fail("not_found", article_id=target_id), None
     group_id, also_set_target, error = _resolve_target_group(
         conn, family_id, target, article["id"], l10n,
     )
     if error:
-        return error
+        return error, None
+    dissolved = None
     if current is not None and current != group_id:
-        _leave_group(conn, article, family_id)
+        dissolved = _leave_group(conn, article, family_id)
     if also_set_target:
         _set_group(conn, target_id, family_id, group_id)
     _set_group(conn, article["id"], family_id, group_id)
-    return None
+    return None, dissolved
 
 
 def _require_language(l10n):
@@ -466,12 +547,17 @@ def approve_article_with_translation(
     family_id=None,
     actor_family_id=None,
     platform_admin=False,
+    expected_l10n=_EXPECTED_UNSET,
+    expected_group=_EXPECTED_UNSET,
 ):
     """Approve one pending article and save category, language, and group.
 
     All four fields commit together, or none of them do. The article must
     still be pending and must belong to ``family_id``. ``translation_of``
-    is another article id in that family, or None for standalone.
+    is another article id in that family, ``KEEP_GROUP`` to leave the
+    stored group unchanged, or None for standalone. When ``expected_l10n``
+    and ``expected_group`` are passed, a locked row that no longer matches
+    them is refused as stale.
     """
     number = _positive_id(article_id)
     family = _required_family(family_id)
@@ -490,7 +576,9 @@ def approve_article_with_translation(
     language_error = _require_language(l10n)
     if language_error:
         return language_error
-    if _is_contact(category) and _positive_id(translation_of):
+    if _is_contact(category) and (
+        translation_of == KEEP_GROUP or _positive_id(translation_of)
+    ):
         return _fail("contact")
 
     try:
@@ -500,9 +588,14 @@ def approve_article_with_translation(
             article = locked.get(number)
             if article is None:
                 return _fail("not_found", article_id=number)
+            stale = _stale_article(article, expected_l10n, expected_group)
+            if stale:
+                return stale
             if article.get("is_censored") != Article_State["pending"]:
                 return _fail("not_pending", article_id=number)
-            if _is_contact(article.get("category")) and _positive_id(translation_of):
+            if _is_contact(article.get("category")) and (
+                translation_of == KEEP_GROUP or _positive_id(translation_of)
+            ):
                 return _fail("contact")
 
             family_sql, family_params = _family_clause(family)
@@ -518,10 +611,11 @@ def approve_article_with_translation(
             article["l10n"] = l10n
             article["is_censored"] = Article_State["approved"]
             if _is_contact(category):
+                dissolved = None
                 if _optional_group_id(article.get("translation_group")) is not None:
-                    _leave_group(conn, article, family)
-                return _ok(article_id=number, translation_group=None)
-            error = _apply_group(conn, article, family, translation_of, l10n)
+                    dissolved = _leave_group(conn, article, family)
+                return _ok(article_id=number, translation_group=None, dissolved_id=dissolved)
+            error, dissolved = _apply_group(conn, article, family, translation_of, l10n)
             if error:
                 raise _Abort(error)
             stored = conn.execute(
@@ -531,6 +625,7 @@ def approve_article_with_translation(
             return _ok(
                 article_id=number,
                 translation_group=None if not stored else stored.get("translation_group"),
+                dissolved_id=dissolved,
             )
     except _Abort as abort:
         return abort.result
@@ -547,11 +642,14 @@ def save_article_translation(
     family_id=None,
     actor_family_id=None,
     platform_admin=False,
+    expected_l10n=_EXPECTED_UNSET,
+    expected_group=_EXPECTED_UNSET,
 ):
     """Save language and translation group for one article already in this family.
 
     Used after approval from the article-ID lookup. Does not change review
-    state or category. Contact rows cannot join a group.
+    state or category. Contact rows cannot join a group. ``KEEP_GROUP``
+    leaves the stored group unchanged and still checks language conflicts.
     """
     number = _positive_id(article_id)
     family = _required_family(family_id)
@@ -574,8 +672,11 @@ def save_article_translation(
             article = locked.get(number)
             if article is None:
                 return _fail("not_found", article_id=number)
+            stale = _stale_article(article, expected_l10n, expected_group)
+            if stale:
+                return stale
             if _is_contact(article.get("category")):
-                if _positive_id(translation_of):
+                if translation_of == KEEP_GROUP or _positive_id(translation_of):
                     return _fail("contact")
                 family_sql, family_params = _family_clause(family)
                 conn.execute(
@@ -605,7 +706,7 @@ def save_article_translation(
             ) and target_id is not None:
                 raise _Abort(_fail("not_public", article_id=number))
 
-            error = _apply_group(conn, article, family, translation_of, l10n)
+            error, dissolved = _apply_group(conn, article, family, translation_of, l10n)
             if error:
                 raise _Abort(error)
             stored = conn.execute(
@@ -615,6 +716,7 @@ def save_article_translation(
             return _ok(
                 article_id=number,
                 translation_group=None if not stored else stored.get("translation_group"),
+                dissolved_id=dissolved,
             )
     except _Abort as abort:
         return abort.result

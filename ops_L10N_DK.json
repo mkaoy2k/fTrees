@@ -396,5 +396,12 @@
     "TRANSLATION_CROSS_FAMILY": "Artikler fra forskellige familier kan ikke dele en oversættelsesgruppe.",
     "TRANSLATION_NEED_LANGUAGE": "Vælg et understøttet sprog, før du godkender.",
     "TRANSLATION_FAILED": "Sproget og oversættelsesgruppen kunne ikke gemmes.",
-    "TRANSLATION_SELF": "En artikel kan ikke være en oversættelse af sig selv."
+    "TRANSLATION_SELF": "En artikel kan ikke være en oversættelse af sig selv.",
+    "TRANSLATION_KEEP": "Behold den nuværende gruppe {group}: {members}",
+    "TRANSLATION_CURRENT_GROUP": "Nuværende oversættelsesgruppe {group}: {members}",
+    "TRANSLATION_STALE": "Denne artikel er ændret. Genindlæs og prøv igen.",
+    "TRANSLATION_NEED_LANGUAGE_SAVE": "Vælg et understøttet sprog, før du gemmer.",
+    "TRANSLATION_APPROVED_SAVED": "Artikel {id} blev godkendt og gemt.",
+    "TRANSLATION_DISSOLVED": "Artikel {id} blev efterladt alene, så dens oversættelsesgruppe blev ryddet.",
+    "TRANSLATION_OLDER_BLOCKED": "Artikel-id {id} kan ikke bruges: {reason}"
 }

@@ -58,6 +58,32 @@ def _select(app, key):
     raise AssertionError(f"missing selectbox {key}: {[w.key for w in app.selectbox]}")
 
 
+def _number(app, key):
+    for widget in app.number_input:
+        if widget.key == key:
+            return widget
+    raise AssertionError(f"missing number_input {key}: {[w.key for w in app.number_input]}")
+
+
+def _texts(items):
+    return " ".join(str(item.value) for item in items)
+
+
+def _approve_button(app, article_id):
+    return next(
+        button for button in app.button if button.label.startswith(f"Approve ID: {article_id}")
+    )
+
+
+def _lookup(app, article_id):
+    id_inputs = [widget for widget in app.number_input if widget.label.startswith("Article ID")]
+    id_inputs[0].set_value(article_id)
+    app.run()
+    query = next(button for button in app.button if button.label == "Query By ID")
+    query.click()
+    app.run()
+
+
 class ArticleManagementTranslationPageTests(IsolatedSchema, unittest.TestCase):
     def setUp(self):
         IsolatedSchema.setUp(self)
@@ -197,6 +223,163 @@ class ArticleManagementTranslationPageTests(IsolatedSchema, unittest.TestCase):
         self.assertEqual(_row(253)["l10n"], "German")
         successes = " ".join(str(item.value) for item in app.success)
         self.assertIn("253", successes)
+
+    def test_pre_grouped_pending_approve_keeps_its_group(self):
+        with dbm.get_db_connection() as conn:
+            conn.execute("UPDATE articles SET translation_group = 253 WHERE id IN (253, 254)")
+        app = _run_page()
+        choice = _select(app, "review_254_choice")
+        self.assertEqual(choice.value, dbm.KEEP_GROUP)
+        labels = [str(option) for option in choice.options]
+        self.assertTrue(any("Keep current group 253" in label for label in labels))
+        self.assertTrue(any("253" in label and "254" in label for label in labels))
+        with patch("email_utils.configured_publisher") as publisher:
+            publisher.return_value.publish_email.return_value = True
+            publisher.return_value.last_error = None
+            _approve_button(app, 254).click()
+            app.run()
+        self.assertEqual(_row(254)["is_censored"], dbm.Article_State["approved"])
+        self.assertEqual(_row(254)["translation_group"], 253)
+        self.assertEqual(_row(253)["translation_group"], 253)
+
+    def test_language_only_lookup_save_keeps_pending_sibling_group(self):
+        with dbm.get_db_connection() as conn:
+            conn.execute("UPDATE articles SET translation_group = 253 WHERE id IN (253, 254)")
+        app = _run_page()
+        _lookup(app, 253)
+        choice = _select(app, "lookup_253_choice")
+        self.assertEqual(choice.value, dbm.KEEP_GROUP)
+        _select(app, "lookup_253_lang").set_value("German")
+        app.run()
+        save = next(button for button in app.button if button.label == "Save language and translation")
+        save.click()
+        app.run()
+        self.assertEqual(_row(253)["l10n"], "German")
+        self.assertEqual(_row(253)["translation_group"], 253)
+        self.assertEqual(_row(254)["translation_group"], 253)
+
+    def test_language_only_lookup_save_keeps_rejected_anchor_group(self):
+        with dbm.get_db_connection() as conn:
+            conn.execute(
+                "UPDATE articles SET is_censored = %s, translation_group = 253 WHERE id = 253",
+                (dbm.Article_State["rejected"],),
+            )
+            conn.execute(
+                "UPDATE articles SET is_censored = %s, category = 'Story', translation_group = 253 WHERE id = 254",
+                (dbm.Article_State["approved"],),
+            )
+        app = _run_page()
+        _lookup(app, 254)
+        self.assertEqual(_select(app, "lookup_254_choice").value, dbm.KEEP_GROUP)
+        _select(app, "lookup_254_lang").set_value("German")
+        app.run()
+        next(button for button in app.button if button.label == "Save language and translation").click()
+        app.run()
+        self.assertEqual(_row(254)["l10n"], "German")
+        self.assertEqual(_row(254)["translation_group"], 253)
+        self.assertEqual(_row(253)["translation_group"], 253)
+
+    def test_language_only_lookup_save_keeps_sole_member_group(self):
+        with dbm.get_db_connection() as conn:
+            conn.execute("UPDATE articles SET translation_group = 253 WHERE id = 253")
+        app = _run_page()
+        _lookup(app, 253)
+        choice = _select(app, "lookup_253_choice")
+        self.assertEqual(choice.value, dbm.KEEP_GROUP)
+        labels = [str(option) for option in choice.options]
+        self.assertTrue(any("Keep current group 253" in label and "253" in label for label in labels))
+        _select(app, "lookup_253_lang").set_value("German")
+        app.run()
+        next(button for button in app.button if button.label == "Save language and translation").click()
+        app.run()
+        self.assertEqual(_row(253)["l10n"], "German")
+        self.assertEqual(_row(253)["translation_group"], 253)
+
+    def test_stale_lookup_save_is_refused_and_widgets_reload(self):
+        with dbm.get_db_connection() as conn:
+            conn.execute("UPDATE articles SET translation_group = 253 WHERE id = 253")
+        app = _run_page()
+        _lookup(app, 253)
+        self.assertEqual(_select(app, "lookup_253_choice").value, dbm.KEEP_GROUP)
+        with dbm.get_db_connection() as conn:
+            conn.execute("UPDATE articles SET translation_group = NULL WHERE id = 253")
+        next(button for button in app.button if button.label == "Save language and translation").click()
+        app.run()
+        self.assertEqual(_row(253)["l10n"], "繁中")
+        self.assertIsNone(_row(253)["translation_group"])
+        errors = _texts(app.error)
+        self.assertIn("changed", errors.lower())
+        self.assertIsNone(_select(app, "lookup_253_choice").value)
+
+    def test_stale_approve_is_refused_and_widgets_reload(self):
+        app = _run_page()
+        self.assertIsNone(_select(app, "review_254_choice").value)
+        with dbm.get_db_connection() as conn:
+            conn.execute("UPDATE articles SET translation_group = 253 WHERE id IN (253, 254)")
+        with patch("email_utils.configured_publisher") as publisher:
+            publisher.return_value.publish_email.return_value = True
+            _approve_button(app, 254).click()
+            app.run()
+            publisher.return_value.publish_email.assert_not_called()
+        self.assertEqual(_row(254)["is_censored"], dbm.Article_State["pending"])
+        self.assertEqual(_row(254)["translation_group"], 253)
+        errors = _texts(app.error)
+        self.assertIn("changed", errors.lower())
+        self.assertEqual(_select(app, "review_254_choice").value, dbm.KEEP_GROUP)
+
+    def test_invalid_older_id_blocks_approve_and_save(self):
+        app = _run_page()
+        _number(app, "review_254_older").set_value(9999)
+        app.run()
+        with patch("email_utils.configured_publisher") as publisher:
+            publisher.return_value.publish_email.return_value = True
+            _approve_button(app, 254).click()
+            app.run()
+            publisher.return_value.publish_email.assert_not_called()
+        self.assertEqual(_row(254)["is_censored"], dbm.Article_State["pending"])
+        self.assertIn("9999", _texts(app.error))
+
+        _lookup(app, 253)
+        _number(app, "lookup_253_older").set_value(9999)
+        app.run()
+        next(button for button in app.button if button.label == "Save language and translation").click()
+        app.run()
+        self.assertEqual(_row(253)["l10n"], "繁中")
+        self.assertIn("9999", _texts(app.error))
+
+    def test_review_message_sits_with_review_and_clears_on_next_interaction(self):
+        app = _run_page()
+        with patch("email_utils.configured_publisher") as publisher:
+            publisher.return_value.publish_email.return_value = True
+            publisher.return_value.last_error = None
+            _approve_button(app, 254).click()
+            app.run()
+        successes = _texts(app.success)
+        self.assertIn("254", successes)
+        review_at = next(
+            index for index, item in enumerate(app.subheader)
+            if "Review" in str(item.value) and "Feedback" in str(item.value)
+        )
+        self.assertGreaterEqual(review_at, 0)
+        # The result is stored for the review section, not as a page-top flash.
+        self.assertIn("254", str(app.session_state["art_mgmt_review_flash"]["message"]))
+        _select(app, "review_255_lang").set_value("日本語")
+        app.run()
+        self.assertNotIn("254", _texts(app.success))
+        self.assertNotIn("art_mgmt_review_flash", app.session_state)
+
+    def test_email_failure_says_approval_was_saved_and_shows_the_reason(self):
+        app = _run_page()
+        with patch("email_utils.configured_publisher") as publisher:
+            publisher.return_value.publish_email.return_value = False
+            publisher.return_value.last_error = "smtp-auth"
+            _approve_button(app, 254).click()
+            app.run()
+        self.assertEqual(_row(254)["is_censored"], dbm.Article_State["approved"])
+        errors = _texts(app.error)
+        self.assertIn("approved and saved", errors.lower())
+        self.assertIn("smtp-auth", errors)
+        self.assertIn("254", errors)
 
 
 class MissingColumnPageTests(IsolatedSchema, unittest.TestCase):

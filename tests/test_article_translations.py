@@ -492,6 +492,206 @@ class TranslationGroupTests(IsolatedSchema, unittest.TestCase):
         leftover = 255 if approved == [254] else 254
         self.assertEqual(_row(leftover)["is_censored"], dbm.Article_State["pending"])
 
+    def test_keep_group_approve_leaves_a_prepared_group(self):
+        _insert(253, title="Published ZH", l10n="繁中", group=253)
+        _insert(
+            254,
+            title="Pending EN",
+            state=dbm.Article_State["pending"],
+            category="Feedback",
+            l10n="US",
+            group=253,
+        )
+        result = dbm.approve_article_with_translation(
+            254,
+            category="Story",
+            l10n="US",
+            translation_of=dbm.KEEP_GROUP,
+            family_id=FAMILY,
+            actor_family_id=FAMILY,
+            expected_l10n="US",
+            expected_group=253,
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(_row(254)["translation_group"], 253)
+        self.assertEqual(_row(253)["translation_group"], 253)
+        self.assertEqual(_row(254)["is_censored"], dbm.Article_State["approved"])
+
+    def test_language_only_save_keeps_group_with_pending_sibling(self):
+        _insert(253, title="Published ZH", l10n="繁中", group=253)
+        _insert(
+            254,
+            title="Pending EN",
+            state=dbm.Article_State["pending"],
+            category="Feedback",
+            l10n="US",
+            group=253,
+        )
+        result = dbm.save_article_translation(
+            253,
+            l10n="German",
+            translation_of=dbm.KEEP_GROUP,
+            family_id=FAMILY,
+            actor_family_id=FAMILY,
+            expected_l10n="繁中",
+            expected_group=253,
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(_row(253)["l10n"], "German")
+        self.assertEqual(_row(253)["translation_group"], 253)
+        self.assertEqual(_row(254)["translation_group"], 253)
+
+    def test_language_only_save_keeps_group_with_rejected_anchor(self):
+        _insert(
+            253,
+            title="Rejected ZH",
+            l10n="繁中",
+            state=dbm.Article_State["rejected"],
+            group=253,
+        )
+        _insert(254, title="Published EN", l10n="US", group=253)
+        result = dbm.save_article_translation(
+            254,
+            l10n="German",
+            translation_of=dbm.KEEP_GROUP,
+            family_id=FAMILY,
+            actor_family_id=FAMILY,
+            expected_l10n="US",
+            expected_group=253,
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(_row(254)["l10n"], "German")
+        self.assertEqual(_row(254)["translation_group"], 253)
+        self.assertEqual(_row(253)["translation_group"], 253)
+
+    def test_language_only_save_keeps_a_sole_member_group(self):
+        _insert(253, title="Only member", l10n="繁中", group=253)
+        result = dbm.save_article_translation(
+            253,
+            l10n="German",
+            translation_of=dbm.KEEP_GROUP,
+            family_id=FAMILY,
+            actor_family_id=FAMILY,
+            expected_l10n="繁中",
+            expected_group=253,
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(_row(253)["l10n"], "German")
+        self.assertEqual(_row(253)["translation_group"], 253)
+
+    def test_keep_group_still_checks_language_conflict(self):
+        _insert(253, title="Published ZH", l10n="繁中", group=253)
+        _insert(254, title="Published EN", l10n="US", group=253)
+        result = dbm.save_article_translation(
+            254,
+            l10n="繁中",
+            translation_of=dbm.KEEP_GROUP,
+            family_id=FAMILY,
+            actor_family_id=FAMILY,
+            expected_l10n="US",
+            expected_group=253,
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], "language_conflict")
+        self.assertEqual(_row(254)["l10n"], "US")
+        self.assertEqual(_row(254)["translation_group"], 253)
+
+    def test_stale_lookup_save_is_refused(self):
+        _insert(253, title="Published ZH", l10n="繁中", group=253)
+        _insert(254, title="Published EN", l10n="US")
+        result = dbm.save_article_translation(
+            253,
+            l10n="German",
+            translation_of=dbm.KEEP_GROUP,
+            family_id=FAMILY,
+            actor_family_id=FAMILY,
+            expected_l10n="繁中",
+            expected_group=None,
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], "stale")
+        self.assertEqual(_row(253)["l10n"], "繁中")
+        self.assertEqual(_row(253)["translation_group"], 253)
+
+    def test_stale_approve_is_refused(self):
+        _insert(
+            254,
+            title="Pending EN",
+            state=dbm.Article_State["pending"],
+            category="Feedback",
+            l10n="US",
+            group=253,
+        )
+        _insert(253, title="Published ZH", l10n="繁中", group=253)
+        result = dbm.approve_article_with_translation(
+            254,
+            category="Story",
+            l10n="US",
+            translation_of=dbm.KEEP_GROUP,
+            family_id=FAMILY,
+            actor_family_id=FAMILY,
+            expected_l10n="US",
+            expected_group=None,
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], "stale")
+        self.assertEqual(_row(254)["is_censored"], dbm.Article_State["pending"])
+        self.assertEqual(_row(254)["translation_group"], 253)
+
+    def test_removing_one_article_keeps_a_pending_sibling_grouped(self):
+        _insert(253, title="ZH", l10n="繁中", group=253)
+        _insert(
+            254,
+            title="Pending EN",
+            state=dbm.Article_State["pending"],
+            category="Feedback",
+            l10n="US",
+            group=253,
+        )
+        _insert(255, title="JP", l10n="日本語", group=253)
+        result = dbm.save_article_translation(
+            255,
+            l10n="日本語",
+            translation_of=None,
+            family_id=FAMILY,
+            actor_family_id=FAMILY,
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertIsNone(result.get("dissolved_id"))
+        self.assertIsNone(_row(255)["translation_group"])
+        self.assertEqual(_row(253)["translation_group"], 253)
+        self.assertEqual(_row(254)["translation_group"], 253)
+
+    def test_dissolve_names_the_leftover_article(self):
+        _insert(253, title="ZH", l10n="繁中", group=253)
+        _insert(254, title="EN", l10n="US", group=253)
+        result = dbm.save_article_translation(
+            254,
+            l10n="US",
+            translation_of=None,
+            family_id=FAMILY,
+            actor_family_id=FAMILY,
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result.get("dissolved_id"), 253)
+        self.assertIsNone(_row(253)["translation_group"])
+        self.assertIsNone(_row(254)["translation_group"])
+
+    def test_group_members_include_pending_and_rejected_rows(self):
+        _insert(253, title="Rejected ZH", l10n="繁中", state=dbm.Article_State["rejected"], group=40)
+        _insert(
+            254,
+            title="Pending EN",
+            state=dbm.Article_State["pending"],
+            category="Feedback",
+            l10n="US",
+            group=40,
+        )
+        members = dbm.list_group_members(
+            FAMILY, 40, actor_family_id=FAMILY, platform_admin=False,
+        )
+        self.assertEqual([row["id"] for row in members], [253, 254])
+
 
 class MissingTranslationColumnTests(IsolatedSchema, unittest.TestCase):
     def setUp(self):

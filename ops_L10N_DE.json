@@ -396,5 +396,12 @@
     "TRANSLATION_CROSS_FAMILY": "Artikel verschiedener Familien können keine Übersetzungsgruppe teilen.",
     "TRANSLATION_NEED_LANGUAGE": "Wählen Sie vor der Freigabe eine unterstützte Sprache.",
     "TRANSLATION_FAILED": "Sprache und Übersetzungsgruppe konnten nicht gespeichert werden.",
-    "TRANSLATION_SELF": "Ein Artikel kann keine Übersetzung seiner selbst sein."
+    "TRANSLATION_SELF": "Ein Artikel kann keine Übersetzung seiner selbst sein.",
+    "TRANSLATION_KEEP": "Aktuelle Gruppe {group} behalten: {members}",
+    "TRANSLATION_CURRENT_GROUP": "Aktuelle Übersetzungsgruppe {group}: {members}",
+    "TRANSLATION_STALE": "Dieser Artikel hat sich geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
+    "TRANSLATION_NEED_LANGUAGE_SAVE": "Wählen Sie vor dem Speichern eine unterstützte Sprache.",
+    "TRANSLATION_APPROVED_SAVED": "Artikel {id} wurde freigegeben und gespeichert.",
+    "TRANSLATION_DISSOLVED": "Artikel {id} blieb allein übrig, daher wurde seine Übersetzungsgruppe gelöscht.",
+    "TRANSLATION_OLDER_BLOCKED": "Artikel-ID {id} kann nicht verwendet werden: {reason}"
 }

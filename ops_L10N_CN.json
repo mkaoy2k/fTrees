@@ -396,5 +396,12 @@
     "TRANSLATION_CROSS_FAMILY": "不同家族的文章不能共用译文组。",
     "TRANSLATION_NEED_LANGUAGE": "核准前请选择支持的语言。",
     "TRANSLATION_FAILED": "无法保存语言与译文组。",
-    "TRANSLATION_SELF": "文章不能作为自己的译文。"
+    "TRANSLATION_SELF": "文章不能作为自己的译文。",
+    "TRANSLATION_KEEP": "保留当前译文组 {group}：{members}",
+    "TRANSLATION_CURRENT_GROUP": "当前译文组 {group}：{members}",
+    "TRANSLATION_STALE": "此文章已变更。请重新加载后再试。",
+    "TRANSLATION_NEED_LANGUAGE_SAVE": "保存前请选择支持的语言。",
+    "TRANSLATION_APPROVED_SAVED": "文章 {id} 已核准并保存。",
+    "TRANSLATION_DISSOLVED": "文章 {id} 已无其他成员，因此清除了它的译文组。",
+    "TRANSLATION_OLDER_BLOCKED": "无法使用文章编号 {id}：{reason}"
 }

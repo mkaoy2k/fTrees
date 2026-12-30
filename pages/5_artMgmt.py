@@ -129,7 +129,11 @@ def review_approval_notice(texts, article, review_id, category, ops_svr):
 
 
 def _notify(publisher, subject, html_body, article, review_id, success_text, failure_text):
-    """Email the article's author from the SMTP account, not the signed-in admin."""
+    """Email the article's author from the SMTP account, not the signed-in admin.
+
+    Returns ``(sent, note)``. A failed send includes the failure line and
+    the secret-free reason.
+    """
     user_email = _article_recipient(article)
     if not user_email:
         msg = (
@@ -138,43 +142,80 @@ def _notify(publisher, subject, html_body, article, review_id, success_text, fai
         )
         log.error(msg)
         st.error(msg)
-        return False
+        return False, msg
     plain = f"ref: {UI_TEXTS['TICKET']} {UI_TEXTS['ID']}: {review_id}"
     if publisher.publish_email(subject, plain, html_body, [user_email]):
         log.info(success_text)
         st.success(success_text)
-        return True
+        return True, success_text
     reason = getattr(publisher, "last_error", None) or "smtp-send"
     log.error("Review notice was not sent. ticket=%s reason=%s", review_id, reason)
-    st.error(f"{failure_text} ({reason})")
-    return False
+    note = f"{failure_text} ({reason})"
+    st.error(note)
+    return False, note
 
 
 def _query_kwargs(scope):
     return {"family_id": scope["family_id"], "all_families": scope["all_families"]}
 
 
-_FLASH_KEY = "art_mgmt_flash"
+_LOOKUP_FLASH = "art_mgmt_lookup_flash"
+_REVIEW_FLASH = "art_mgmt_review_flash"
 _LOOKUP_KEY = "art_mgmt_lookup_id"
 _LANG_PLACEHOLDER = ""
 
 
-def _set_flash(kind, message):
-    """Keep a success or error line across the rerun that follows a write."""
-    st.session_state[_FLASH_KEY] = {"kind": kind, "message": message}
+def _set_section_flash(section, kind, message):
+    """Keep a result beside the section whose button was clicked."""
+    st.session_state[section] = {"kind": kind, "message": message, "shown": False}
 
 
-def _show_flash():
-    flash = st.session_state.get(_FLASH_KEY)
+def _show_section_flash(section):
+    """Show a section result once, then clear it on the next interaction."""
+    flash = st.session_state.get(section)
     if not isinstance(flash, dict):
         return
     message = flash.get("message")
     if not message:
         return
+    if flash.get("shown"):
+        st.session_state.pop(section, None)
+        return
     if flash.get("kind") == "success":
         st.success(message)
     else:
         st.error(message)
+    shown = dict(flash)
+    shown["shown"] = True
+    st.session_state[section] = shown
+
+
+def _remember_shown(prefix, article):
+    """Remember the language and group the page showed for this article."""
+    key = f"{prefix}_shown"
+    if key not in st.session_state:
+        st.session_state[key] = {
+            "l10n": article.get("l10n"),
+            "group": article.get("translation_group"),
+        }
+    return st.session_state[key]
+
+
+def _forget_translation_widgets(prefix):
+    """Drop widget state so the next draw reloads current database values."""
+    for suffix in ("_choice", "_older", "_lang", "_shown"):
+        st.session_state.pop(f"{prefix}{suffix}", None)
+
+
+def _with_dissolve(message, result):
+    dissolved = (result or {}).get("dissolved_id")
+    if not dissolved:
+        return message
+    extra = _ui(
+        "TRANSLATION_DISSOLVED",
+        "Article {id} was left alone, so its translation group was cleared.",
+    ).format(id=dissolved)
+    return f"{message} {extra}"
 
 
 def _ui(key, fallback):
@@ -230,29 +271,50 @@ def _language_widget(article, key):
     return chosen
 
 
-def _translation_widget(article, family_id, actor, key_prefix, default_id=None):
-    """Translation of: recent list, plus an article id for older rows."""
+def _group_member_text(article, family_id, actor):
+    group = article.get("translation_group")
+    members = dbm.list_group_members(family_id, group, **actor)
+    if not members:
+        return str(article.get("id") or "")
+    return ", ".join(_translation_option_label(row) for row in members)
+
+
+def _translation_widget(article, family_id, actor, key_prefix):
+    """Translation of: keep the current group, standalone, or another article.
+
+    Returns ``(choice, block_message)``. A non-zero older id that cannot
+    be used sets ``block_message`` so Approve and Save write nothing.
+    """
     article_id = article.get("id")
     none_label = _ui("TRANSLATION_NONE", "None, standalone article")
+    current_group = article.get("translation_group")
     candidates = dbm.list_translation_candidates(
         family_id,
         exclude_id=article_id,
         **actor,
     )
-    by_id = {row["id"]: row for row in candidates}
-    if default_id and default_id not in by_id and default_id != article_id:
-        extra = dbm.get_translation_candidate(default_id, family_id, **actor)
-        if extra:
-            by_id[extra["id"]] = extra
-            candidates = [extra, *candidates]
     labels = {None: none_label}
     options = [None]
+    if current_group is not None:
+        keep = dbm.KEEP_GROUP
+        members = _group_member_text(article, family_id, actor)
+        labels[keep] = _ui(
+            "TRANSLATION_KEEP",
+            "Keep current group {group}: {members}",
+        ).format(group=current_group, members=members)
+        options.append(keep)
+        st.caption(
+            _ui(
+                "TRANSLATION_CURRENT_GROUP",
+                "Current translation group {group}: {members}",
+            ).format(group=current_group, members=members)
+        )
     for row in candidates:
         options.append(row["id"])
         labels[row["id"]] = _translation_option_label(row)
     index = 0
-    if default_id in labels:
-        index = options.index(default_id)
+    if current_group is not None and dbm.KEEP_GROUP in labels:
+        index = options.index(dbm.KEEP_GROUP)
     chosen = st.selectbox(
         f"{_ui('TRANSLATION_OF', 'Translation of')}:",
         options=options,
@@ -274,20 +336,32 @@ def _translation_widget(article, family_id, actor, key_prefix, default_id=None):
     )
     older_id = int(older) if older else 0
     if older_id > 0:
+        if older_id == article_id:
+            reason = _ui("TRANSLATION_SELF", "An article cannot be a translation of itself.")
+            blocked = _ui(
+                "TRANSLATION_OLDER_BLOCKED",
+                "Article ID {id} cannot be used: {reason}",
+            ).format(id=older_id, reason=reason)
+            st.warning(blocked)
+            return chosen, blocked
         found = dbm.get_translation_candidate(older_id, family_id, **actor)
-        if found and found["id"] != article_id:
+        if found:
             st.caption(_translation_option_label(found))
-            return found["id"]
-        st.warning(
-            _ui("TRANSLATION_NOT_PUBLIC", "Article {id} is not an approved public article in this family.").format(
-                id=older_id,
-            )
-        )
-        return chosen
-    return chosen
+            return found["id"], None
+        reason = _ui(
+            "TRANSLATION_NOT_PUBLIC",
+            "Article {id} is not an approved public article in this family.",
+        ).format(id=older_id)
+        blocked = _ui(
+            "TRANSLATION_OLDER_BLOCKED",
+            "Article ID {id} cannot be used: {reason}",
+        ).format(id=older_id, reason=reason)
+        st.warning(blocked)
+        return chosen, blocked
+    return chosen, None
 
 
-def _translation_error_text(result):
+def _translation_error_text(result, *, saving=False):
     code = (result or {}).get("code")
     article_id = (result or {}).get("article_id")
     title = _plain_title((result or {}).get("title"))
@@ -311,7 +385,14 @@ def _translation_error_text(result):
         return _ui("TRANSLATION_CONTACT", "Contact messages cannot join a translation group.")
     if code == "cross_family":
         return _ui("TRANSLATION_CROSS_FAMILY", "Articles from different families cannot share a translation group.")
+    if code == "stale":
+        return _ui("TRANSLATION_STALE", "This article changed. Reload and try again.")
     if code == "missing_language" or code == "unknown_language":
+        if saving:
+            return _ui(
+                "TRANSLATION_NEED_LANGUAGE_SAVE",
+                "Choose a supported language before saving.",
+            )
         return _ui("TRANSLATION_NEED_LANGUAGE", "Choose a supported language before approving.")
     if code == "not_public":
         return _ui(
@@ -334,34 +415,50 @@ def _render_lookup_translation(article, is_platform, own_family_id):
     if not dbm.actor_may_use_family(family_id, **actor):
         st.error(_ui("TRANSLATION_CROSS_FAMILY", "Articles from different families cannot share a translation group."))
         return
-    default_choice = dbm.translation_choice_for_article(article, family_id, **actor)
     prefix = f"lookup_{article['id']}"
-    translation_of = _translation_widget(
-        article, family_id, actor, prefix, default_id=default_choice,
-    )
+    shown = _remember_shown(prefix, article)
+    translation_of, blocked = _translation_widget(article, family_id, actor, prefix)
     language = _language_widget(article, key=f"{prefix}_lang")
     if st.button(_ui("TRANSLATION_SAVE", "Save language and translation"), key=f"{prefix}_save"):
-        st.session_state.pop(_FLASH_KEY, None)
+        if blocked:
+            _set_section_flash(_LOOKUP_FLASH, "error", blocked)
+            st.rerun()
         if language == _LANG_PLACEHOLDER:
-            _set_flash("error", _ui("TRANSLATION_NEED_LANGUAGE", "Choose a supported language before approving."))
+            _set_section_flash(
+                _LOOKUP_FLASH,
+                "error",
+                _ui("TRANSLATION_NEED_LANGUAGE_SAVE", "Choose a supported language before saving."),
+            )
             st.rerun()
         result = dbm.save_article_translation(
             article["id"],
             l10n=language,
             translation_of=translation_of,
             family_id=family_id,
+            expected_l10n=shown.get("l10n"),
+            expected_group=shown.get("group"),
             **actor,
         )
         if result.get("ok"):
-            _set_flash(
+            _forget_translation_widgets(prefix)
+            _set_section_flash(
+                _LOOKUP_FLASH,
                 "success",
-                _ui("TRANSLATION_SAVED", "Saved language and translation for article {id}.").format(
-                    id=article["id"],
+                _with_dissolve(
+                    _ui("TRANSLATION_SAVED", "Saved language and translation for article {id}.").format(
+                        id=article["id"],
+                    ),
+                    result,
                 ),
             )
         else:
-            _set_flash("error", _translation_error_text(result))
+            if result.get("code") == "stale":
+                _forget_translation_widgets(prefix)
+            _set_section_flash(
+                _LOOKUP_FLASH, "error", _translation_error_text(result, saving=True),
+            )
         st.rerun()
+    _show_section_flash(_LOOKUP_FLASH)
 
 
 def launch_article_editor(family_id):
@@ -395,7 +492,6 @@ def main():
     ops_svr = os.getenv("OPS_SVR", "http://127.0.0.1:5566")
     st.header(f"{UI_TEXTS['ARTICLE']} {UI_TEXTS['MANAGEMENT']}")
     st.markdown(f"### {_admin_label('current_family_id', 'Current family_id')}: {own_family_id}")
-    _show_flash()
 
     filter_all = False
     filter_family = own_family_id
@@ -553,7 +649,6 @@ def main():
                     if article:
                         st.session_state.article_id = article["id"]
                         st.session_state[_LOOKUP_KEY] = article["id"]
-                        st.session_state.pop(_FLASH_KEY, None)
                         st.success(f"{UI_TEXTS['RETRIEVED']} {UI_TEXTS['ARTICLE']}: {article['id']}")
                     else:
                         st.session_state.pop(_LOOKUP_KEY, None)
@@ -606,6 +701,7 @@ def main():
             )
             if result is None:
                 st.info(f"{UI_TEXTS['NO_MORE']} {UI_TEXTS['PENDING']} {UI_TEXTS['FEEDBACKS']}")
+                _show_section_flash(_REVIEW_FLASH)
             else:
                 review_id, article = result
                 review_family = article.get("family_id")
@@ -614,16 +710,19 @@ def main():
                 grouping = dbm.articles_have_translation_group()
                 actor = _actor_kwargs(is_platform, own_family_id)
                 translation_of = None
+                blocked = None
                 language = article.get("l10n")
+                prefix = f"review_{review_id}"
+                shown = {"l10n": article.get("l10n"), "group": article.get("translation_group")}
                 if grouping:
-                    translation_of = _translation_widget(
+                    shown = _remember_shown(prefix, article)
+                    translation_of, blocked = _translation_widget(
                         article,
                         review_family,
                         actor,
-                        f"review_{review_id}",
-                        default_id=None,
+                        prefix,
                     )
-                    language = _language_widget(article, key=f"review_{review_id}_lang")
+                    language = _language_widget(article, key=f"{prefix}_lang")
                 btn31, btn32 = st.columns([5, 5])
                 with btn31:
                     label = (
@@ -631,11 +730,14 @@ def main():
                         f"{UI_TEXTS['CATEGORY']}: {dbm.Article_Categories[cat_key]}"
                     )
                     if st.button(label):
-                        st.session_state.pop(_FLASH_KEY, None)
                         approved = False
+                        saved = {}
                         if grouping:
-                            if language == _LANG_PLACEHOLDER:
-                                _set_flash(
+                            if blocked:
+                                _set_section_flash(_REVIEW_FLASH, "error", blocked)
+                            elif language == _LANG_PLACEHOLDER:
+                                _set_section_flash(
+                                    _REVIEW_FLASH,
                                     "error",
                                     _ui(
                                         "TRANSLATION_NEED_LANGUAGE",
@@ -649,11 +751,17 @@ def main():
                                     l10n=language,
                                     translation_of=translation_of,
                                     family_id=review_family,
+                                    expected_l10n=shown.get("l10n"),
+                                    expected_group=shown.get("group"),
                                     **actor,
                                 )
                                 approved = bool(saved.get("ok"))
                                 if not approved:
-                                    _set_flash("error", _translation_error_text(saved))
+                                    if saved.get("code") == "stale":
+                                        _forget_translation_widgets(prefix)
+                                    _set_section_flash(
+                                        _REVIEW_FLASH, "error", _translation_error_text(saved),
+                                    )
                         else:
                             approved = dbm.review_article(
                                 review_id,
@@ -662,11 +770,14 @@ def main():
                                 **query,
                             )
                             if not approved:
-                                _set_flash(
+                                _set_section_flash(
+                                    _REVIEW_FLASH,
                                     "error",
                                     f"{UI_TEXTS['APPROVE']} {UI_TEXTS['FEEDBACK']} {UI_TEXTS['FAILED']}",
                                 )
                         if approved:
+                            if grouping:
+                                _forget_translation_widgets(prefix)
                             subject, html_body, success_text, failure_text = review_approval_notice(
                                 UI_TEXTS,
                                 article,
@@ -674,7 +785,7 @@ def main():
                                 dbm.Article_Categories[cat_key],
                                 ops_svr,
                             )
-                            mailed = _notify(
+                            mailed, mail_note = _notify(
                                 eu.configured_publisher(),
                                 subject,
                                 html_body,
@@ -684,13 +795,24 @@ def main():
                                 failure_text,
                             )
                             if mailed:
-                                _set_flash("success", success_text)
+                                _set_section_flash(
+                                    _REVIEW_FLASH,
+                                    "success",
+                                    _with_dissolve(success_text, saved),
+                                )
                             else:
-                                _set_flash("error", failure_text)
+                                saved_note = _ui(
+                                    "TRANSLATION_APPROVED_SAVED",
+                                    "Article {id} was approved and saved.",
+                                ).format(id=review_id)
+                                _set_section_flash(
+                                    _REVIEW_FLASH,
+                                    "error",
+                                    _with_dissolve(f"{saved_note} {mail_note}", saved),
+                                )
                         st.rerun()
                 with btn32:
                     if st.button(f"{UI_TEXTS['REJECT']} {UI_TEXTS['FEEDBACK']} {UI_TEXTS['ID']}: {review_id}"):
-                        st.session_state.pop(_FLASH_KEY, None)
                         if grouping:
                             rejected = dbm.reject_pending_article(
                                 review_id,
@@ -700,7 +822,9 @@ def main():
                             )
                             ok = bool(rejected.get("ok"))
                             if not ok:
-                                _set_flash("error", _translation_error_text(rejected))
+                                _set_section_flash(
+                                    _REVIEW_FLASH, "error", _translation_error_text(rejected),
+                                )
                         else:
                             ok = dbm.review_article(
                                 review_id,
@@ -709,16 +833,21 @@ def main():
                                 **query,
                             )
                             if not ok:
-                                _set_flash(
+                                _set_section_flash(
+                                    _REVIEW_FLASH,
                                     "error",
                                     f"{UI_TEXTS['REJECT']} {UI_TEXTS['FEEDBACK']} {UI_TEXTS['FAILED']}",
                                 )
                         if ok:
-                            _set_flash(
+                            if grouping:
+                                _forget_translation_widgets(prefix)
+                            _set_section_flash(
+                                _REVIEW_FLASH,
                                 "success",
                                 f"{UI_TEXTS['REJECT']} {UI_TEXTS['FEEDBACK']} {UI_TEXTS['ID']}: {review_id}",
                             )
                         st.rerun()
+                _show_section_flash(_REVIEW_FLASH)
 
             st.subheader(f"{UI_TEXTS['REVIEW']} {UI_TEXTS['CONTACT']}")
             info5, _info6 = st.columns([15, 1])

@@ -396,5 +396,12 @@
     "TRANSLATION_CROSS_FAMILY": "Articles from different families cannot share a translation group.",
     "TRANSLATION_NEED_LANGUAGE": "Choose a supported language before approving.",
     "TRANSLATION_FAILED": "Could not save the language and translation group.",
-    "TRANSLATION_SELF": "An article cannot be a translation of itself."
+    "TRANSLATION_SELF": "An article cannot be a translation of itself.",
+    "TRANSLATION_KEEP": "Keep current group {group}: {members}",
+    "TRANSLATION_CURRENT_GROUP": "Current translation group {group}: {members}",
+    "TRANSLATION_STALE": "This article changed. Reload and try again.",
+    "TRANSLATION_NEED_LANGUAGE_SAVE": "Choose a supported language before saving.",
+    "TRANSLATION_APPROVED_SAVED": "Article {id} was approved and saved.",
+    "TRANSLATION_DISSOLVED": "Article {id} was left alone, so its translation group was cleared.",
+    "TRANSLATION_OLDER_BLOCKED": "Article ID {id} cannot be used: {reason}"
 }

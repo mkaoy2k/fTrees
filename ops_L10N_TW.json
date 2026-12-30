@@ -396,5 +396,12 @@
     "TRANSLATION_CROSS_FAMILY": "不同家族的文章不能共用譯文群組。",
     "TRANSLATION_NEED_LANGUAGE": "核准前請選擇支援的語言。",
     "TRANSLATION_FAILED": "無法儲存語言與譯文群組。",
-    "TRANSLATION_SELF": "文章不能作為自己的譯文。"
+    "TRANSLATION_SELF": "文章不能作為自己的譯文。",
+    "TRANSLATION_KEEP": "保留目前譯文群組 {group}：{members}",
+    "TRANSLATION_CURRENT_GROUP": "目前譯文群組 {group}：{members}",
+    "TRANSLATION_STALE": "此文章已變更。請重新載入後再試。",
+    "TRANSLATION_NEED_LANGUAGE_SAVE": "儲存前請選擇支援的語言。",
+    "TRANSLATION_APPROVED_SAVED": "文章 {id} 已核准並儲存。",
+    "TRANSLATION_DISSOLVED": "文章 {id} 已無其他成員，因此清除了它的譯文群組。",
+    "TRANSLATION_OLDER_BLOCKED": "無法使用文章編號 {id}：{reason}"
 }
