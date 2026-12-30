@@ -76,6 +76,7 @@ _IFRAME = re.compile(
 _SRC = re.compile(r"""\bsrc\s*=\s*(['"])(.*?)\1""", re.IGNORECASE)
 _LOADING = re.compile(r"""\bloading\s*=\s*(['"]).*?\1""", re.IGNORECASE)
 _TAGS = re.compile(r"<[^>]+>")
+_BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _SPACE = re.compile(r"\s+")
 # Drop the whole block, including CSS or script text. Tag stripping alone
 # would leave ``.class { ... }`` in a meta description or article summary.
@@ -340,14 +341,19 @@ def _catalog(loc, key, fallback):
 def plain_text(value, limit=160):
     """Visible text for a meta description, shortened to one snippet.
 
-    ``<style>`` and ``<script>`` blocks are removed with their contents
-    before tags are stripped, so CSS never appears in the excerpt.
-    Article list summaries and newsletter-related excerpts that call this
-    helper get the same treatment.
+    Entities are decoded first so stored ``&lt;p&gt;`` becomes a tag and
+    is then stripped. ``<style>`` and ``<script>`` blocks are removed with
+    their contents before tags are stripped, so CSS never appears in the
+    excerpt. Article list summaries and newsletter-related excerpts that
+    call this helper get the same treatment.
     """
     text = "" if value is None else str(value)
+    text = html.unescape(text)
     text = _STYLE_OR_SCRIPT.sub(" ", text)
     text = _STYLE_OR_SCRIPT_OPEN.sub(" ", text)
+    # Drop <br> before the general tag strip so a plain-text "<3<br>"
+    # cannot be read as one tag that swallows the heart.
+    text = _BR.sub(" ", text)
     text = _TAGS.sub(" ", text)
     text = html.unescape(text)
     text = _SPACE.sub(" ", text).strip()
