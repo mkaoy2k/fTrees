@@ -16,6 +16,7 @@ parent_dir = str(Path(__file__).parent.parent)
 if parent_dir not in sys.path:
     sys.path.insert(0, parent_dir)
 
+import json
 import streamlit as st
 import pyvis.network as net
 import logging
@@ -24,8 +25,9 @@ import db_utils as dbm
 import context_utils as cu
 import family_picker
 import funcUtils as fu
+import related_links
 from graph_layout import spread_nodes_across_iframe
-from graph_text import center_popup, generation_level, related_popup, relation_popup
+from graph_text import center_popup, generation_level, html_text, related_popup, relation_popup
 from nav import render_sidebar, require_role
 
 # Configure logging
@@ -47,9 +49,9 @@ def get_relationship_data(member_id: int, relations: List[str]) -> Dict[str, Any
             - family_members: List of family members with their relationship info
     """
     try:
-        if relations is None or len(relations) == 0:
-            # Default to all relations
-            relations = list(dbm.Relation_Type.values())
+        # Empty selection means every type, including unknown stored codes.
+        if relations is None:
+            relations = []
         # Get the center member
         center = dbm.get_member(member_id)
         if not center:
@@ -58,77 +60,35 @@ def get_relationship_data(member_id: int, relations: List[str]) -> Dict[str, Any
                 f"❌ {texts.get('member', 'Member')} {texts.get('not_found', 'Not Found')}: {member_id}"
             )
             return {}
-            
-        # Get all relationships where this member is either member_id or partner_id
-        relationships = dbm.get_relations_by_id(member_id)
-        
-        # Process relationships to get family member information
-        family_members = []
-        for rel in relationships:
-            # Determine if the current member is member_id or partner_id
-            if rel['member_id'] == member_id:
-                partner_id = rel['partner_id']
-                relation_type = rel['relation']
-            else:
-                partner_id = rel['member_id']
-                # Reverse the relation for display (e.g., "spouse" remains the same, but "parent" becomes "child")
-                relation_type = get_inverse_relation(rel['relation'])
-            
-            # Check if this relation matches the filter
-            # The filter is bidirectional: if user selects "child", we should show relations where
-            # the computed relation_type is "child" OR the inverse of relation_type is "child" (i.e., "parent")
-            inverse_relation = get_inverse_relation(relation_type)
-            if relation_type not in relations and inverse_relation not in relations:
-                continue
 
-            # Get partner details
-            partner = dbm.get_member(partner_id)
-            if partner:
-                family_members.append({
-                    'id': partner_id,
-                    'name': partner.get('name', 'Unknown'),
-                    'gen_order': partner.get('gen_order'),
-                    'relation': relation_type,
-                    'relation_id': rel.get('id', ''),  # Add relation_id from the relations table
-                    'join_date': rel.get('join_date', ''),
-                    'end_date': rel.get('end_date', '')
-                })
-        
-        # Also query the members table for direct parent-child relationships
-        # when "child" relation type is selected
-        child_relation_types = [dbm.Relation_Type['child'], 'child']
-        if any(rel in relations for rel in child_relation_types):
-            children = dbm.get_children(member_id)
-            for child in children:
-                # Check if this child is already in family_members (from relations table)
-                # If not, add them with the child's birth date as join_date
-                child_id = child['id']
-                already_exists = any(fm['id'] == child_id for fm in family_members)
-                
-                if not already_exists:
-                    # Determine if the center member is father or mother
-                    if child.get('dad_id') == member_id:
-                        # Center is father, relation is child
-                        relation_type = dbm.Relation_Type['child']
-                    elif child.get('mom_id') == member_id:
-                        # Center is mother, relation is child
-                        relation_type = dbm.Relation_Type['child']
-                    else:
-                        continue
-                    
-                    # Use child's birth date as the join_date (relation start date)
-                    join_date = child.get('born', '')
-                    
-                    family_members.append({
-                        'id': child_id,
-                        'name': child.get('name', 'Unknown'),
-                        'gen_order': child.get('gen_order'),
-                        'relation': relation_type,
-                        'relation_id': '',  # No relation_id since this is from members table
-                        'join_date': join_date,
-                        'end_date': ''
-                    })
-        
+        relationships = dbm.get_relations_by_id(member_id) or []
+        children = dbm.get_children(member_id) or []
+        members_by_id = {int(center["id"]): center}
+        wanted_ids = set()
+        for parent_id in (center.get("dad_id"), center.get("mom_id")):
+            if parent_id:
+                wanted_ids.add(int(parent_id))
+        for child in children:
+            if child and child.get("id"):
+                members_by_id[int(child["id"])] = child
+        for rel in relationships:
+            for key in ("member_id", "partner_id"):
+                other_id = rel.get(key)
+                if other_id and int(other_id) != int(member_id):
+                    wanted_ids.add(int(other_id))
+        for other_id in wanted_ids:
+            if other_id not in members_by_id:
+                partner = dbm.get_member(other_id)
+                if partner:
+                    members_by_id[other_id] = partner
+
+        family_members = related_links.collect_related_links(
+            center,
+            relationships,
+            members_by_id,
+            children,
+            relations,
+        )
         return {
             'center': center,
             'relationships': relationships,
@@ -175,7 +135,7 @@ def get_inverse_relation(relation_type: str) -> str:
         # Other (self-inverse)
         dbm.Relation_Type['other']: dbm.Relation_Type['other'],
     }
-    relation = relation_map.get(relation_type, relation_type)
+    relation = relation_map.get(relation_type, related_links.inverse_relation(relation_type))
     return relation
 
 def relation_row_offset(relation_type: str) -> int:
@@ -235,12 +195,12 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
       "edges": {
         "arrows": {
           "to": {
-            "enabled": true,
+            "enabled": false,
             "scaleFactor": 0.8
           }
         },
         "color": {
-          "inherit": true
+          "inherit": false
         },
         "smooth": {
           "type": "cubicBezier",
@@ -248,9 +208,11 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
           "roundness": 0.4
         },
         "font": {
-          "size": 12,
-          "align": "center",
-          "color": "#708090"
+          "size": 14,
+          "align": "horizontal",
+          "color": "#1f2933",
+          "background": "rgba(255,255,255,0.92)",
+          "strokeWidth": 0
         }
       }
     }
@@ -281,43 +243,279 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
         font={'size': 16, 'bold': True}
     )
     
-    # Add family member nodes and edges
+    # Add family member nodes and edges. One node per person; one edge per link.
+    drawn_nodes = {center_id}
     for family_member in family_members:
         family_member_id = str(family_member['id'])
         family_member_name = family_member['name']
         relation_type = family_member['relation']
-        display_relation = family_picker.relation_display_label(
-            relation_type,
-            texts,
-        )
-        
-        # Create family member node
+        display_relation = _edge_label(relation_type, texts)
+        if family_member.get("conflict"):
+            conflict_label = texts.get("related_conflict", "Conflict")
+            display_relation = f"{display_relation} · {conflict_label}"
+
         family_member_label = f"{family_member_id}: {family_member_name}"
         fallback = center_level + relation_row_offset(relation_type)
-        graph.add_node(
-            family_member_id,
-            label=family_member_label,
-            title=related_popup(family_member_name, display_relation, texts),
-            level=generation_level(family_member, fallback),
-            color={
-                'background': '#f0f8ff',  # Light blue background
-                'border': '#4682b4'      # Steel blue border
-            },
-            shape='box',
-            size=20,
-            border_width=2
+        node_color = {
+            'background': '#f0f8ff',
+            'border': '#4682b4',
+        }
+        if family_member.get("conflict"):
+            node_color = {
+                'background': '#fdecea',
+                'border': '#c0392b',
+            }
+        if family_member_id not in drawn_nodes:
+            graph.add_node(
+                family_member_id,
+                label=family_member_label,
+                title=related_popup(family_member_name, display_relation, texts),
+                level=generation_level(family_member, fallback),
+                color=node_color,
+                shape='box',
+                size=20,
+                border_width=3 if family_member.get("conflict") else 2,
+            )
+            drawn_nodes.add(family_member_id)
+
+        edge_from, edge_to, arrows = _edge_ends(
+            center_id, family_member_id, relation_type
         )
-        
-        # Add edge with relation type
         graph.add_edge(
-            center_id,
-            family_member_id,
+            edge_from,
+            edge_to,
             label=display_relation,
             title=relation_popup(display_relation, texts),
-            color='#a9a9a9'
+            color=_edge_color(family_member),
+            dashes=_edge_dashes(family_member),
+            arrows=arrows,
+            width=3 if family_member.get("conflict") else 1.5,
+            smooth=False if not related_links.is_parent_child(relation_type) else {
+                "type": "cubicBezier",
+                "forceDirection": "vertical",
+                "roundness": 0.4,
+            },
+            font={
+                "size": 14,
+                "color": "#1f2933",
+                "background": "rgba(255,255,255,0.92)",
+                "strokeWidth": 0,
+                "align": "horizontal",
+                "vadjust": _edge_label_shift(family_member),
+            },
         )
-    
-    return spread_nodes_across_iframe(graph)
+
+    graph = spread_nodes_across_iframe(graph)
+    return _with_related_layout(graph, center_id)
+
+
+def _edge_label(relation_type, texts):
+    """Short graph label. Full catalog labels stay on the details list."""
+    kind_role = related_links.canonical_relation(relation_type)
+    short_keys = {
+        "parent": "related_edge_parent",
+        "child": "related_edge_child",
+        "parent adopted within the family": "related_edge_parent_ai",
+        "child adopted within the family": "related_edge_child_ai",
+        "parent adopted from another family": "related_edge_parent_ao",
+        "child adopted from another family": "related_edge_child_ao",
+        "parent step": "related_edge_parent_step",
+        "child step": "related_edge_child_step",
+        "sibling": "relation_label_sibling",
+        "spouse": "relation_label_spouse",
+        "spouse civil union": "relation_label_spouse_cu",
+        "spouse divorced": "relation_label_spouse_divorced",
+        "spouse domestic partnership": "relation_label_spouse_dp",
+        "spouse separated": "relation_label_spouse_separated",
+        "other": "relation_label_other",
+    }
+    key = short_keys.get(kind_role)
+    if key and isinstance(texts, dict) and texts.get(key):
+        return texts[key]
+    return family_picker.relation_display_label(relation_type, texts)
+
+
+def _edge_ends(center_id, related_id, relation_type):
+    """Parent-child arrows run from parent to child. Spouse and sibling have none."""
+    canonical = related_links.canonical_relation(relation_type)
+    if related_links.is_parent_child(canonical):
+        if canonical.startswith("parent"):
+            return related_id, center_id, "to"
+        return center_id, related_id, "to"
+    return center_id, related_id, ""
+
+
+def _edge_dashes(family_member):
+    kind = family_member.get("kind") or related_links.relation_kind(family_member.get("relation"))
+    if kind == "adoptive":
+        return True
+    if kind == "step":
+        return [2, 8]
+    return False
+
+
+def _edge_color(family_member):
+    if family_member.get("conflict"):
+        return "#c0392b"
+    kind = family_member.get("kind") or related_links.relation_kind(family_member.get("relation"))
+    return {
+        "biological": "#2f4f4f",
+        "adoptive": "#1f6feb",
+        "step": "#8a5a00",
+        "spouse": "#6b7280",
+        "sibling": "#6b7280",
+    }.get(kind, "#708090")
+
+
+def _edge_label_shift(family_member):
+    """Nudge labels off the line so nearby edges stay readable."""
+    if family_member.get("conflict"):
+        return -22
+    kind = family_member.get("kind") or related_links.relation_kind(family_member.get("relation"))
+    return {
+        "biological": -16,
+        "adoptive": 10,
+        "step": 22,
+        "spouse": -20,
+        "sibling": -20,
+    }.get(kind, 0)
+
+
+def legend_markup(texts):
+    """Legend shown under the graph, outside the iframe, so it is not clipped."""
+    texts = texts if isinstance(texts, dict) else {}
+    items = [
+        (texts.get("related_legend_biological", "Biological parent or child"), "#2f4f4f", "solid"),
+        (texts.get("related_legend_adoptive", "Adoptive parent or child"), "#1f6feb", "dashed"),
+        (texts.get("related_legend_step", "Step-parent or stepchild"), "#8a5a00", "dotted"),
+        (texts.get("related_legend_spouse", "Spouse or sibling, no arrow"), "#6b7280", "solid"),
+        (texts.get("related_legend_conflict", "Conflict between member parents and relations"), "#c0392b", "solid"),
+    ]
+    rows = []
+    for label, color, style in items:
+        rows.append(
+            "<div style='display:flex;align-items:center;gap:8px;margin:2px 0;'>"
+            f"<span style='display:inline-block;width:36px;border-top:3px {style} {color};'></span>"
+            f"<span>{html_text(label)}</span></div>"
+        )
+    title = texts.get("related_legend_title", "Legend")
+    return (
+        "<div id='related-legend' style='font:14px Arial,sans-serif;padding:8px 12px;"
+        "border:1px solid #ddd;background:#fff;color:#222;margin-top:8px;'>"
+        f"<strong>{html_text(title)}</strong>{''.join(rows)}</div>"
+    )
+
+
+def _with_related_layout(graph, center_id):
+    """Keep the shared row layout, then pack the center row so labels stay apart.
+
+    The shared helper stretches every generation across the iframe. On this
+    page that puts the chosen member at the edge when several parents sit
+    above a spouse and a sibling, and the edge labels cross. This script
+    runs after that helper and places the chosen member under the middle of
+    the other rows, with same-generation people beside them.
+    """
+    center_json = json_for_script(center_id)
+    script = f"""
+<script>
+(function () {{
+  var centerId = {center_json};
+  function compactRelated() {{
+    if (typeof network === "undefined" || typeof nodes === "undefined" || !network || !nodes) {{
+      return false;
+    }}
+    var list = nodes.get();
+    if (!list.length) return false;
+    var positions = network.getPositions();
+    if (!positions[centerId]) return false;
+    var byLevel = {{}};
+    list.forEach(function (node) {{
+      var level = (node.level === undefined || node.level === null || node.level === "") ? 0 : Number(node.level);
+      if (!byLevel[level]) byLevel[level] = [];
+      byLevel[level].push(String(node.id));
+    }});
+    var levels = Object.keys(byLevel).map(Number).sort(function (a, b) {{ return a - b; }});
+    var centerLevel = 0;
+    list.forEach(function (node) {{
+      if (String(node.id) === centerId) {{
+        centerLevel = (node.level === undefined || node.level === null || node.level === "") ? 0 : Number(node.level);
+      }}
+    }});
+    var gapX = 280;
+    var gapSame = 400;
+    var gapY = 300;
+    var centerIndex = levels.indexOf(centerLevel);
+    levels.forEach(function (level, index) {{
+      var y = (index - centerIndex) * gapY;
+      var row = byLevel[level].slice();
+      row.sort(function (a, b) {{
+        var ax = positions[a] ? positions[a].x : 0;
+        var bx = positions[b] ? positions[b].x : 0;
+        if (ax !== bx) return ax - bx;
+        return a < b ? -1 : (a > b ? 1 : 0);
+      }});
+      if (level === centerLevel) {{
+        var others = row.filter(function (id) {{ return id !== centerId; }});
+        network.moveNode(centerId, 0, y);
+        others.forEach(function (id, i) {{
+          var side = (i % 2 === 0) ? -1 : 1;
+          var step = Math.floor(i / 2) + 1;
+          network.moveNode(id, side * gapSame * step, y);
+        }});
+      }} else {{
+        var start = -((row.length - 1) * gapX) / 2;
+        row.forEach(function (id, i) {{
+          network.moveNode(id, start + (i * gapX), y);
+        }});
+      }}
+    }});
+    var frame = document.getElementById("mynetwork");
+    var xs = [];
+    var ys = [];
+    nodes.get().forEach(function (node) {{
+      var box = network.getBoundingBox(node.id);
+      if (!box) return;
+      xs.push(box.left, box.right);
+      ys.push(box.top, box.bottom);
+    }});
+    if (frame && xs.length && ys.length) {{
+      var spanX = Math.max.apply(null, xs) - Math.min.apply(null, xs) + 48;
+      var spanY = Math.max.apply(null, ys) - Math.min.apply(null, ys) + 48;
+      var scale = Math.min(frame.clientWidth / spanX, frame.clientHeight / spanY, 1.7);
+      network.moveTo({{
+        position: {{x: 0, y: (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2}},
+        scale: scale,
+        animation: false
+      }});
+    }}
+    return true;
+  }}
+  function scheduleCompact() {{
+    setTimeout(compactRelated, 500);
+    setTimeout(compactRelated, 1400);
+    setTimeout(compactRelated, 2600);
+    setTimeout(compactRelated, 3600);
+  }}
+  scheduleCompact();
+  window.addEventListener("resize", scheduleCompact);
+}})();
+</script>
+"""
+    original = graph.generate_html
+
+    def generate_html(*args, **kwargs):
+        html = original(*args, **kwargs)
+        marker = "</body>"
+        if marker not in html:
+            return html + script
+        return html.replace(marker, script + marker, 1)
+
+    graph.generate_html = generate_html
+    return graph
+
+
+def json_for_script(value):
+    return json.dumps(str(value))
 
 def main():
     """
@@ -337,6 +535,13 @@ def main():
     st.caption(UI_TEXTS.get(
         "related_view_help",
         "Choose a family and a member, then show the relationship graph for that person.",
+    ))
+    st.caption(UI_TEXTS.get(
+        "related_scope_caption",
+        "This graph shows one hop only: people directly linked to the chosen member. "
+        "Leave the relation types empty to show every type. "
+        "Choosing Parent also shows children, and choosing Child also shows parents, "
+        "for biological, adoptive, and step links. Spouse and sibling filters work the same way.",
     ))
 
     role = st.session_state.get("user_state")
@@ -387,8 +592,11 @@ def main():
     relations = st.multiselect(
         f"{UI_TEXTS['select']} {UI_TEXTS['relation_type']}",
         dbm.Relation_Type.values(),
-        default=dbm.Relation_Type['parent'],
-        help=f"{UI_TEXTS['select']} {UI_TEXTS['multiple']} {UI_TEXTS['relation_type']}",
+        default=[],
+        help=UI_TEXTS.get(
+            "related_all_types_help",
+            "Leave this empty to show every relation type, including unknown codes.",
+        ),
         key="related_relation_types",
         format_func=lambda value: family_picker.relation_display_label(value, UI_TEXTS),
     )
@@ -418,7 +626,8 @@ def main():
             graph = create_relationship_graph(relationship_data)
             graph_html = graph.generate_html()
             # st.iframe always shows a scrollbar when the graph is taller than the frame.
-            st.iframe(graph_html, width="stretch", height=600, alt="Relationship graph")
+            st.iframe(graph_html, width="stretch", height=700, alt="Relationship graph")
+            st.markdown(legend_markup(UI_TEXTS), unsafe_allow_html=True)
             
             # Create a container for relationship details below the graph
             with st.container():
@@ -443,6 +652,11 @@ def main():
                                     f"**{UI_TEXTS['relation']}:** "
                                     f"{family_picker.relation_display_label(partner['relation'], UI_TEXTS)}"
                                 )
+                                if partner.get("conflict"):
+                                    st.markdown(
+                                        f"**{UI_TEXTS.get('related_conflict', 'Conflict')}:** "
+                                        f"{UI_TEXTS.get('related_conflict_detail', 'Member parent fields and relation rows disagree.')}"
+                                    )
                                 if partner.get('join_date'):
                                     st.markdown(
                                         f"**{UI_TEXTS.get('relation_since', 'Since')}:** {partner['join_date']}"
