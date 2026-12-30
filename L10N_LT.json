@@ -458,5 +458,6 @@
     "related_edge_parent_ao": "Įtėvis arba įmotė iš kitos šeimos",
     "related_edge_child_ao": "Įvaikis iš kitos šeimos",
     "related_edge_parent_step": "Patėvis arba pamotė",
-    "related_edge_child_step": "Posūnis arba podukra"
+    "related_edge_child_step": "Posūnis arba podukra",
+    "related_all_types_placeholder": "Visi tipai"
 }

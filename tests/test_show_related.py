@@ -108,8 +108,8 @@ class DirectionRuleTests(unittest.TestCase):
         self.assertEqual(source, "members")
 
     def test_generation_overrides_nondefault_step_code(self):
-        child = {"id": 60, "gen_order": 2}
-        parent = {"id": 23, "gen_order": 1}
+        child = {"id": 60, "family_id": 1, "gen_order": 2}
+        parent = {"id": 23, "family_id": 1, "gen_order": 1}
         role, source = related_links.related_role_from_row(
             child, parent, {"member_id": 60, "partner_id": 23, "relation": "parent step"}
         )
@@ -156,7 +156,7 @@ class ShowRelatedGraphTests(IsolatedSchema, unittest.TestCase):
         shown = {(item["id"], item["relation"]) for item in data["family_members"]}
         self.assertEqual(shown, {(1, "parent"), (2, "parent")})
 
-    def test_relation_only_mother_is_shown_and_marked_when_members_disagree(self):
+    def test_relation_only_mother_fills_an_empty_slot_without_a_conflict(self):
         _member(13, "Rel Only Mom", sex="M", dad=1, mom=None)
         _rel(13, 1, "parent")
         _rel(13, 2, "parent")
@@ -164,8 +164,92 @@ class ShowRelatedGraphTests(IsolatedSchema, unittest.TestCase):
         by_id = {item["id"]: item for item in data["family_members"]}
         self.assertEqual(set(by_id), {1, 2})
         self.assertFalse(by_id[1]["conflict"])
-        self.assertTrue(by_id[2]["conflict"])
-        self.assertIn("extra_biological_parent", by_id[2]["conflict_reasons"])
+        self.assertFalse(by_id[2]["conflict"])
+        from_mother = self.page.get_relationship_data(2, [])
+        child_link = [item for item in from_mother["family_members"] if item["id"] == 13][0]
+        self.assertEqual(child_link["relation"], "child")
+        self.assertFalse(child_link["conflict"])
+
+    def test_extra_biological_parent_is_marked_from_both_ends(self):
+        _member(28, "Two Slot Kid", sex="M", dad=1, mom=2)
+        _member(8, "Extra Parent", sex="F", gen=1)
+        _rel(28, 1, "parent")
+        _rel(28, 2, "parent")
+        _rel(28, 8, "parent")
+        child_view = {item["id"]: item for item in self.page.get_relationship_data(28, [])["family_members"]}
+        self.assertTrue(child_view[8]["conflict"])
+        self.assertIn("extra_biological_parent", child_view[8]["conflict_reasons"])
+        self.assertFalse(child_view[1]["conflict"])
+        parent_view = {item["id"]: item for item in self.page.get_relationship_data(8, [])["family_members"]}
+        self.assertTrue(parent_view[28]["conflict"])
+        self.assertIn("extra_biological_parent", parent_view[28]["conflict_reasons"])
+
+    def test_relation_only_parent_matching_an_occupied_slot_is_a_conflict(self):
+        _member(29, "Second Father Kid", sex="F", dad=1, mom=None)
+        _member(9, "Other Father", sex="Male", gen=1)
+        _rel(29, 9, "parent")
+        data = self.page.get_relationship_data(29, [])
+        extra = [item for item in data["family_members"] if item["id"] == 9][0]
+        self.assertTrue(extra["conflict"])
+        self.assertIn("extra_biological_parent", extra["conflict_reasons"])
+        from_father = self.page.get_relationship_data(9, [])
+        child_link = [item for item in from_father["family_members"] if item["id"] == 29][0]
+        self.assertTrue(child_link["conflict"])
+        self.assertIn("extra_biological_parent", child_link["conflict_reasons"])
+
+    def test_stored_male_code_matching_an_occupied_slot_is_a_conflict(self):
+        _member(35, "Stored Male Kid", sex="F", dad=1, mom=None)
+        _member(36, "Stored Male Father", sex="M", gen=1)
+        _rel(35, 36, "parent")
+        data = self.page.get_relationship_data(35, [])
+        extra = [item for item in data["family_members"] if item["id"] == 36][0]
+        self.assertTrue(extra["conflict"])
+        self.assertIn("extra_biological_parent", extra["conflict_reasons"])
+
+    def test_more_relation_only_parents_than_free_slots_are_conflicts(self):
+        _member(37, "Two Mothers Kid", sex="M", dad=1, mom=None)
+        _member(38, "First Extra Mother", sex="F", gen=1)
+        _member(39, "Second Extra Mother", sex="女", gen=1)
+        _rel(37, 38, "parent")
+        _rel(37, 39, "parent")
+        data = self.page.get_relationship_data(37, [])
+        by_id = {item["id"]: item for item in data["family_members"]}
+        self.assertFalse(by_id[1]["conflict"])
+        self.assertTrue(by_id[38]["conflict"])
+        self.assertTrue(by_id[39]["conflict"])
+        self.assertIn("extra_biological_parent", by_id[38]["conflict_reasons"])
+        self.assertIn("extra_biological_parent", by_id[39]["conflict_reasons"])
+        from_mother = self.page.get_relationship_data(38, [])
+        child_link = [item for item in from_mother["family_members"] if item["id"] == 37][0]
+        self.assertTrue(child_link["conflict"])
+        self.assertIn("extra_biological_parent", child_link["conflict_reasons"])
+
+    def test_localized_female_sex_fills_the_empty_mother_slot(self):
+        _member(31, "Localized Mom Kid", sex="M", dad=1, mom=None)
+        _member(32, "Localized Mom", sex="女", gen=1)
+        _rel(31, 32, "parent")
+        data = self.page.get_relationship_data(31, [])
+        mother = [item for item in data["family_members"] if item["id"] == 32][0]
+        self.assertFalse(mother["conflict"])
+        from_mother = self.page.get_relationship_data(32, [])
+        child_link = [item for item in from_mother["family_members"] if item["id"] == 31][0]
+        self.assertFalse(child_link["conflict"])
+
+    def test_cross_family_generation_does_not_decide_direction(self):
+        _member(33, "Cross Gen Kid", family_id=1, sex="M", gen=2)
+        _member(34, "Other Family Parent", family_id=2, sex="F", gen=5)
+        _rel(33, 34, "parent")
+        role, source = related_links.related_role_from_row(
+            {"id": 33, "family_id": 1, "gen_order": 2},
+            {"id": 34, "family_id": 2, "gen_order": 5},
+            {"member_id": 33, "partner_id": 34, "relation": "parent"},
+        )
+        self.assertEqual(role, "parent")
+        self.assertEqual(source, "birth")
+        data = self.page.get_relationship_data(33, [])
+        graph = self.page.create_relationship_graph(data)
+        levels = {node["id"]: node["level"] for node in graph.nodes}
+        self.assertLess(levels["34"], levels["33"])
 
     def test_adopted_parents_are_labeled_as_parents(self):
         _member(14, "Adopted Kid")
@@ -355,6 +439,7 @@ class ShowRelatedGraphTests(IsolatedSchema, unittest.TestCase):
         source = (ROOT / "pages" / "7_show_related.py").read_text(encoding="utf-8")
         self.assertIn("default=[]", source)
         self.assertIn("related_all_types_help", source)
+        self.assertIn("related_all_types_placeholder", source)
         self.assertIn("related_scope_caption", source)
         self.assertNotIn("default=dbm.Relation_Type['parent']", source)
 
@@ -364,6 +449,7 @@ class CatalogKeyTests(unittest.TestCase):
         keys = (
             "related_scope_caption",
             "related_all_types_help",
+            "related_all_types_placeholder",
             "related_legend_title",
             "related_conflict",
             "related_edge_parent_ai",
@@ -379,3 +465,6 @@ class CatalogKeyTests(unittest.TestCase):
         tw = json.loads((ROOT / "L10N_TW.json").read_text(encoding="utf-8"))
         self.assertIn("留空", tw["related_all_types_help"])
         self.assertIn("一層", tw["related_scope_caption"])
+        self.assertIn("親生", tw["related_scope_caption"])
+        self.assertNotIn("生親", tw["related_scope_caption"])
+        self.assertEqual(tw["related_all_types_placeholder"], "全部類型")

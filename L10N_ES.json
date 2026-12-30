@@ -458,5 +458,6 @@
     "related_edge_parent_ao": "Padre o madre adoptivo de otra familia",
     "related_edge_child_ao": "Hijo adoptado de otra familia",
     "related_edge_parent_step": "Padrastro o madrastra",
-    "related_edge_child_step": "Hijastro"
+    "related_edge_child_step": "Hijastro",
+    "related_all_types_placeholder": "Todos los tipos"
 }

@@ -458,5 +458,6 @@
     "related_edge_parent_ao": "外家族收养父母",
     "related_edge_child_ao": "外家族收养子女",
     "related_edge_parent_step": "继父母",
-    "related_edge_child_step": "继子女"
+    "related_edge_child_step": "继子女",
+    "related_all_types_placeholder": "全部类型"
 }

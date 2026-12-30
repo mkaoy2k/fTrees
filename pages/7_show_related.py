@@ -82,12 +82,63 @@ def get_relationship_data(member_id: int, relations: List[str]) -> Dict[str, Any
                 if partner:
                     members_by_id[other_id] = partner
 
+        # A parent-side view needs the child's other parents only when this
+        # member is not already named in that child's dad_id or mom_id.
+        child_relations = {}
+        child_ids = {int(child["id"]) for child in children if child and child.get("id")}
+        for rel in relationships:
+            if related_links.relation_kind(rel.get("relation")) != "biological":
+                continue
+            member_ref = rel.get("member_id")
+            partner_ref = rel.get("partner_id")
+            if member_ref == int(member_id):
+                other_id = partner_ref
+            elif partner_ref == int(member_id):
+                other_id = member_ref
+            else:
+                continue
+            try:
+                other_id = int(other_id)
+            except (TypeError, ValueError):
+                continue
+            partner = members_by_id.get(other_id)
+            if not partner:
+                continue
+            role, _source = related_links.related_role_from_row(center, partner, rel)
+            if (
+                related_links.relation_kind(role) == "biological"
+                and related_links.canonical_relation(role).startswith("child")
+            ):
+                child_ids.add(other_id)
+        for child_id in child_ids:
+            if child_id == int(member_id):
+                continue
+            child = members_by_id.get(child_id)
+            if not child:
+                child = dbm.get_member(child_id)
+                if child:
+                    members_by_id[child_id] = child
+            if not child:
+                continue
+            recorded = set()
+            for slot in (child.get("dad_id"), child.get("mom_id")):
+                try:
+                    slot_id = int(slot) if slot not in (None, "", 0, "0") else None
+                except (TypeError, ValueError):
+                    slot_id = None
+                if slot_id:
+                    recorded.add(slot_id)
+            if int(member_id) in recorded:
+                continue
+            child_relations[child_id] = dbm.get_relations_by_id(child_id) or []
+
         family_members = related_links.collect_related_links(
             center,
             relationships,
             members_by_id,
             children,
             relations,
+            child_relations=child_relations,
         )
         return {
             'center': center,
@@ -255,6 +306,8 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
             display_relation = f"{display_relation} · {conflict_label}"
 
         family_member_label = f"{family_member_id}: {family_member_name}"
+        # Rows follow the normalized role. A stored generation is per family
+        # and can put a parent beside or below the child.
         fallback = center_level + relation_row_offset(relation_type)
         node_color = {
             'background': '#f0f8ff',
@@ -270,7 +323,7 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
                 family_member_id,
                 label=family_member_label,
                 title=related_popup(family_member_name, display_relation, texts),
-                level=generation_level(family_member, fallback),
+                level=fallback,
                 color=node_color,
                 shape='box',
                 size=20,
@@ -442,33 +495,54 @@ def _with_related_layout(graph, center_id):
       }}
     }});
     var gapX = 280;
-    var gapSame = 400;
-    var gapY = 300;
-    var centerIndex = levels.indexOf(centerLevel);
-    levels.forEach(function (level, index) {{
-      var y = (index - centerIndex) * gapY;
-      var row = byLevel[level].slice();
-      row.sort(function (a, b) {{
-        var ax = positions[a] ? positions[a].x : 0;
-        var bx = positions[b] ? positions[b].x : 0;
-        if (ax !== bx) return ax - bx;
-        return a < b ? -1 : (a > b ? 1 : 0);
-      }});
-      if (level === centerLevel) {{
-        var others = row.filter(function (id) {{ return id !== centerId; }});
-        network.moveNode(centerId, 0, y);
-        others.forEach(function (id, i) {{
-          var side = (i % 2 === 0) ? -1 : 1;
-          var step = Math.floor(i / 2) + 1;
-          network.moveNode(id, side * gapSame * step, y);
-        }});
-      }} else {{
-        var start = -((row.length - 1) * gapX) / 2;
-        row.forEach(function (id, i) {{
-          network.moveNode(id, start + (i * gapX), y);
-        }});
-      }}
+    var gapSame = 420;
+    var gapY = 280;
+    var parents = [];
+    var childNodes = [];
+    var peers = [];
+    list.forEach(function (node) {{
+      var id = String(node.id);
+      if (id === centerId) return;
+      var level = (node.level === undefined || node.level === null || node.level === "") ? 0 : Number(node.level);
+      if (level < centerLevel) parents.push(id);
+      else if (level > centerLevel) childNodes.push(id);
+      else peers.push(id);
     }});
+    function byCurrentX(a, b) {{
+      var ax = positions[a] ? positions[a].x : 0;
+      var bx = positions[b] ? positions[b].x : 0;
+      if (ax !== bx) return ax - bx;
+      return a < b ? -1 : (a > b ? 1 : 0);
+    }}
+    parents.sort(byCurrentX);
+    childNodes.sort(byCurrentX);
+    peers.sort(byCurrentX);
+    function placeRow(ids, y) {{
+      var start = -((ids.length - 1) * gapX) / 2;
+      ids.forEach(function (id, i) {{
+        network.moveNode(id, start + (i * gapX), y);
+      }});
+    }}
+    placeRow(parents, -gapY);
+    network.moveNode(centerId, 0, 0);
+    var childY = gapY;
+    if (peers.length <= 2) {{
+      peers.forEach(function (id, i) {{
+        var side = (i % 2 === 0) ? -1 : 1;
+        network.moveNode(id, side * gapSame, 0);
+      }});
+    }} else {{
+      // A straight edge to an outer peer would run through an inner peer
+      // on the center row, so three or more peers sit on their own row.
+      // Leave the center column open so a child edge does not cross a peer.
+      var leftCount = Math.ceil(peers.length / 2);
+      peers.forEach(function (id, i) {{
+        var x = i < leftCount ? (i - leftCount) * gapX : (i - leftCount + 1) * gapX;
+        network.moveNode(id, x, gapY);
+      }});
+      childY = gapY * 2;
+    }}
+    placeRow(childNodes, childY);
     var frame = document.getElementById("mynetwork");
     var xs = [];
     var ys = [];
@@ -479,11 +553,15 @@ def _with_related_layout(graph, center_id):
       ys.push(box.top, box.bottom);
     }});
     if (frame && xs.length && ys.length) {{
-      var spanX = Math.max.apply(null, xs) - Math.min.apply(null, xs) + 48;
-      var spanY = Math.max.apply(null, ys) - Math.min.apply(null, ys) + 48;
+      var minX = Math.min.apply(null, xs);
+      var maxX = Math.max.apply(null, xs);
+      var minY = Math.min.apply(null, ys);
+      var maxY = Math.max.apply(null, ys);
+      var spanX = maxX - minX + 80;
+      var spanY = maxY - minY + 80;
       var scale = Math.min(frame.clientWidth / spanX, frame.clientHeight / spanY, 1.7);
       network.moveTo({{
-        position: {{x: 0, y: (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2}},
+        position: {{x: (minX + maxX) / 2, y: (minY + maxY) / 2}},
         scale: scale,
         animation: false
       }});
@@ -597,6 +675,7 @@ def main():
             "related_all_types_help",
             "Leave this empty to show every relation type, including unknown codes.",
         ),
+        placeholder=UI_TEXTS.get("related_all_types_placeholder", "All types"),
         key="related_relation_types",
         format_func=lambda value: family_picker.relation_display_label(value, UI_TEXTS),
     )

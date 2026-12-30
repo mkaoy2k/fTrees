@@ -8,8 +8,9 @@ Direction rules, applied in order for parent-child kinds:
 
 1. ``members.dad_id`` / ``mom_id`` win when they name one of the two people
    as the other's parent.
-2. Otherwise, if both people have a positive ``gen_order`` and the values
-   differ, the lower generation is the parent.
+2. Otherwise, if both people share the same ``family_id`` and both have a
+   positive ``gen_order`` whose values differ, the lower generation is the
+   parent. ``gen_order`` is per family, so it is ignored across families.
 3. Otherwise the writer convention is used:
    - Biological ``parent`` / ``child`` follow the birth form: the stored
      code is the partner's role.
@@ -179,6 +180,51 @@ def _members_parent_of(child: Dict[str, Any], parent_id: int) -> bool:
     return parent_id in (dad_id, mom_id)
 
 
+def _family_id(member: Optional[Dict[str, Any]]) -> Optional[int]:
+    if not isinstance(member, dict):
+        return None
+    raw = member.get("family_id")
+    try:
+        family_id = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return family_id if family_id > 0 else None
+
+
+def _same_family(left: Dict[str, Any], right: Dict[str, Any]) -> bool:
+    left_id = _family_id(left)
+    right_id = _family_id(right)
+    return left_id is not None and left_id == right_id
+
+
+# Stored sex values written by the forms: M/F, English words, the localized
+# catalog labels, and the first letter the add-member form keeps.
+_MALE_SEX = {
+    "m", "male", "man",
+    "男", "男性", "남성", "남",
+    "männlich", "mand", "homme", "h", "vyras", "v",
+    "mężczyzna", "masculino",
+}
+_FEMALE_SEX = {
+    "f", "female", "woman",
+    "女", "女性", "여성", "여",
+    "weiblich", "w", "kvinde", "k", "femme", "moteris",
+    "kobieta", "femenino",
+}
+
+
+def parent_slot_for_sex(value: Any) -> Optional[str]:
+    """``dad`` or ``mom`` when sex clearly names that slot, otherwise None."""
+    raw = "" if value is None else str(value).strip().casefold()
+    if not raw:
+        return None
+    if raw in _MALE_SEX:
+        return "dad"
+    if raw in _FEMALE_SEX:
+        return "mom"
+    return None
+
+
 def related_role_from_row(
     center: Dict[str, Any],
     partner: Dict[str, Any],
@@ -206,7 +252,12 @@ def related_role_from_row(
 
     center_gen = _positive_gen(center)
     partner_gen = _positive_gen(partner)
-    if center_gen is not None and partner_gen is not None and center_gen != partner_gen:
+    if (
+        _same_family(center, partner)
+        and center_gen is not None
+        and partner_gen is not None
+        and center_gen != partner_gen
+    ):
         if partner_gen < center_gen:
             return _parent_code(stored), "generation"
         return _child_code(stored), "generation"
@@ -284,6 +335,7 @@ def collect_related_links(
     members_by_id: Dict[int, Dict[str, Any]],
     children: Iterable[Dict[str, Any]],
     selected: Optional[Sequence[str]] = None,
+    child_relations: Optional[Dict[int, Iterable[Dict[str, Any]]]] = None,
 ) -> List[Dict[str, Any]]:
     """Merge member parent ids and relation rows into one-hop display links."""
     center_id = int(center["id"])
@@ -361,17 +413,95 @@ def collect_related_links(
             merged[key]["direction_source"] = direction_source
 
     links = list(merged.values())
-    _mark_conflicts(center, links)
+    _mark_conflicts(center, links, members_by_id, relations, child_relations)
     return [link for link in links if link_matches_filter(link["relation"], selected)]
 
 
-def _mark_conflicts(center: Dict[str, Any], links: List[Dict[str, Any]]) -> None:
+def _biological_parent_ids(
+    child: Dict[str, Any],
+    relations: Iterable[Dict[str, Any]],
+    members_by_id: Dict[int, Dict[str, Any]],
+) -> set:
+    """Biological parents of ``child`` from member slots and relation rows."""
+    child_id = int(child["id"])
+    dad_id, mom_id = _parent_ids(child)
+    found = {pid for pid in (dad_id, mom_id) if pid}
+    for row in relations or []:
+        if not isinstance(row, dict):
+            continue
+        member_id = row.get("member_id")
+        partner_id = row.get("partner_id")
+        if member_id == child_id:
+            other_id = partner_id
+        elif partner_id == child_id:
+            other_id = member_id
+        else:
+            continue
+        try:
+            other_id = int(other_id)
+        except (TypeError, ValueError):
+            continue
+        partner = members_by_id.get(other_id) or {"id": other_id}
+        role, _source = related_role_from_row(child, partner, row)
+        if relation_kind(role) == "biological" and canonical_relation(role).startswith("parent"):
+            found.add(other_id)
+    return found
+
+
+def extra_biological_parent(
+    child: Dict[str, Any],
+    parent: Dict[str, Any],
+    relation_only_ids: Iterable[int],
+) -> bool:
+    """True when a relation-only biological parent disagrees with the child's slots.
+
+    A missing ``mom_id`` or ``dad_id`` is incomplete data. The relation-only
+    parent is a conflict only when both slots are filled, the parent's sex
+    matches an occupied slot, or there are more relation-only parents than
+    free slots.
+    """
+    child_id = int(child["id"])
+    parent_id = int(parent["id"])
+    dad_id, mom_id = _parent_ids(child)
+    if parent_id in (dad_id, mom_id) or parent_id == child_id:
+        return False
+    relation_only = {int(pid) for pid in relation_only_ids if pid not in (None, child_id)}
+    if parent_id not in relation_only:
+        return False
+    free_slots = (0 if dad_id else 1) + (0 if mom_id else 1)
+    if dad_id and mom_id:
+        return True
+    slot = parent_slot_for_sex(parent.get("sex"))
+    if slot == "dad" and dad_id:
+        return True
+    if slot == "mom" and mom_id:
+        return True
+    return len(relation_only) > free_slots
+
+
+def _mark_conflicts(
+    center: Dict[str, Any],
+    links: List[Dict[str, Any]],
+    members_by_id: Dict[int, Dict[str, Any]],
+    relations: Iterable[Dict[str, Any]],
+    child_relations: Optional[Dict[int, Iterable[Dict[str, Any]]]] = None,
+) -> None:
     dad_id, mom_id = _parent_ids(center)
     member_parents = {pid for pid in (dad_id, mom_id) if pid}
     by_person: Dict[int, List[Dict[str, Any]]] = {}
     for link in links:
         by_person.setdefault(int(link["id"]), []).append(link)
 
+    relation_only = []
+    for person_id, person_links in by_person.items():
+        bio_parent = any(
+            link["kind"] == "biological" and canonical_relation(link["relation"]).startswith("parent")
+            for link in person_links
+        )
+        if bio_parent and person_id not in member_parents:
+            relation_only.append(person_id)
+
+    child_relations = child_relations or {}
     for person_id, person_links in by_person.items():
         kinds = {link["kind"] for link in person_links}
         roles = {canonical_relation(link["relation"]) for link in person_links}
@@ -382,13 +512,25 @@ def _mark_conflicts(center: Dict[str, Any], links: List[Dict[str, Any]]) -> None
             reasons.append("parent_and_child")
         if "biological" in kinds and ({"adoptive", "step"} & kinds):
             reasons.append("biological_and_other")
-        bio_parent = any(
-            link["kind"] == "biological" and canonical_relation(link["relation"]).startswith("parent")
+        parent = members_by_id.get(person_id) or {"id": person_id}
+        if extra_biological_parent(center, parent, relation_only):
+            reasons.append("extra_biological_parent")
+        child = members_by_id.get(person_id)
+        child_link = any(
+            link["kind"] == "biological" and canonical_relation(link["relation"]).startswith("child")
             for link in person_links
         )
-        if bio_parent and member_parents and person_id not in member_parents:
-            reasons.append("extra_biological_parent")
+        if child and child_link:
+            child_rows = child_relations.get(person_id)
+            if child_rows is None and int(center["id"]) == person_id:
+                child_rows = relations
+            parent_ids = _biological_parent_ids(child, child_rows or [], members_by_id)
+            child_dad, child_mom = _parent_ids(child)
+            occupied = {pid for pid in (child_dad, child_mom) if pid}
+            child_relation_only = [pid for pid in parent_ids if pid not in occupied]
+            if extra_biological_parent(child, center, child_relation_only):
+                reasons.append("extra_biological_parent")
         if reasons:
             for link in person_links:
                 link["conflict"] = True
-                link["conflict_reasons"] = list(reasons)
+                link["conflict_reasons"] = list(dict.fromkeys(reasons))

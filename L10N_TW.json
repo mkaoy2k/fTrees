@@ -441,7 +441,7 @@
     "db_dump_busy": "另一項備份或還原正在執行。",
     "db_dump_working": "正在處理資料庫備份…",
     "db_dump_safety": "還原前自動備份",
-    "related_scope_caption": "此圖只顯示一層：與所選成員直接相關的人。關係類型留空代表顯示全部類型。選擇「父母」也會顯示子女，選擇「子女」也會顯示父母，生親、收養與繼親皆同。配偶與手足的篩選方式相同。",
+    "related_scope_caption": "此圖只顯示一層：與所選成員直接相關的人。關係類型留空代表顯示全部類型。選擇「父母」也會顯示子女，選擇「子女」也會顯示父母，親生、收養與繼親皆同。配偶與手足的篩選方式相同。",
     "related_all_types_help": "留空即顯示全部關係類型，包含無法辨識的代碼。",
     "related_legend_title": "圖例",
     "related_legend_biological": "生父母或子女，實線，箭頭由父母指向子女",
@@ -458,5 +458,6 @@
     "related_edge_parent_ao": "外家族收養父母",
     "related_edge_child_ao": "外家族收養子女",
     "related_edge_parent_step": "繼父母",
-    "related_edge_child_step": "繼子女"
+    "related_edge_child_step": "繼子女",
+    "related_all_types_placeholder": "全部類型"
 }

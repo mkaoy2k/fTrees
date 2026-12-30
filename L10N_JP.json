@@ -458,5 +458,6 @@
     "related_edge_parent_ao": "他家族からの養親",
     "related_edge_child_ao": "他家族からの養子",
     "related_edge_parent_step": "継親",
-    "related_edge_child_step": "継子"
+    "related_edge_child_step": "継子",
+    "related_all_types_placeholder": "すべての種類"
 }
