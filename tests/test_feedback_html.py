@@ -58,6 +58,37 @@ class SanitizeTests(unittest.TestCase):
         self.assertIn("<p>Two</p>", stored)
         self.assertNotIn("<br>", stored)
 
+    def test_inline_only_html_keeps_line_breaks(self):
+        stored = feedback_html.prepare_feedback_content(
+            "line1\nline2 <b>bold</b>\nline3"
+        )
+        self.assertIn("<b>bold</b>", stored)
+        self.assertIn("line1<br>\n", stored)
+        self.assertIn("line3", stored)
+        self.assertEqual(stored.count("<br>"), 2)
+
+    def test_inline_only_hostile_markup_is_still_sanitized(self):
+        stored = feedback_html.prepare_feedback_content(
+            "line1\n<b onclick=\"alert(1)\">bold</b>\n"
+            "<script>alert(1)</script>\n"
+            "<a href=\"javascript:alert(1)\">x</a>\n"
+            "line3"
+        )
+        self.assertIn("<b>bold</b>", stored)
+        self.assertIn("<br>", stored)
+        self.assertNotIn("onclick", stored.lower())
+        self.assertNotIn("<script", stored.lower())
+        self.assertNotIn("javascript", stored.lower())
+        self.assertNotIn("alert(1)", stored)
+
+    def test_block_tag_still_skips_added_line_breaks(self):
+        stored = feedback_html.prepare_feedback_content(
+            "line1\n<p>Two</p>\nline3 <b>bold</b>"
+        )
+        self.assertIn("<p>Two</p>", stored)
+        self.assertIn("<b>bold</b>", stored)
+        self.assertNotIn("<br>", stored)
+
     def test_script_img_and_event_handlers_are_removed(self):
         stored = feedback_html.prepare_feedback_content(
             "<p onclick=\"alert(1)\">Hi</p><script>alert(1)</script>"
@@ -95,6 +126,15 @@ class SanitizeTests(unittest.TestCase):
         )
         self.assertIn('href="https://example.com/story"', stored)
         self.assertIn('rel="noopener noreferrer"', stored)
+
+    def test_invalid_ipv6_href_is_dropped(self):
+        self.assertIsNone(feedback_html._absolute_http_url("http://[bad"))
+        stored = feedback_html.prepare_feedback_content(
+            '<p><a href="http://[bad">bad</a></p>'
+        )
+        self.assertIn("bad", stored)
+        self.assertNotIn("href=", stored)
+        self.assertNotIn("[bad", stored)
 
     def test_style_svg_math_iframe_form_and_comments_are_removed(self):
         stored = feedback_html.prepare_feedback_content(
@@ -174,22 +214,30 @@ class SanitizeTests(unittest.TestCase):
         self.assertEqual(stored, "&lt;p&gt;Hello family&lt;/p&gt;")
         self.assertNotIn("<p>", stored)
 
-    def test_plain_text_excerpt_keeps_less_than_before_a_break(self):
-        stored = feedback_html.prepare_feedback_content(
-            "Line two has a < b and AT&T and <3\nLine three stays readable."
-        )
-        excerpt = seo.plain_text(stored)
-        self.assertIn("a < b", excerpt)
-        self.assertIn("AT&T", excerpt)
-        self.assertIn("<3", excerpt)
-        self.assertNotIn("<br>", excerpt)
+    def test_plain_text_keeps_escaped_comparisons_in_excerpt(self):
+        excerpt = seo.plain_text("a &lt; b and c &gt; d<br>\nnext")
+        self.assertEqual(excerpt, "a < b and c > d next")
+        self.assertNotEqual(excerpt, "a d next")
 
-    def test_escaped_excerpt_from_old_storage_is_plain_text(self):
-        stored = feedback_html.escape_plain_feedback(_fixture("article_en.html"))
+    def test_excerpt_keeps_a_mentioned_escaped_tag(self):
+        excerpt = seo.plain_text("The note mentions &lt;b&gt; as text.")
+        self.assertIn("<b>", excerpt)
+        self.assertIn("as text", excerpt)
+
+    def test_sanitized_article_excerpt_has_no_tags(self):
+        stored = feedback_html.prepare_feedback_content(_fixture("article_en.html"))
         excerpt = seo.plain_text(stored)
-        self.assertNotIn("<p>", excerpt)
-        self.assertNotIn("&lt;p&gt;", excerpt)
+        self.assertNotIn("<", excerpt)
+        self.assertNotIn(">", excerpt)
         self.assertIn("This article summarizes", excerpt)
+        repaired = feedback_html.prepare_feedback_content(
+            feedback_html.reverse_escaped_feedback(
+                feedback_html.escape_plain_feedback(_fixture("article_en.html"))
+            )
+        )
+        repaired_excerpt = seo.plain_text(repaired)
+        self.assertEqual(repaired_excerpt, excerpt)
+        self.assertNotIn("<", repaired_excerpt)
 
     @unittest.skipUnless(SAMPLES.is_dir(), "full sample files are local only")
     def test_full_sample_files_match_sanitizer(self):

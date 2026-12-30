@@ -1238,8 +1238,8 @@ def _feedback_escape(value):
 def _feedback_plain(value):
     """Prepare feedback content for storage and the admin notice.
 
-    HTML submissions are sanitized with an allowlist. Plain text is escaped
-    and keeps line breaks as <br>. See feedback_html.prepare_feedback_content.
+    HTML submissions are sanitized with an allowlist. Inline-only HTML and
+    plain text keep line breaks as <br>. See feedback_html.prepare_feedback_content.
     """
     return prepare_feedback_content(value)
 

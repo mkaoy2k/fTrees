@@ -153,6 +153,8 @@ class RepairFeedbackHtmlTests(IsolatedSchema, unittest.TestCase):
             for article_id in IDS:
                 self.assertEqual(self._content(article_id)["content"], after_first[article_id])
 
+            self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+
             buf = io.StringIO()
             with redirect_stdout(buf):
                 repair.restore_repair(backup)
@@ -161,6 +163,34 @@ class RepairFeedbackHtmlTests(IsolatedSchema, unittest.TestCase):
                     self._content(article_id)["content"],
                     feedback_html.escape_plain_feedback(_original(name)),
                 )
+
+            # After restore the rows match the escaped pattern again.
+            again = Path(tmp) / "repair-feedback-html-backup-after-restore.json"
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                repair.apply_repair(again)
+            self.assertTrue(again.is_file())
+            self.assertEqual(again.stat().st_mode & 0o777, 0o600)
+            for article_id, name in IDS.items():
+                expected = feedback_html.prepare_feedback_content(_original(name))
+                stored = self._content(article_id)["content"]
+                self.assertEqual(
+                    feedback_html.normalize_newlines(stored),
+                    feedback_html.normalize_newlines(expected),
+                    article_id,
+                )
+
+    def test_apply_refuses_to_overwrite_an_existing_backup(self):
+        before = {article_id: self._content(article_id)["content"] for article_id in IDS}
+        with tempfile.TemporaryDirectory() as tmp:
+            backup = Path(tmp) / "repair-feedback-html-backup.json"
+            backup.write_text("keep this backup\n", encoding="utf-8")
+            os.chmod(backup, 0o600)
+            with self.assertRaises(FileExistsError):
+                repair.apply_repair(backup)
+            self.assertEqual(backup.read_text(encoding="utf-8"), "keep this backup\n")
+            for article_id in IDS:
+                self.assertEqual(self._content(article_id)["content"], before[article_id])
 
     def test_hand_edited_row_is_skipped(self):
         with dbm.get_db_connection() as conn:

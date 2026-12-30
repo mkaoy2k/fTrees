@@ -14,8 +14,12 @@ UPDATE trigger that sets ``updated_at`` to the database clock; this
 script does not assign that column itself.
 
 ``--restore`` writes the ``content`` values from a backup file produced
-by ``--apply``. Connection settings are the app's ``DB_*`` /
-``DATABASE_URL`` values. Passwords are never printed.
+by ``--apply``. After a restore, ``--apply`` works again with a new
+backup path. ``--apply`` refuses to overwrite an existing backup file.
+Write the backup under the home directory, for example
+``~/repair-feedback-html-backup.json``. macOS can clear ``/tmp``.
+Connection settings are the app's ``DB_*`` / ``DATABASE_URL`` values.
+Passwords are never printed.
 """
 from __future__ import annotations
 
@@ -110,6 +114,7 @@ def _print_plan(planned, writing):
 
 
 def _write_backup(path, planned):
+    """Create a new 0600 backup and flush it before any content UPDATE."""
     payload = {
         "ids": list(TARGET_IDS),
         "rows": [
@@ -119,13 +124,30 @@ def _write_backup(path, planned):
         ],
     }
     path = Path(path)
+    if path.exists():
+        raise FileExistsError(f"backup already exists: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.chmod(path, 0o600)
+    data = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    fd = os.open(path, flags, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            fd = None
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except Exception:
+        if fd is not None:
+            os.close(fd)
+        raise
 
 
 def apply_repair(backup_path):
     """Lock the four rows, write a backup, then update matching content."""
+    backup_path = Path(backup_path)
+    if backup_path.exists():
+        raise FileExistsError(f"backup already exists: {backup_path}")
     with get_db_connection() as conn:
         with conn.transaction():
             rows = _load_rows(conn, for_update=True)
@@ -199,7 +221,12 @@ def build_parser():
     )
     parser.add_argument(
         "--backup",
-        help="Backup file for --apply, or the file --restore reads. Required with --apply and --restore.",
+        help=(
+            "Backup file for --apply, or the file --restore reads. "
+            "Required with --apply and --restore. Use a new path under the "
+            "home directory, for example ~/repair-feedback-html-backup.json. "
+            "--apply refuses to overwrite an existing file."
+        ),
     )
     parser.add_argument(
         "--restore",
@@ -224,7 +251,11 @@ def main(argv=None):
         if not args.backup:
             print("--apply needs --backup.", file=sys.stderr)
             return 2
-        apply_repair(args.backup)
+        try:
+            apply_repair(args.backup)
+        except FileExistsError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
         return 0
     dry_run()
     return 0

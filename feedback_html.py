@@ -16,9 +16,19 @@ they stay plain text. A note that contains only disallowed tags such as
 path strips those tags, and the plain-text path stores them as visible
 text.
 
-HTML submissions keep allowed markup and do not get a ``<br>`` after
-every line. Plain-text submissions are escaped and keep line breaks as
-``<br>``.
+Block and break tags are ``p``, ``br``, ``ul``, ``ol``, ``li``, ``h2``,
+``h3``, ``h4``, ``blockquote``, and ``div``. Inline tags are ``strong``,
+``em``, ``b``, ``i``, and ``a``.
+
+- Plain text is escaped and keeps line breaks as ``<br>``.
+- HTML with any block or break tag keeps allowed markup and does not get
+  a ``<br>`` after every line.
+- HTML with only inline tags is sanitized, then remaining newlines become
+  ``<br>``, so ``line1\\nline2 <b>bold</b>`` keeps its line break.
+
+Limits: a typed ``<br>`` or ``<p>`` counts as a block or break tag, so
+the rest of that note does not get a ``<br>`` per line. Inline markup
+mixed with a block tag follows the block rule.
 
 If nh3 cannot be imported, HTML is not stored raw. The same full escape
 used for plain text is applied, and the failure is logged.
@@ -33,6 +43,9 @@ log = logging.getLogger("feedback_html")
 ALLOWED_TAGS = frozenset({
     "p", "br", "strong", "em", "b", "i", "ul", "ol", "li",
     "h2", "h3", "h4", "blockquote", "a", "div",
+})
+BLOCK_OR_BREAK_TAGS = frozenset({
+    "p", "br", "ul", "ol", "li", "h2", "h3", "h4", "blockquote", "div",
 })
 CLEAN_CONTENT_TAGS = frozenset({
     "script", "style", "noscript", "iframe", "textarea", "title",
@@ -86,34 +99,51 @@ def matches_escaped_feedback(stored):
 
 
 class _AllowedTagFinder(HTMLParser):
-    """Record whether the fragment contains an allowed HTML tag."""
+    """Record allowed HTML tags, including block and break tags."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.found = False
+        self.found_block = False
+
+    def _note(self, tag):
+        name = (tag or "").lower()
+        if name in ALLOWED_TAGS:
+            self.found = True
+        if name in BLOCK_OR_BREAK_TAGS:
+            self.found_block = True
 
     def handle_starttag(self, tag, attrs):
-        if tag.lower() in ALLOWED_TAGS:
-            self.found = True
+        self._note(tag)
 
     def handle_endtag(self, tag):
-        if tag.lower() in ALLOWED_TAGS:
-            self.found = True
+        self._note(tag)
 
     def handle_startendtag(self, tag, attrs):
-        if tag.lower() in ALLOWED_TAGS:
-            self.found = True
+        self._note(tag)
 
 
-def looks_like_html(value):
-    """True when the submission contains a real allowed HTML tag."""
+def _scan_allowed_tags(value):
+    """Return (has allowed tag, has block or break tag)."""
     finder = _AllowedTagFinder()
     try:
         finder.feed(normalize_newlines(value))
         finder.close()
     except Exception:
-        return False
-    return finder.found
+        return False, False
+    return finder.found, finder.found_block
+
+
+def looks_like_html(value):
+    """True when the submission contains a real allowed HTML tag."""
+    found, _found_block = _scan_allowed_tags(value)
+    return found
+
+
+def has_block_or_break_tag(value):
+    """True when the submission contains an allowed block or break tag."""
+    _found, found_block = _scan_allowed_tags(value)
+    return found_block
 
 
 def _absolute_http_url(value):
@@ -125,7 +155,10 @@ def _absolute_http_url(value):
         return None
     if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in text):
         return None
-    parsed = urlparse(text)
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return None
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return None
     if parsed.username or parsed.password:
@@ -172,15 +205,21 @@ def sanitize_html(value):
 def prepare_feedback_content(value):
     """Store-ready content for one feedback submission.
 
-    HTML goes through nh3. Plain text is escaped and keeps ``<br>``.
-    Missing nh3 never returns unsanitized HTML.
+    HTML goes through nh3. Inline-only HTML keeps line breaks as ``<br>``.
+    HTML with a block or break tag does not get a ``<br>`` per line.
+    Plain text is escaped and keeps ``<br>``. Missing nh3 never returns
+    unsanitized HTML.
     """
     text = normalize_newlines(value)
-    if looks_like_html(text):
+    found, found_block = _scan_allowed_tags(text)
+    if found:
         if nh3 is None:
             log.error(
                 "nh3 is not installed; escaping feedback HTML instead of sanitizing"
             )
             return escape_plain_feedback(text)
-        return sanitize_html(text)
+        cleaned = sanitize_html(text)
+        if not found_block:
+            cleaned = cleaned.replace("\n", "<br>\n")
+        return cleaned
     return escape_plain_feedback(text)
