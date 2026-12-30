@@ -420,6 +420,10 @@ class ShowRelatedGraphTests(IsolatedSchema, unittest.TestCase):
         self.assertIn("related-legend", legend)
         self.assertIn("Biological parent or child", legend)
         self.assertIn("compactRelated", html)
+        self.assertIn("fillFrame", html)
+        self.assertIn("height:100%", html)
+        self.assertNotIn("height: 600px", html)
+        self.assertIn("canvas.clientHeight", html)
         spec = importlib.util.spec_from_file_location("show_3g", ROOT / "pages" / "6_show_3G.py")
         three = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(three)
@@ -433,7 +437,10 @@ class ShowRelatedGraphTests(IsolatedSchema, unittest.TestCase):
         three_graph = three.create_family_graph(family, height=8, width=10)
         three_edges = [(edge["from"], edge["to"]) for edge in three_graph.edges]
         self.assertEqual(three_edges, [("1", "10")])
-        self.assertNotIn("related-legend", three_graph.generate_html())
+        three_html = three_graph.generate_html()
+        self.assertNotIn("related-legend", three_html)
+        self.assertNotIn("fillFrame", three_html)
+        self.assertIn("spreadGraphNodes", three_html)
 
     def test_page_defaults_to_all_types(self):
         source = (ROOT / "pages" / "7_show_related.py").read_text(encoding="utf-8")

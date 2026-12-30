@@ -209,7 +209,7 @@ def create_relationship_graph(relationship_data: Dict[str, Any]) -> net.Network:
     """
     # Create a new network
     graph = net.Network(
-        height="600px",
+        height="100%",
         width="100%",
         bgcolor='white',
         font_color='black',
@@ -467,12 +467,37 @@ def _with_related_layout(graph, center_id):
     above a spouse and a sibling, and the edge labels cross. This script
     runs after that helper and places the chosen member under the middle of
     the other rows, with same-generation people beside them.
+
+    The graph then fills the iframe. Pyvis draws a 600px card inside the
+    700px frame, and the card padding makes the canvas shorter than the
+    card, so a fit against the card height clips the top row and leaves a
+    blank band under the graph. The fit uses the canvas itself and keeps
+    the same margin on every side.
     """
     center_json = json_for_script(center_id)
     script = f"""
 <script>
 (function () {{
   var centerId = {center_json};
+  var fillStyle = document.createElement("style");
+  fillStyle.textContent = [
+    "html,body{{height:100%;margin:0;padding:0;overflow:hidden;background:#fff;}}",
+    ".card{{height:100%;margin:0;border:none;box-shadow:none;}}",
+    "#mynetwork{{height:100% !important;width:100% !important;padding:0 !important;border:none !important;float:none !important;}}"
+  ].join("");
+  document.head.appendChild(fillStyle);
+  function fillFrame() {{
+    var frame = document.getElementById("mynetwork");
+    if (!frame || typeof network === "undefined" || !network) return false;
+    var width = window.innerWidth || document.documentElement.clientWidth;
+    var height = window.innerHeight || document.documentElement.clientHeight;
+    if (width < 40 || height < 40) return false;
+    frame.style.width = width + "px";
+    frame.style.height = height + "px";
+    if (network.setSize) network.setSize(width + "px", height + "px");
+    if (network.redraw) network.redraw();
+    return true;
+  }}
   function compactRelated() {{
     if (typeof network === "undefined" || typeof nodes === "undefined" || !network || !nodes) {{
       return false;
@@ -543,7 +568,9 @@ def _with_related_layout(graph, center_id):
       childY = gapY * 2;
     }}
     placeRow(childNodes, childY);
+    fillFrame();
     var frame = document.getElementById("mynetwork");
+    var canvas = frame ? frame.querySelector("canvas") : null;
     var xs = [];
     var ys = [];
     nodes.get().forEach(function (node) {{
@@ -557,9 +584,19 @@ def _with_related_layout(graph, center_id):
       var maxX = Math.max.apply(null, xs);
       var minY = Math.min.apply(null, ys);
       var maxY = Math.max.apply(null, ys);
-      var spanX = maxX - minX + 80;
-      var spanY = maxY - minY + 80;
-      var scale = Math.min(frame.clientWidth / spanX, frame.clientHeight / spanY, 1.7);
+      // Node boxes omit the edge labels and arrows that sit just outside them.
+      var labelPad = 28;
+      minX -= labelPad;
+      maxX += labelPad;
+      minY -= labelPad;
+      maxY += labelPad;
+      var spanX = Math.max(maxX - minX, 1);
+      var spanY = Math.max(maxY - minY, 1);
+      var viewW = canvas && canvas.clientWidth > 40 ? canvas.clientWidth : frame.clientWidth;
+      var viewH = canvas && canvas.clientHeight > 40 ? canvas.clientHeight : frame.clientHeight;
+      var margin = 36;
+      var scale = Math.min((viewW - margin * 2) / spanX, (viewH - margin * 2) / spanY, 1.6);
+      if (!(scale > 0)) scale = 1;
       network.moveTo({{
         position: {{x: (minX + maxX) / 2, y: (minY + maxY) / 2}},
         scale: scale,
@@ -569,10 +606,12 @@ def _with_related_layout(graph, center_id):
     return true;
   }}
   function scheduleCompact() {{
-    setTimeout(compactRelated, 500);
-    setTimeout(compactRelated, 1400);
-    setTimeout(compactRelated, 2600);
-    setTimeout(compactRelated, 3600);
+    setTimeout(compactRelated, 80);
+    setTimeout(compactRelated, 400);
+    setTimeout(compactRelated, 900);
+    setTimeout(compactRelated, 1600);
+    setTimeout(compactRelated, 2800);
+    setTimeout(compactRelated, 3800);
   }}
   scheduleCompact();
   window.addEventListener("resize", scheduleCompact);
