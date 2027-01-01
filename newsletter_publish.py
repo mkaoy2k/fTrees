@@ -156,7 +156,7 @@ def canonical_edition(lang, catalogs=None):
 def active_recipient_emails(family_id, lang):
     """Active subscribers of this family whose ``l10n`` equals ``lang``.
 
-    The comparison is the same exact match ``ops_svr`` used when ``/pub``
+    The comparison is the same exact match ``ops_svr`` used when it
     loaded subscribers with ``get_subscribers(..., lang=lang)``. A blank
     language matches nobody. ``CN`` matches subscribers stored as ``简中``.
     ``JP`` matches ``日本語``, and ``KR`` matches ``한국어``. ``DK``

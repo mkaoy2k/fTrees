@@ -100,6 +100,7 @@ class NewsletterAccessTests(unittest.TestCase):
         self.assertNotIn('User_State["f_member"]', source)
         self.assertNotIn("show_padmin_sidebar", source)
         self.assertNotIn("/pub?", source)
+        self.assertIn("deliver_newsletter", source)
         self.assertNotIn("1_usrMgmt.py", source)
         self.assertLess(source.index('key="newsletter_family_id"'), source.index('key="newsletter_language"'))
         self.assertLess(
@@ -359,87 +360,54 @@ class NewsletterFlowTests(IsolatedSchema, unittest.TestCase):
         self.assertIn("— Kaos (1)", named["subject"])
         self.assertEqual(named["recipients"], ["active.one@example.com"])
 
-    def test_pub_dry_run_is_family_scoped_and_does_not_send(self):
+    def test_legacy_pub_route_is_gone_and_does_not_send(self):
         self._seed_people()
         _article("Family One Market", 1)
-        _article("Family Two Market", 2)
         _insert_admin("platform@example.com", dbm.User_State["p_admin"], 1)
-        _insert_admin("family.admin@example.com", dbm.User_State["f_admin"], 1)
-        self._insert_named_family(2, "Other House")
         client = ops_svr.app.test_client()
-
-        with patch.object(ops_svr.eu, "send_email") as send:
-            preview = client.get(
-                "/pub",
-                query_string={
-                    "lang": "US",
-                    "family_id": "2",
-                    "email": "platform@example.com",
-                    "password": "secret",
-                    "dry_run": "1",
-                },
-                base_url=BASE,
-            )
-            locked = client.get(
-                "/pub",
-                query_string={
-                    "lang": "US",
-                    "family_id": "2",
-                    "email": "family.admin@example.com",
-                    "password": "secret",
-                    "dry_run": "1",
-                },
-                base_url=BASE,
-            )
-        send.assert_not_called()
-        self.assertEqual(preview.status_code, 200)
-        preview_body = preview.get_data(as_text=True)
-        self.assertIn("Family Two Market", preview_body)
-        self.assertNotIn("Family One Market", preview_body)
-        locked_body = locked.get_data(as_text=True)
-        self.assertIn("Family One Market", locked_body)
-        self.assertNotIn("Family Two Market", locked_body)
-
+        missing = client.get("/no-such-page", base_url=BASE)
+        self.assertEqual(missing.status_code, 404)
+        query = {
+            "lang": "US",
+            "family_id": "1",
+            "email": "platform@example.com",
+            "password": "secret",
+            "dry_run": "1",
+        }
         open_env = {"CI": "", "GITHUB_ACTIONS": "", "NEWSLETTER_DISABLE_SEND": ""}
         with patch.dict(os.environ, open_env, clear=False):
-            with patch.object(ops_svr.eu, "send_email", return_value=True) as send:
-                sent = client.get(
-                    "/pub",
-                    query_string={
-                        "lang": "US",
-                        "family_id": "2",
-                        "email": "platform@example.com",
-                        "password": "secret",
-                    },
-                    base_url=BASE,
-                    follow_redirects=True,
-                )
-        self.assertEqual(send.call_count, 1)
-        self.assertEqual(send.call_args.args[1], ["active.two@example.com"])
-        self.assertNotIn("active.two.zh@example.com", send.call_args.args[1])
-        self.assertIn("— Other House (2)", send.call_args.args[2])
-        mailed = send.call_args.args[3]
-        self.assertIn("Family Two Market", mailed)
-        self.assertNotIn("Family One Market", mailed)
-        self.assertNotIn("active.one@example.com", mailed)
-        self.assertIn('role="alert"', sent.get_data(as_text=True))
-        self.assertIn("alert-success", sent.get_data(as_text=True))
-
-        blocked_env = {"CI": "true", "GITHUB_ACTIONS": "", "NEWSLETTER_DISABLE_SEND": ""}
-        with patch.dict(os.environ, blocked_env, clear=False):
-            with patch.object(ops_svr.eu, "send_email", return_value=True) as send:
-                client.get(
-                    "/pub",
-                    query_string={
-                        "lang": "US",
-                        "family_id": "2",
-                        "email": "platform@example.com",
-                        "password": "secret",
-                    },
-                    base_url=BASE,
-                    follow_redirects=True,
-                )
+            with patch.object(ops_svr.eu, "send_email") as send, \
+                 patch.object(nl, "deliver_newsletter") as deliver:
+                for method in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"):
+                    bare = client.open("/pub", method=method, base_url=BASE)
+                    queried = client.open(
+                        "/pub",
+                        method=method,
+                        query_string=query,
+                        base_url=BASE,
+                    )
+                    self.assertEqual(bare.status_code, 404, method)
+                    self.assertEqual(queried.status_code, 404, method)
+                    if method != "HEAD":
+                        self.assertEqual(bare.get_data(), missing.get_data())
+                        self.assertEqual(queried.get_data(), missing.get_data())
         send.assert_not_called()
+        deliver.assert_not_called()
+
+        snapshot = nl.build_snapshot(1, "US", base_url="http://127.0.0.1:5566")
+        self.assertEqual(snapshot["recipients"], ["active.one@example.com"])
+        self.assertIn("Family One Market", snapshot["html"])
+        called = []
+
+        def fake_mailer(recipients, subject, html):
+            called.append((list(recipients), subject, html))
+            return True
+
+        with patch.dict(os.environ, open_env, clear=False):
+            sent = nl.deliver_newsletter(snapshot, send=True, mailer=fake_mailer)
+        self.assertTrue(sent["sent"])
+        self.assertEqual(called[0][0], ["active.one@example.com"])
+        self.assertIn("Family One Market", called[0][2])
 
     def test_base_url_prefers_ops_svr_and_falls_back_to_the_listener(self):
         with patch.dict(os.environ, {"OPS_SVR": "http://localhost:5566/"}, clear=False):

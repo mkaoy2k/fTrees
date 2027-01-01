@@ -778,26 +778,6 @@ def render_main_snapshot(family_id, lang, base_url=None):
     return prepare_email_html(html, base)
 
 
-def _request_flag(name):
-    return str(request.args.get(name) or "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-def _publish_family_id(admin):
-    """Family a verified admin may publish, from the query or their own row."""
-    role = admin.get("is_admin")
-    raw = request.args.get("family_id")
-    if role == dbm.User_State["f_admin"]:
-        chosen = admin.get("family_id")
-    elif role == dbm.User_State["p_admin"] and raw is not None and str(raw).strip():
-        chosen = raw
-    else:
-        chosen = active_family_id()
-    try:
-        return dbm.parse_family_id(chosen)
-    except ValueError:
-        return None
-
-
 @app.route("/robots.txt")
 def robots_txt():
     """Allow crawling and point at the sitemap this app serves."""
@@ -1574,94 +1554,6 @@ def verify_email():
             email=email,
         ), 'info')
     
-    return redirect(url_for('home'))
-
-# ---- Admin tools below ----
-
-@app.route('/pub')
-def pub_newsletter():
-    """Send the current home page to one family's active subscribers in this language.
-
-    ``dry_run`` or ``preview`` returns that HTML and does not send mail.
-    A family admin is locked to their own ``family_id``. A platform admin
-    may pass ``family_id``. The letter is the rendered home page for that
-    family and language, not a separate email template.
-    """
-    from newsletter_publish import active_recipient_emails, deliver_newsletter, newsletter_subject
-
-    lang = normalize_ops_lang(request.args.get('lang', g.loc_key), g_L10N_options)
-    email = request.args.get('email')
-    password = request.args.get('password')
-    dry_run = _request_flag("dry_run") or _request_flag("preview")
-
-    if lang not in g_L10N_options:
-        log.debug(f"Language not found: {lang}")
-        flash(f'{g.loc.get("PUB_HTML_FAILS", "Language not found")}', 'warning')
-        return redirect(url_for('home'))
-
-    # Check admin credentials. There is no separate login route on this server.
-    if not au.verify_admin(email, password):
-        log.debug("Login failed")
-        flash(f'{g.loc.get("LOGIN", "login")} {g.loc.get("FAILED", "failed")}', 'warning')
-        return redirect(url_for('home'))
-    admin = dbm.get_subscriber(email)
-    if not admin:
-        flash(f'{g.loc.get("LOGIN", "login")} {g.loc.get("FAILED", "failed")}', 'warning')
-        return redirect(url_for('home'))
-
-    family_id = _publish_family_id(admin)
-    if family_id is None:
-        flash(f'{g.loc.get("PUB_HTML_FAILS", "Language not found")}', 'warning')
-        return redirect(url_for('home'))
-
-    # Refresh shared catalogs. The snapshot then reads this family's articles
-    # itself, so a platform admin can publish a family other than the one
-    # this process was started with.
-    init_globals()
-    if lang not in g_L10N_options:
-        log.debug(f"Language not found after refresh: {lang}")
-        flash(f'{g.loc.get("PUB_HTML_FAILS", "Language not found")}', 'warning')
-        return redirect(url_for('home'))
-
-    try:
-        html = render_main_snapshot(family_id, lang)
-    except Exception as exc:
-        log.error(f"Unexpected error while rendering newsletter for language {lang}: {exc}", exc_info=True)
-        flash(g.loc.get("PUB_HTML_FAIL", "An unexpected error occurred. Please contact support."), 'danger')
-        return redirect(url_for('home'))
-
-    if dry_run:
-        return html, 200, {"Content-Type": "text/html; charset=utf-8"}
-
-    recipients = active_recipient_emails(family_id, lang)
-    if not recipients:
-        log.debug(f"No active subscribers found for family_id={family_id}")
-        flash(f'{g.loc.get("NO_ACTIVE_SUBSCRIBERS", "No active subscribers found")}', 'warning')
-        return redirect(url_for('home'))
-
-    snapshot = {
-        "html": html,
-        "subject": newsletter_subject(family_id, lang),
-        "recipients": recipients,
-        "family_id": family_id,
-        "lang": lang,
-    }
-    try:
-        log.info(f"Attempting to send newsletter to {len(recipients)} recipients in language: {lang} family_id={family_id}")
-        result = deliver_newsletter(snapshot, send=True)
-        if result.get("sent"):
-            log.info(f"Newsletter sent successfully to {len(recipients)} recipients in language: {lang}")
-            flash(g.loc.get("PUB_HTML_SUCCESS", "Newsletter sent successfully."), 'success')
-        elif result.get("reason") == "blocked":
-            log.warning("Newsletter send blocked because this environment does not send mail")
-            flash(g.loc.get("PUB_HTML_FAIL", "Failed to send newsletter. Please try again later."), 'danger')
-        else:
-            log.error(f"Failed to send newsletter for language: {lang}. Check logs for details.")
-            flash(g.loc.get("PUB_HTML_FAIL", "Failed to send newsletter. Please try again later."), 'danger')
-    except Exception as exc:
-        log.error(f"Unexpected error while sending newsletter for language {lang}: {exc}", exc_info=True)
-        flash(g.loc.get("PUB_HTML_FAIL", "An unexpected error occurred. Please contact support."), 'danger')
-
     return redirect(url_for('home'))
 
 @app.route('/reset-password', methods=['GET', 'POST'])

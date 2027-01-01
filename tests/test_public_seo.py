@@ -105,7 +105,7 @@ class SeoPureTests(unittest.TestCase):
             robots = seo.robots_txt(seo.canonical_url("/sitemap.xml"))
             self.assertIn("User-agent: *", robots)
             self.assertIn("Allow: /", robots)
-            self.assertIn("Disallow: /pub", robots)
+            self.assertNotIn("Disallow: /pub", robots)
             self.assertIn(f"Sitemap: {JOURNAL}/sitemap.xml", robots)
             with patch.dict(os.environ, {"ART_HTTP_URL": "https://editor.test"}, clear=False):
                 editor_robots = seo.editor_robots_txt()
@@ -418,7 +418,8 @@ class JournalSeoTests(IsolatedSchema, unittest.TestCase):
         self.assertEqual(robots.headers["Content-Type"].lower().count("charset"), 1)
         self.assertIn("Allow: /", robots_body)
         self.assertIn(f"Sitemap: {JOURNAL}/sitemap.xml", robots_body)
-        self.assertIn("Disallow: /pub", robots_body)
+        self.assertNotIn("Disallow: /pub", robots_body)
+        self.assertNotIn("/pub", robots_body)
 
         sitemap_response = client.get("/sitemap.xml")
         sitemap = sitemap_response.get_data(as_text=True)
