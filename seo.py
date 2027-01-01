@@ -24,7 +24,6 @@ PUBLIC_PATHS = (
 
 # Still reachable. Listed so a crawler does not treat them as content.
 ROBOTS_DISALLOW = (
-    "/pub",
     "/verify-email",
     "/reset-password",
     "/setL10N",

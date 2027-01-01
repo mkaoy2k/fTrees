@@ -357,7 +357,7 @@ def verify_fadmin(email, password):
 def verify_admin(email, password):
     """True when email and password match a platform or family admin.
 
-    Used by the operations server. Does not write the Streamlit session.
+    Does not write the Streamlit session.
     The address match is case-insensitive.
     """
     if not email or not password or not isinstance(email, str):
